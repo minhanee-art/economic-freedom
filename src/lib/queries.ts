@@ -1,6 +1,7 @@
 // 공통 DB 쿼리 함수
 import { sql } from "@/lib/db";
 import type { Holding, CostBasis, Profile, Dividend, PurchaseRecord, PurchaseItem } from "@/types";
+import { ensureProfile } from "@/lib/profile";
 import { getActivePortfolioAccountId } from "@/lib/portfolio-accounts";
 
 export type PurchaseRecordRow = PurchaseRecord & { purchase_items: PurchaseItem[] | null };
@@ -30,12 +31,20 @@ export async function getCostBases(userId: string, accountId?: string): Promise<
 }
 
 export async function getProfile(userId: string): Promise<Profile | null> {
-  const [row] = await sql`
-    SELECT id, email, display_name, monthly_budget,
-           last_price_update::text, created_at::text
-    FROM profiles WHERE id = ${userId}
-  `;
-  return (row ?? null) as unknown as Profile | null;
+  // 이메일의 기준은 users.email — profiles 행이 없으면 읽을 때 만든다(ensureProfile)
+  const read = async () => {
+    const [row] = await sql`
+      SELECT p.id, u.email, p.display_name, p.monthly_budget,
+             p.last_price_update::text, p.created_at::text
+      FROM profiles p JOIN users u ON u.id = p.id
+      WHERE p.id = ${userId}
+    `;
+    return (row ?? null) as unknown as Profile | null;
+  };
+  const found = await read();
+  if (found) return found;
+  await ensureProfile(userId);
+  return read();
 }
 
 export async function getDividends(userId: string, accountId?: string): Promise<Dividend[]> {

@@ -76,15 +76,14 @@ export async function signupWithPassword(request: Request, input: { email?: unkn
 
   const userId = String(insertedUsers[0].id);
   const sessionVersion = toSessionVersion(insertedUsers[0].session_version);
-  // 기본 계좌("내 계좌")만 만든다. 종목은 넣지 않는다(빈 계정으로 시작).
-  await getActivePortfolioAccountId(userId);
-
-  // 기본 프로필 생성
+  // 기본 프로필 생성 — 계좌 생성이 중간에 실패해도 profiles 행은 남도록 계좌보다 먼저 만든다
   await sql`
     INSERT INTO profiles (id, email, monthly_budget)
     VALUES (${userId}, ${email}, 0)
     ON CONFLICT DO NOTHING
   `;
+  // 기본 계좌("내 계좌")만 만든다. 종목은 넣지 않는다(빈 계정으로 시작).
+  await getActivePortfolioAccountId(userId);
 
   return { ok: true, user: { id: userId, email, sessionVersion } };
 }

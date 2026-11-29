@@ -25,6 +25,8 @@ before(async () => {
 
 beforeEach(() => {
   db.reset();
+  // 행이 있는 사용자 — UPDATE ... RETURNING id 가 1행을 돌려준다
+  db.setHandler((query) => (query.includes("UPDATE profiles") ? [{ id: "user-1" }] : []));
 });
 
 test("PATCH: 월 투자금액이 정수가 아니면 400", async () => {
@@ -93,4 +95,26 @@ test("DELETE: 현재 계좌의 종목·원가·매수 기록을 지우고 예시
     assert.deepEqual(call.values, ["user-1", "acc-1"]);
   }
   assert.equal(db.find("INSERT INTO holdings").length, 0, "예시 종목 묶음을 넣지 않는다");
+});
+
+test("PATCH: UPDATE 전에 profiles 행을 보장한다(users 이메일, 월 적립금 0, ON CONFLICT DO NOTHING)", async () => {
+  await settings.PATCH(jsonRequest("PATCH", { displayName: "홍길동" }));
+
+  const [ensure] = db.find("INSERT INTO profiles");
+  assert.ok(ensure, "profiles 행 보장 INSERT 없음");
+  assert.match(ensure.query, /SELECT id, email, 0 FROM users WHERE id = \?/);
+  assert.match(ensure.query, /ON CONFLICT DO NOTHING/);
+  assert.deepEqual(ensure.values, ["user-1"]);
+
+  const queries = db.calls.map((call) => call.query);
+  assert.ok(
+    queries.findIndex((q) => q.includes("INSERT INTO profiles")) < queries.findIndex((q) => q.includes("UPDATE profiles")),
+    "INSERT 가 UPDATE 보다 먼저여야 한다"
+  );
+});
+
+test("PATCH: 그래도 갱신된 행이 없으면(삭제된 계정) ok 대신 404", async () => {
+  db.setHandler(() => []);
+  const response = await settings.PATCH(jsonRequest("PATCH", { monthlyBudget: 1000 }));
+  assert.equal(response.status, 404);
 });

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { sql } from "@/lib/db";
 import { clearSessionCookie, getBearerSession, getRequestSession, getSession } from "@/lib/session";
+import { ensureProfile } from "@/lib/profile";
 import { authRateLimit, clientIp } from "@/lib/rate-limit";
 
 /** 프로필 조회 — 쿠키 세션 또는 Bearer 토큰(getRequestSession: 둘 다 session_version 폐기 검사를 거친다). */
@@ -10,11 +11,13 @@ export async function GET(request: Request) {
   const session = await getRequestSession(request);
   if (!session) return NextResponse.json({ authenticated: false, error: "인증 필요" }, { status: 401 });
 
+  // profiles 행이 없는 계정도 이메일이 비지 않게: 이메일은 users 에서 읽고, 행이 없으면 만들어 둔다
+  await ensureProfile(session.userId);
   const [row] = await sql`
-    SELECT p.display_name, p.email, (u.password_hash IS NOT NULL) AS has_password
-    FROM profiles p
-    JOIN users u ON u.id = p.id
-    WHERE p.id = ${session.userId}
+    SELECT p.display_name, u.email, (u.password_hash IS NOT NULL) AS has_password
+    FROM users u
+    LEFT JOIN profiles p ON p.id = u.id
+    WHERE u.id = ${session.userId}
   `;
   return NextResponse.json({
     authenticated: true,

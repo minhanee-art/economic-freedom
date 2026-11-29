@@ -77,7 +77,7 @@ function usersTable(rows: Row[], overrides: Partial<Record<"link" | "insert", Sq
       row.session_version += 1;
       return [{ id: row.id, session_version: row.session_version }];
     }
-    if (query.startsWith("INSERT INTO users")) {
+    if (query.startsWith("WITH created AS")) {
       if (overrides.insert) return overrides.insert(query, values);
       const [email, googleId] = values as [string, string];
       const row = { id: "user-new", email, google_id: googleId, password_hash: null, session_version: 0 };
@@ -133,8 +133,11 @@ test("새 사용자: 정규화한 이메일로 만들고 프로필만 넣는다 
   const response = await callback.GET(callbackRequest());
   assert.equal(location(response), "/dashboard");
   assert.equal(await tokenVersion(response), 0);
-  assert.deepEqual(db.find("INSERT INTO users")[0].values, ["victim@example.com", "g-victim"]);
+  // users 와 profiles 는 한 문장(CTE)으로 함께 만든다 — 따로 INSERT 하지 않는다
+  assert.equal(db.find("INSERT INTO users").length, 1);
   assert.equal(db.find("INSERT INTO profiles").length, 1);
+  assert.equal(db.find("INSERT INTO users")[0].query, db.find("INSERT INTO profiles")[0].query);
+  assert.deepEqual(db.find("INSERT INTO users")[0].values.slice(0, 2), ["victim@example.com", "g-victim"]);
   assert.equal(db.find("INSERT INTO holdings").length, 0, "Google 가입도 예시 종목을 넣지 않는다");
 });
 

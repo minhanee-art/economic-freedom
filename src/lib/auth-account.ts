@@ -64,10 +64,17 @@ export async function signupWithPassword(request: Request, input: { email?: unkn
   await ensureSessionVersionSchema();
   // 동시 가입 레이스 — 위 SELECT를 통과한 두 요청이 동시에 INSERT하면 UNIQUE(email) 위반.
   // 미처리 500 대신 409로 변환한다.
+  // users 와 기본 프로필(월 적립금 0)을 한 문장으로 만든다 — 둘 사이에서 끊겨 profiles 행만 빠지는 일이 없다.
   const insertedUsers = await sql`
-    INSERT INTO users (email, password_hash)
-    VALUES (${email}, ${passwordHash})
-    RETURNING id, session_version
+    WITH created AS (
+      INSERT INTO users (email, password_hash)
+      VALUES (${email}, ${passwordHash})
+      RETURNING id, session_version
+    ), profile AS (
+      INSERT INTO profiles (id, email, monthly_budget)
+      SELECT id, ${email}::text, 0 FROM created
+    )
+    SELECT id, session_version FROM created
   `.catch((err: { code?: string }) => {
     if (err?.code === "23505") return null;
     throw err;
@@ -76,12 +83,6 @@ export async function signupWithPassword(request: Request, input: { email?: unkn
 
   const userId = String(insertedUsers[0].id);
   const sessionVersion = toSessionVersion(insertedUsers[0].session_version);
-  // 기본 프로필 생성 — 계좌 생성이 중간에 실패해도 profiles 행은 남도록 계좌보다 먼저 만든다
-  await sql`
-    INSERT INTO profiles (id, email, monthly_budget)
-    VALUES (${userId}, ${email}, 0)
-    ON CONFLICT DO NOTHING
-  `;
   // 기본 계좌("내 계좌")만 만든다. 종목은 넣지 않는다(빈 계정으로 시작).
   await getActivePortfolioAccountId(userId);
 

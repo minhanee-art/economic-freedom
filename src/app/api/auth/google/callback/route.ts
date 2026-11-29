@@ -53,10 +53,17 @@ async function linkExistingAccount(userId: string, googleId: string): Promise<Si
 }
 
 async function createGoogleUser(email: string, googleId: string, name: string): Promise<SignedInUser | null> {
+  // users 와 기본 프로필을 한 문장으로 만든다 — 둘 사이에서 끊겨 profiles 행만 빠지는 일이 없다.
   const inserted = await sql`
-    INSERT INTO users (email, google_id)
-    VALUES (${email}, ${googleId})
-    RETURNING id, session_version
+    WITH created AS (
+      INSERT INTO users (email, google_id)
+      VALUES (${email}, ${googleId})
+      RETURNING id, session_version
+    ), profile AS (
+      INSERT INTO profiles (id, email, display_name, monthly_budget)
+      SELECT id, ${email}::text, ${name}::text, 0 FROM created
+    )
+    SELECT id, session_version FROM created
   `.catch((err: unknown) => {
     if (isUniqueViolation(err)) return null;
     throw err;
@@ -65,12 +72,6 @@ async function createGoogleUser(email: string, googleId: string, name: string): 
   const [row] = inserted;
   const userId = String(row.id);
 
-  // 프로필을 계좌보다 먼저 만든다 — 계좌 생성이 중간에 실패해도 profiles 행은 남는다
-  await sql`
-    INSERT INTO profiles (id, email, display_name, monthly_budget)
-    VALUES (${userId}, ${email}, ${name}, 0)
-    ON CONFLICT DO NOTHING
-  `;
   // 기본 계좌("내 계좌")만 만든다. 종목은 넣지 않는다(빈 계정으로 시작).
   await getActivePortfolioAccountId(userId);
   return { id: userId, sessionVersion: toSessionVersion(row.session_version), linked: false };

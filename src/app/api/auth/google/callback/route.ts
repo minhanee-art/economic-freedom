@@ -65,13 +65,14 @@ async function createGoogleUser(email: string, googleId: string, name: string): 
   const [row] = inserted;
   const userId = String(row.id);
 
-  // 기본 계좌("내 계좌")만 만든다. 종목은 넣지 않는다(빈 계정으로 시작).
-  await getActivePortfolioAccountId(userId);
+  // 프로필을 계좌보다 먼저 만든다 — 계좌 생성이 중간에 실패해도 profiles 행은 남는다
   await sql`
     INSERT INTO profiles (id, email, display_name, monthly_budget)
     VALUES (${userId}, ${email}, ${name}, 0)
     ON CONFLICT DO NOTHING
   `;
+  // 기본 계좌("내 계좌")만 만든다. 종목은 넣지 않는다(빈 계정으로 시작).
+  await getActivePortfolioAccountId(userId);
   return { id: userId, sessionVersion: toSessionVersion(row.session_version), linked: false };
 }
 

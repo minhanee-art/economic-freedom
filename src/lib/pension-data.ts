@@ -1,5 +1,6 @@
 // 연금 설계 데이터 — 스키마 보장 + 조회/저장 쿼리
 // 스키마는 neon-schema.sql 끝과 같다. 기존 패턴대로 코드에서도 CREATE/ALTER IF NOT EXISTS로 보장한다.
+import { ensureProfile } from "@/lib/profile";
 import { sql } from "@/lib/db";
 import { ensurePortfolioAccountSchema } from "@/lib/portfolio-accounts";
 import { normalizeAccountType, type AccountType } from "@/lib/account-types";
@@ -224,6 +225,7 @@ const nullableNumber = (value: unknown) => (value === null || value === undefine
 
 export async function getRetirementGoal(userId: string): Promise<RetirementGoalRow | null> {
   await ensurePensionSchema();
+  await ensureProfile(userId);
   const [row] = await sql`
     SELECT retirement_target_monthly, retirement_age, birth_year, spouse_birth_year,
            expected_return_pct::float AS expected_return_pct, salary_bracket, spouse_salary_bracket
@@ -256,6 +258,7 @@ export async function patchRetirementGoal(
   patch: Partial<RetirementGoalRow>
 ): Promise<RetirementGoalRow | null> {
   await ensurePensionSchema();
+  await ensureProfile(userId); // 행이 없으면 UPDATE 가 0행이라 목표 저장이 404 로 실패한다
   const has = (key: keyof RetirementGoalRow) => Object.prototype.hasOwnProperty.call(patch, key);
   const value = <K extends keyof RetirementGoalRow>(key: K) => (has(key) ? (patch[key] ?? null) : null);
   const [row] = await sql`

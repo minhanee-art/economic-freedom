@@ -2,22 +2,24 @@
 
 확인 방식: 공식 페이지를 에이전트로 열어 읽었습니다(확인일 **2026-11-27**). 페이지 중 일부는 앞부분만 원문이고 나머지는 모델 요약이라 항목마다 구분했습니다. 열지 못했거나 근거가 약한 것은 **미확인(기억 기준)**. 페이지에 "최종 수정일"이 없어 확인일만 적습니다. 정책은 자주 바뀌므로 제출 직전에 재확인하세요.
 
+2026-12-01 에 개발자 계정 유형·금융 기능 선언·데이터 보안 양식 세 항목은 Google 안내 영문 원문을 전체 내려받아 읽고 갱신했습니다(근거 문장은 `review-notes.md` 3-3, `data-safety.md` 5-2·5-4·5-4a). 해당 행에 "2026-12-01" 로 표시했습니다.
+
 범례: ☐ 해야 할 일 / 앱 사실은 `mobile/app.json`, `mobile/eas.json` 기준.
 
 ## A. Google Play
 
 | ☐ | 항목 | 내용 | 출처 / 확인 상태 |
 |---|---|---|---|
-| ☐ | 개발자 계정 유형 | 개인 / 조직 두 종류. 금융 상품·서비스(은행, 대출, 주식 거래, 투자 펀드, 가상자산 지갑·거래소)는 **조직 등록 필요**. 조직은 D-U-N-S 필요. 이 앱이 금융 서비스에 해당하는지는 페이지에 없음 → 결정 필요 | https://support.google.com/googleplay/android-developer/answer/10788890 (원문 확인) |
+| ☐ | 개발자 계정 유형 | 개인 / 조직 두 종류. 원문(2026-12-01 확인): "developers providing the following services must register as an Organization: 1.1. Financial products and services, including but not limited to banking, loans, stock trading, investment funds, cryptocurrency software wallets, and cryptocurrency exchanges." 이 앱(매매·중개·자문·예치가 없는 기록·계산 도구)이 해당하는지는 페이지에 없음. 조직은 D-U-N-S 필요. **권고: 개인 계정으로 진행하되 계정 만들기 전에 Play 지원에 문의**. 개인 계정을 조직으로 바꿀 수 있는지는 **확인하지 못함** → `review-notes.md` 3-3 3번 | https://support.google.com/googleplay/android-developer/answer/10788890 (원문 확인) |
 | ☐ | 비공개 테스트 요건 | **2023-11-13 이후 생성된 개인 계정**은 비공개(closed) 테스트에서 **12명 이상이 14일 연속 옵트인** 후 프로덕션 신청. 신청서에 테스트 피드백 요약 포함, 검토는 보통 7일 이내. 조직 계정은 이 페이지에서 다루지 않음. 내부 테스트는 요건 없음 | https://support.google.com/googleplay/android-developer/answer/14151465 (원문 확인) |
 | ☐ | 앱 번들 | `eas.json`의 production은 `app-bundle`. 현재 `submit.production.android.track`은 `internal` | `mobile/eas.json` |
 | ☐ | 타깃 API 레벨 | 페이지 문구: 2026-08-31부터 신규 앱·업데이트는 **Android 16(API 36) 이상** 타깃, 연장 기한 2026-11-01도 이미 지남. 현재 Expo SDK 57 / RN 0.86 빌드가 API 36을 타깃하는지 **확인 필요**(빌드 산출물 검사) | https://support.google.com/googleplay/android-developer/answer/11926878 (원문 확인) |
-| ☐ | 패키지 이름 등록 | 정책 마감일 페이지에 "Android developer verification용 패키지 이름 등록" 항목(마감 2026-09-30)이 있음. 이 앱의 패키지 `family.pension.plan` 등록 여부 **확인 필요** | https://support.google.com/googleplay/android-developer/answer/9876714 (요약 기준, 내용 재확인 필요) |
+| ☐ | 패키지 이름 등록 | 정책 마감일 페이지에 "Android developer verification용 패키지 이름 등록" 항목(마감 2026-09-30)이 있음. 패키지 `family.pension.plan` 은 확정이며 Play 에서는 기존 앱(`kr.kimvibe.economicfreedom`)과 별개의 새 앱으로 등록함. 이 패키지의 개발자 검증 등록 여부는 **확인 필요** | https://support.google.com/googleplay/android-developer/answer/9876714 (요약 기준, 내용 재확인 필요) |
 | ☐ | 콘텐츠 등급 | App content → 콘텐츠 등급 설문(IARC), 이메일 입력, 앱 변경 시 재작성. 선행: 광고 여부 선언, 앱 액세스 안내, 개인정보처리방침 | https://support.google.com/googleplay/android-developer/answer/9859655 (원문 확인) |
 | ☐ | 타깃 연령 | 연령대 선택(5세 이하…18세 이상). 방침은 만 18세 이상 대상(`src/app/privacy/page.tsx` 6항). "18세 이상만 선택 + Restrict Minor Access" 옵션이 있음. 아동 포함 시 Families 정책 적용 | https://support.google.com/googleplay/android-developer/answer/9867159 (원문 확인) |
-| ☐ | 금융 기능 신고 | App content → Financial features. **금융 기능이 없는 앱도 양식 작성 필요**("My app doesn't provide any financial features"). 옵션에 "Stock trading and portfolio management", "Financial advice" 있음. 추적 전용 앱이 해당하는지는 페이지에 없음 → `review-notes.md` 3-3 | https://support.google.com/googleplay/android-developer/answer/13849271 (원문 확인). 정책 본문: https://support.google.com/googleplay/android-developer/answer/9876821 |
-| ☐ | 데이터 보안 | 비공개·공개·프로덕션 트랙 앱은 양식 필수(내부 테스트 전용은 면제). 전송 중 암호화·삭제 요청 가능 여부 답변. 답안 초안: `data-safety.md` | https://support.google.com/googleplay/android-developer/answer/10787469 (앞부분 원문, 뒷부분 요약) |
-| ☐ | 계정 삭제 URL | 앱 내 삭제 경로 **그리고** 웹 링크 둘 다 필요. 웹 링크는 정상 로드, 삭제 방법이 눈에 띔, 스토어에 표시된 앱/개발자 이름 포함. `/account-deletion` 사용(배포 URL 확정 후 입력) | https://support.google.com/googleplay/android-developer/answer/13327111 (원문 확인) |
+| ☐ | 금융 기능 신고 | App content → Financial features. **금융 기능이 없는 앱도 양식 작성 필요**("My app doesn’t provide any financial features"). 옵션에 "Stock trading and portfolio management", "Financial advice" 있음. 추적 전용 앱이 해당하는지는 페이지에 없음. **권고(2026-12-01): "Stock trading and portfolio management" 선택**. 이유는 입력값으로 평가금액·손익을 계산하는 것이 일상적 뜻의 포트폴리오 관리이고, '기록 전용은 제외'라는 문장이 없어 "없음" 선택은 틀리면 허위 신고가 되기 때문. 운영자가 최종 선택 → `review-notes.md` 3-3 2번 | https://support.google.com/googleplay/android-developer/answer/13849271 (원문 확인). 정책 본문: https://support.google.com/googleplay/android-developer/answer/9876821 (원문 확인) |
+| ☐ | 데이터 보안 | 비공개·공개·프로덕션 트랙 앱은 양식 필수(내부 테스트 전용은 면제). 전송 중 암호화·삭제 요청 가능 여부 답변. 새 앱(`family.pension.plan`)이라 양식을 새로 작성. 2026-12-01 권고: 재무 정보 필수, 구매 내역 신고, 비밀번호 별도 유형 없음, IP 는 기기 또는 기타 ID, 공유 아니오(Vercel 플랜 등 전제 확인 후). 답안: `data-safety.md` | https://support.google.com/googleplay/android-developer/answer/10787469 (2026-12-01 영문 원문 전체 확인) |
+| ☐ | 계정 삭제 URL | 앱 내 삭제 경로 **그리고** 웹 링크 둘 다 필요. 웹 링크는 정상 로드, 삭제 방법이 눈에 띔, 스토어에 표시된 앱/개발자 이름 포함. `https://family-pension-plan.vercel.app/account-deletion` 입력(도메인 확정) | https://support.google.com/googleplay/android-developer/answer/13327111 (원문 확인) |
 | ☐ | 앱 액세스(로그인 정보) | 항상 유효·재사용 가능·2단계 인증 우회·영어. 절차: `review-notes.md` | https://support.google.com/googleplay/android-developer/answer/15748846 (원문 확인) |
 | ☐ | 개인정보처리방침 URL | 필수. `/privacy`. 코드와 불일치 항목 정리 필요 → `data-safety.md` 7절 | 위 앱 액세스·콘텐츠 등급 페이지 선행 조건 |
 | ☐ | 스토어 등록정보 | 앱 이름 30자, 짧은 설명 80자, 자세한 설명 4,000자, 연락처 이메일 필수, 휴대전화 스크린샷 2~8장, 아이콘 512×512, 피처 그래픽 1024×500 | https://support.google.com/googleplay/android-developer/answer/9859152, https://support.google.com/googleplay/android-developer/answer/9866151 (원문 확인) |
@@ -52,9 +54,9 @@
    - **기존 사용자 재연결 필요**: 예전에 대시보드에 직접 입력해 둔 chat_id는 확인 시각이 없어 리포트가 나가지 않고 409(`telegram_needs_relink`)가 됨. 이용자가 설정 > 텔레그램 연결에서 코드로 다시 연결해야 함. 별도 마이그레이션이 값을 확인 처리하는 코드는 읽지 못함.
    - 컬럼·테이블(`telegram_chat_verified_at`, `telegram_link_codes`)은 코드가 `IF NOT EXISTS`로 만들고 `neon-schema.sql`에도 있음. 운영 DB 반영 여부는 **미확인**.
 4. 모바일 최소 기능(4.2): 입력 기능이 늘었으므로 남은 위험(은퇴 목표 입력이 웹에만 있음)을 판단.
-5. EAS iOS 제출 설정, 최종 웹 도메인.
+5. EAS iOS 제출 설정. 최종 웹 도메인은 `https://family-pension-plan.vercel.app` 로 확정됨.
 6. 실제 기기에서 가입 → 기록 입력·조회 → 비밀번호 변경 → 계정 삭제 흐름 시연 확인(아직 하지 않음).
-7. 이 PR에서 `mobile/npm ci` 실패(react-native-reanimated peer 충돌)를 `mobile/.npmrc`로 해결함. EAS 빌드 자체는 실행하지 않음 → **미확인**.
+7. `mobile/npm ci` 실패(react-native-reanimated peer 충돌)를 `mobile/.npmrc`로 해결함. 2026-11-30 점검에서 EAS 업로드 압축본에 `mobile/.npmrc` 가 들어가는 것은 확인했습니다. 다만 EAS 무료 플랜의 월 빌드 횟수를 모두 써서 실제 빌드가 아직 성공하지 못했으므로 EAS 서버에서 `npm ci` 가 통과하는지는 **미확인**입니다(`eas-readiness.md`).
 
 ## D. 개인정보처리방침 시행일·본문 판단 (방침 페이지는 수정하지 않음 — 사용자가 결정)
 
@@ -76,16 +78,17 @@
 
 | 결정 | 영향 받는 문서·문장 | 상태 |
 |---|---|---|
-| 모바일 Google 로그인 지원 여부 | `data-safety.md` 1절 Google 식별자 행의 "모바일 앱에는 Google 로그인 없음", 4절 삭제 주의, `review-notes.md` 4절 마지막 줄, 이 문서 B절 4.8 항목. 현재 코드(`mobile/src/app/login.tsx`)는 이메일만 | **결정 대기** — 현재 문장은 코드 사실 그대로 두고 지어내지 않음 |
+| 모바일 Google 로그인 지원 여부 | `data-safety.md` 1절 Google 식별자 행의 "모바일 앱에는 Google 로그인 없음", 4절 삭제 주의, `review-notes.md` 4절 마지막 줄, 이 문서 B절 4.8 항목. 현재 코드(`mobile/src/app/login.tsx`)는 이메일만 | **현재 없음 기준으로 진행(2026-12-01)**. 도입하면 바뀌는 것은 `data-safety.md` 5-6 |
 | 공개 문의 이메일 | 이 문서 C절 1번, 방침 8항, Play·App Store 연락처 칸, 계정 삭제 안내 | **결정 대기** |
-| 패키지 ID(`family.pension.plan`) | 이 문서 A절 '패키지 이름 등록'·B절 '번들 ID' 행(첫 업로드 뒤 변경 불가) | **결정됨: family.pension.plan (2026-11-27)** — 변경 결과는 `eas-readiness.md` 4절 |
+| 패키지 ID(`family.pension.plan`) | 이 문서 A절 '패키지 이름 등록'·B절 '번들 ID' 행(첫 업로드 뒤 변경 불가) | **결정됨: family.pension.plan (2026-11-27)**. 2026-12-01: Play 에서는 기존 앱(`kr.kimvibe.economicfreedom`, versionCode 2~4 업로드됨)과 별개의 새 앱으로 등록. 변경 결과는 `eas-readiness.md` 4절 |
+| 최종 웹 도메인 | `listing-ko.md`, `review-notes.md`, `data-safety.md` 의 URL, `mobile/eas.json` | **결정됨: https://family-pension-plan.vercel.app** (문서의 `{웹 주소}` 자리표시는 이 주소로 채움) |
 
 ## F. 사용자가 직접 할 일 (순서대로)
 
 각 항목 끝의 `→`는 참고할 문서 위치입니다. 이 목록은 문서 기준이며 어느 것도 에이전트가 실행·확인하지 않았습니다(운영 환경·Play Console·EAS 상태는 모두 **미확인**).
 
 **1. 결정**
-- [ ] 모바일 Google 로그인 지원 여부, 공개 문의 이메일, 패키지 ID 변경 여부 정하기 (최종 웹 도메인은 `https://family-pension-plan.vercel.app` 로 확정됨) → E절, `eas-readiness.md` 1절
+- [ ] 공개 문의 이메일 정하기. 모바일 Google 로그인은 현재 없음 기준, 패키지 ID 는 `family.pension.plan`, 최종 웹 도메인은 `https://family-pension-plan.vercel.app` 로 확정됨 → E절, `eas-readiness.md` 1절
 - [x] 방침 시행일을 2026년 11월 27일로 갱신(`src/app/privacy/page.tsx`). 선택 보강 3건은 미반영 — 반영 여부는 따로 판단 → D절
 
 **2. 운영 환경변수·웹훅 (운영자 작업)**
@@ -97,22 +100,22 @@
 - [ ] `NEXT_PUBLIC_SUPPORT_EMAIL` 설정(공개 문의 이메일 결정 후) → C절 1번
 
 **3. Play Console**
-- [ ] 개발자 계정 유형 확인(금융 서비스에 해당하는지 포함), 조직이면 D-U-N-S → A절 첫 행, `review-notes.md` 3-3
+- [ ] 개발자 계정 유형: 개인 계정 권고, 계정 만들기 전에 Play 지원에 문의(조직이면 D-U-N-S) → A절 첫 행, `review-notes.md` 3-3 3번
 - [ ] 비공개 테스트 요건 확인(개인 계정이면 12명·14일) → A절 두 번째 행
-- [ ] 앱 만들기, 패키지 이름 확정(올리면 변경 불가) → E절, `eas-readiness.md`
+- [ ] 앱 만들기: 새 앱, 패키지 이름 `family.pension.plan`(올리면 변경 불가) → E절, `eas-readiness.md`
 - [ ] 스토어 등록정보: 이름·짧은 설명·자세한 설명·연락처 이메일 → `listing-ko.md`
 - [ ] 스크린샷 8장·피처 그래픽·아이콘 준비(탭바 PR 머지 뒤 촬영) → `screenshots.md`
-- [ ] **서비스 제공자 전제 확인**: Vercel·Neon·Upstash 약관·DPA 가 "개발자를 대신해 처리"에 해당하는지, Play 안내 원문의 '공유' 예외 문구 확인(해당하지 않으면 '공유' 답 변경) → `data-safety.md` 5-4
-- [ ] 데이터 보안 양식 작성 → `data-safety.md` 5절
-- [ ] 금융 기능 선언 → `review-notes.md` 3-3 2번(Google 안내 13849271)
+- [ ] **서비스 제공자 전제 확인**: 약관·DPA 원문은 2026-12-01 에 읽음(세 업체 모두 processor 문장 있음). 남은 일은 Vercel 플랜이 Pro 이상인지(Hobby 는 DPA 적용 대상이 아님), Neon·Upstash 계정에 DPA 가 포함되는지 확인. 충족하지 못하면 '공유' 답 변경 → `data-safety.md` 5-4
+- [ ] 데이터 보안 양식 작성(재무 정보 필수·구매 내역·IP 신고 등 2026-12-01 권고 반영) → `data-safety.md` 5절
+- [ ] 금융 기능 선언: "Stock trading and portfolio management" 권고 → `review-notes.md` 3-3 2번(Google 안내 13849271)
 - [ ] 콘텐츠 등급 설문, 타깃 연령(18세 이상), 광고 없음 선언 → A절
-- [ ] 계정 삭제 URL(`{웹 주소}/account-deletion`) 입력, 개인정보처리방침 URL(`/privacy`) 입력 → A절, `data-safety.md` 4절
+- [ ] 계정 삭제 URL(`https://family-pension-plan.vercel.app/account-deletion`) 입력, 개인정보처리방침 URL(`/privacy`) 입력 → A절, `data-safety.md` 4절
 - [ ] 심사용 앱 액세스: 데모 계정 만들고(가상 보유·매수·배당 기록 입력) 로그인 정보 입력, 삭제 시연용 계정은 따로 → `review-notes.md` 1~3절, 4절
 - [ ] 타깃 API 레벨 확인(업로드 경고 또는 빌드 산출물 검사) → A절, `eas-readiness.md`
 
 **4. EAS 빌드·제출**
-- [ ] Play 에 올라간 versionCode 최댓값 확인 → `eas-readiness.md` 1·3절
-- [ ] 위 문서 2절의 명령 순서대로: 의존성 → 압축본(.npmrc) 점검 → production 빌드 → `app.json` 변경 확인·커밋 → 업로드 → `eas-readiness.md` 2절
+- [ ] 새 앱이라 기존 앱의 versionCode 2~4 와 무관하게 시작하는지 확인 → `eas-readiness.md` 1·3·4절
+- [ ] EAS 무료 플랜의 월 빌드 횟수가 다시 열릴 때(또는 유료 전환 뒤) production 빌드를 처음 성공시키기(아직 성공한 빌드 없음). 의존성 → production 빌드 → `app.json` versionCode 변경 확인·커밋 → 업로드 → `eas-readiness.md` 2절
 - [ ] iOS 를 낼 경우 `buildNumber`·`submit.ios`·iPad 스크린샷 → `eas-readiness.md` 1절, B절
 
 **5. 실기기 확인**

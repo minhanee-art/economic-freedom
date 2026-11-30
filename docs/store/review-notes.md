@@ -1,7 +1,7 @@
 # 심사자용 메모 초안 (Play 앱 액세스 / App Store 심사 메모)
 
 > 비밀번호·실제 이메일은 이 저장소에 쓰지 않습니다. 제출 시 Play Console '앱 액세스', App Store Connect '심사 정보 → 로그인 정보' 입력란에만 직접 넣으세요.
-> 문의 이메일: `NEXT_PUBLIC_SUPPORT_EMAIL`
+> 문의 이메일: `NEXT_PUBLIC_SUPPORT_EMAIL` (공개 문의 이메일은 아직 미정이라 결정 대기)
 
 ## 1. 데모 계정 준비 절차
 
@@ -26,7 +26,7 @@
 비밀번호: (Console 입력란에 기재)
 이 앱은 이메일/비밀번호 로그인만 지원합니다. Google·Apple 등 외부 로그인과 2단계 인증은 없습니다.
 홈·자산·배당·연금 탭에서 요약을 보고, 자산 탭의 '종목 추가'로 종목(종목명·종목코드)을 만들고, 자산·배당 탭의 버튼으로 매수·배당 수령 기록을 입력할 수 있습니다(이미 한 거래를 적는 것이며 주문은 실행되지 않습니다).
-연금 탭은 읽기 전용이며 은퇴 목표 등 일부 입력은 웹 서비스(주소: {웹 주소})에서 합니다.
+연금 탭은 읽기 전용이며 은퇴 목표 등 일부 입력은 웹 서비스(주소: https://family-pension-plan.vercel.app)에서 합니다.
 비밀번호 변경·계정 삭제: 설정 탭.
 ```
 
@@ -55,14 +55,20 @@
 1. **웹·운영자 전용 기능의 문구.** 아래는 이전 조사 때의 우려였고, 현재 main 코드는 다음과 같이 바뀌었습니다(2026-11-27 재확인).
    - `src/app/api/telegram-bot/route.ts`: `TELEGRAM_WEBHOOK_SECRET`이 없으면 503, 헤더가 다르면 401(연결 코드 메시지 포함). 질문 답변은 허용 chat_id(`TELEGRAM_ALLOWED_CHAT_IDS`+`TELEGRAM_CHAT_ID`)에 없으면 응답·OpenAI 호출 없이 무시(fail closed, `src/lib/telegram-bot-auth.ts`)하고 이 경로는 DB를 조회하지 않음. 예외로 연결 코드 메시지(`/start <코드>`)만 허용 목록과 무관하게 받으며, 이 경로는 chat_id별 레이트리밋·코드 확인·고정 문구 답장만 하고 OpenAI를 호출하지 않음.
    - 이용자 텔레그램 리포트(PR #41): 웹 설정 > 텔레그램 연결에서 일회용 연결 코드(10자리·10분·1회용, DB에는 해시만)를 발급받아 봇에 보내 그 채팅의 chat_id 소유를 확인한 계좌로만 리포트가 나갑니다(`src/lib/telegram-link.ts`, `src/app/api/portfolio-returns/route.ts`). 이용자가 chat_id를 직접 입력·저장하는 경로는 없습니다. 연결 해제는 웹 설정에서 합니다. 모바일 앱에는 텔레그램 기능이 없습니다. 크론은 `Authorization: Bearer <CRON_SECRET>` 헤더만 받습니다(`src/lib/cron-auth.ts`). 프롬프트는 "정보 정리 도구"이며 전문가 사칭·매매 권유·단정 전망 금지, 답변 끝에 고지 문구 `ℹ️ AI가 공개 정보를 정리한 것으로, 투자 권유가 아닌 정보 정리입니다.`(`src/lib/ai-text.ts`).
-   - 이용자용 연결 안내 페이지 `{웹 주소}/guide/telegram`(로그인 없이 열림): 연결·해제 방법, 받는 것/받지 않는 것(정기 리포트와 봇 대화 답변은 운영자 전용), 저장 정보를 적었습니다. 모바일 앱에는 이 기능이 없습니다.
+   - 이용자용 연결 안내 페이지 `https://family-pension-plan.vercel.app/guide/telegram`(로그인 없이 열림): 연결·해제 방법, 받는 것/받지 않는 것(정기 리포트와 봇 대화 답변은 운영자 전용), 저장 정보를 적었습니다. 모바일 앱에는 이 기능이 없습니다.
    - `cron/market-close`·`sentiment`·`dividend-news`: 같은 공통 프롬프트와 고지 문구 사용(코드상 `withAiDisclaimer` 호출 확인, 이번 작업에서 이 파일들은 수정하지 않음).
    - 웹 '매수 계획'은 화면 이름이 '적립 배분 계산'으로 바뀜(`src/lib/dashboard-navigation.tsx`, `buy-client.tsx`). 계산 결과 문구 전체를 이번에 모두 읽지는 않음 → **확인 필요**(금지 표현 테스트는 통과).
    - 웹 '시장 현황'(2026-11-27 범위 축소): 주요 지수와 '내 보유 종목 시세'만 보여 줍니다. 거래량 순위(TOP 10) 목록과 그 API(`/api/market/volume`)를 없앴습니다. 'ETF 관련 뉴스'는 외부 언론 기사 링크이며 화면에 "이 서비스의 의견이나 투자 권유가 아닙니다"라고 적었습니다(`src/app/dashboard/market/market-client.tsx`).
    - 웹 'ETF 비교': 상단에 "공개 시세를 나란히 놓고 보는 참고 정보이며 투자 권유가 아닙니다. 주문은 실행되지 않습니다." 고지, 기본 정렬은 이름순, 거래량·거래대금은 유동성을 비교하는 항목·정렬 기준(순위 목록 아님). 각 ETF 의 '내 종목에 추가' 버튼은 지금 선택한 계좌의 종목 목록에 **0주·목표 비중 0%로 종목을 등록**할 뿐이며(`POST /api/holdings`), 완료 문구가 "주문은 실행되지 않습니다. 실제로 매수한 뒤 매수 기록에 남기면 보유 수량이 반영됩니다."라고 알립니다(`src/app/dashboard/compare/compare-client.tsx`).
    남은 확인: 운영 환경의 `TELEGRAM_WEBHOOK_SECRET`·허용 목록 설정값, 웹훅이 시크릿과 함께 다시 등록됐는지는 코드로 알 수 없음 → **미확인**. 연결 코드로 이용자 계좌를 연결하는 기능이 실제로 동작하려면 시크릿 설정과 웹훅 재등록이 필요합니다(`checklist.md` C절). 모바일 앱에는 이 기능들이 없지만 같은 서비스에 있으므로 신고 답변과 모순되지 않는지 제출 전 한 번 더 판단하세요.
-2. **Google 금융 기능 선언 옵션**(출처 https://support.google.com/googleplay/android-developer/answer/13849271, 확인일 2026-11-27): "Stock trading and portfolio management", "Financial advice", "My app doesn't provide any financial features" 등. 페이지는 **추적 전용 앱이 신고 대상인지 명시하지 않습니다.** 보수적으로는 "Stock trading and portfolio management"을 선택하는 쪽이 안전할 수 있으나 이는 선택 사항이며 Play 지원센터 확인을 권합니다.
-3. **Play 개발자 계정 유형**: 금융 상품·서비스(은행, 대출, 주식 거래, 투자 펀드 등)는 조직 계정 등록 대상이라고 안내됨(출처 https://support.google.com/googleplay/android-developer/answer/10788890). 이 앱이 해당하는지는 페이지에 없음 → 제출 전 확인 필요.
+2. **Google 금융 기능 선언** (2026-12-01, 아래 세 페이지의 영문 원문을 HTTP 로 내려받아 직접 읽음. 검색 요약만 본 것은 이 항목에 없음)
+   - 선택지(https://support.google.com/googleplay/android-developer/answer/13849271): Trading and funds 아래 "Stock trading and portfolio management", Support services 아래 "Financial advice" 등과, 금융 기능이 없으면 "My app doesn’t provide any financial features". 그리고 "Even developers with apps that do not offer any financial features must complete this form and certify that no financial features are offered through the app." 이 페이지는 'portfolio management' 가 무엇인지, 이용자가 직접 입력한 기록을 계산만 하는 앱이 해당하는지를 정의하지 않습니다. 검색에서도 Google 의 별도 정의를 찾지 못했습니다.
+   - 정책(https://support.google.com/googleplay/android-developer/answer/9876821): "For the purposes of this policy, we consider financial products and services to be those related to the management or investment of money and cryptocurrencies, including personalized advice." 그리고 "Any app that contains any financial features must complete the Financial features declaration form within Play Console."
+   - **권고: "Stock trading and portfolio management" 을 선택합니다.** 이 앱은 입력된 보유·매수·배당 기록으로 평가금액·손익·수익률·자산 비중을 계산해 보여 주는데, 이것은 일상적인 뜻으로 포트폴리오 관리 기능입니다. Google 이 '기록 전용 앱은 제외'라고 밝힌 문장은 읽은 페이지에 없습니다. "My app doesn’t provide any financial features" 를 고르면 계산 기능이 금융 기능이 아니라고 신고하는 셈인데 그 근거 문장이 없어, 틀렸을 때 허위 신고가 됩니다. 반대로 "Stock trading and portfolio management" 를 골랐는데 Google 이 해당하지 않는다고 봐도 신고 내용이 부정확해지지는 않습니다. 최종 선택은 운영자가 합니다.
+   - 신고문에는 3-1 의 문안(계좌 연동·매매·자문·결제·예치 없음, 이용자 입력값 계산)을 그대로 쓰면 어떤 기능을 하고 안 하는지가 함께 전달됩니다.
+3. **Play 개발자 계정 유형** (https://support.google.com/googleplay/android-developer/answer/10788890, 2026-12-01 원문 직접 읽음): "When creating your Play Console account, developers providing the following services must register as an Organization: 1.1. Financial products and services, including but not limited to banking, loans, stock trading, investment funds, cryptocurrency software wallets, and cryptocurrency exchanges." 핵심 고려사항에는 "Register as an organization if developing for financial, health, VPN, or government services." 이 있습니다.
+   - 이 두 문장이 "Stock trading and portfolio management" 선언과 연결된다고 적은 곳은 읽은 페이지에 없습니다. 본문은 은행·대출·주식 거래·투자 펀드 같은 금융 상품·서비스를 '제공하는' 개발자에게 조직 계정을 요구합니다. 이 앱은 매매·중개·자문·예치를 하지 않는 기록 계산 도구이므로 개인 계정이 문언상 막혀 있다고 읽기는 어렵습니다. 다만 Google 이 선언 선택과 계정 유형을 어떻게 맞춰 심사하는지는 **확인하지 못함**.
+   - 권고: 개인 계정으로 진행하되, 앱 만들기 전에 Play Console 의 도움 요청(Help)으로 "가족 구성원이 입력한 보유 종목 기록을 계산해 보여 주는 앱이며 매매·자문·결제 없음, 개인 계정으로 가능한지" 를 문의해 답을 받아 둡니다. 개인 계정으로 만든 뒤 조직 계정으로 바꿀 수 있는지는 **확인하지 못함**이라 계정 생성 전에 묻는 쪽이 안전합니다. 개인 계정 신규 앱의 비공개 테스트 요건(12명, 14일)은 `checklist.md` A절에 있습니다.
 4. **Apple 3.2.1(viii)** 원문: "Apps used for financial trading, investing, or money management should be submitted by the financial institution performing such services and must have necessary licensing and permissions in the locations where you make them available." 개인 기록 도구가 "money management"에 해당하는지는 원문으로 판단되지 않습니다. 심사 메모에 "금융 서비스를 제공하지 않으며 이용자 입력값을 기록·계산만 한다"고 명확히 적고, 거절 시 이의 제기 근거로 3-2를 사용하세요. (법률 자문 아님)
 
 ## 4. 계정 삭제 경로
@@ -71,7 +77,7 @@
 - 수량 0 종목: 새 계정에는 종목이 없습니다. 앱에서 종목을 추가하면 0주로 만들어지고, 기록 입력의 종목 목록은 보유 중(수량 > 0)인 종목을 먼저 보이고 0주 종목은 '보유하지 않은 종목 N개 보기'로 펼쳐 고릅니다(보유 중 종목이 하나도 없으면 처음부터 펼침, PR #46 — `mobile/src/utils/holdings.ts`). 종목이 하나도 없으면 목록 자리에 '종목 추가'로 가는 안내가 보입니다.
 - 서버 참고(PR #45, 머지됨): `GET /api/me` 가 Bearer 토큰을 받고, `GET /api/purchases` 의 `date` 는 `YYYY-MM-DD` 문자열입니다(시간대 때문에 하루 밀리지 않음). 이 PR 의 문서 서술에는 이와 어긋나는 문장이 없었습니다(`grep` 확인).
 - 개별 기록 삭제(계정 삭제와 별개): 모바일 매수 기록 화면의 최근 기록 '삭제'(확인 창), 배당 수령 기록 삭제. 심사자가 시연하려면 가상 매수 기록을 하나 입력한 뒤 삭제해 보면 됩니다(그 종목에 이후 매도 기록이 없는 상태에서).
-- 웹 링크(Play 요건): `{웹 주소}/account-deletion` — 앱·개발자 이름 '가족연금계획' 표기, 삭제 방법 상단 노출(`src/app/account-deletion/page.tsx`).
+- 웹 링크(Play 요건): `https://family-pension-plan.vercel.app/account-deletion` — 앱·개발자 이름 '가족연금계획' 표기, 삭제 방법 상단 노출(`src/app/account-deletion/page.tsx`).
 - 근거 요건: Play는 앱 내 삭제 경로 + 앱을 열지 않고 요청 가능한 웹 링크를 모두 요구(출처 https://support.google.com/googleplay/android-developer/answer/13327111). Apple은 앱 내 삭제 개시 필수, 임시 비활성화만으로는 불충분, 고객센터 전화·이메일만으로는 불가(출처 https://developer.apple.com/support/offering-account-deletion-in-your-app/). 위 두 요건을 코드상 충족하는 것으로 보이나 실제 기기에서 시연 확인은 아직 하지 않았습니다 → **미확인**.
 - 웹에서 만든 Google 전용 계정은 모바일에서 삭제 화면(비밀번호 필수)을 쓸 수 없지만, 그런 계정은 모바일 로그인도 불가합니다.
 

@@ -24,6 +24,8 @@ let cleanup: typeof import("@testing-library/react").cleanup;
 let within: typeof import("@testing-library/react").within;
 let DashboardLayout: typeof import("@/app/dashboard/layout").default;
 let nav: typeof import("@/lib/dashboard-navigation");
+let act: typeof import("@testing-library/react").act;
+let DISPLAY_NAME_EVENT: string;
 
 const realFetch = globalThis.fetch;
 let posted: unknown[] = [];
@@ -31,7 +33,8 @@ let posted: unknown[] = [];
 before(async () => {
   setupDom();
   const rtl = await import("@testing-library/react");
-  ({ render, screen, fireEvent, cleanup, within } = rtl);
+  ({ render, screen, fireEvent, cleanup, within, act } = rtl);
+  ({ DISPLAY_NAME_EVENT } = await import("@/components/settings/settings-shared"));
   DashboardLayout = (await import("@/app/dashboard/layout")).default;
   nav = await import("@/lib/dashboard-navigation");
 });
@@ -134,4 +137,44 @@ test("레이아웃: 계좌 추가는 window.prompt 대신 인라인 폼(이름·
   await screen.findByRole("option", { name: "아내 IRP" });
   assert.deepEqual(posted, [{ name: "아내 IRP", ownerType: "spouse" }]);
   assert.equal(promptCalls.length, 0);
+});
+
+function mockMe(me: Record<string, unknown>) {
+  const prev = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url === "/api/me") return new Response(JSON.stringify({ authenticated: true, ...me }));
+    return prev(url, init);
+  }) as typeof fetch;
+}
+
+test("레이아웃: 메뉴 맨 위 계정 줄에 표시 이름과 이메일이 함께 보이고, 저장하면 바로 바뀐다", async () => {
+  mockMe({ email: "user@example.com", displayName: "홍길동" });
+  render(<DashboardLayout>본문</DashboardLayout>);
+  const account = await screen.findByTestId("menu-account");
+  assert.equal(within(account).getByText("홍길동").tagName, "P");
+  assert.ok(within(account).getByText("user@example.com"));
+  // 계정 줄은 메뉴 목록보다 앞에 있다
+  const menuNav = account.parentElement!;
+  assert.equal(menuNav.firstElementChild, account);
+  assert.equal(screen.getByTestId("header-account-name").textContent, "홍길동");
+
+  act(() => {
+    window.dispatchEvent(new CustomEvent(DISPLAY_NAME_EVENT, { detail: "새 이름" }));
+  });
+  assert.ok(within(screen.getByTestId("menu-account")).getByText("새 이름"));
+  assert.equal(screen.getByTestId("header-account-name").textContent, "새 이름");
+
+  // 이름을 비우면 이메일 하나만 남는다(두 번 나오지 않는다)
+  act(() => {
+    window.dispatchEvent(new CustomEvent(DISPLAY_NAME_EVENT, { detail: null }));
+  });
+  assert.equal(within(screen.getByTestId("menu-account")).getAllByText("user@example.com").length, 1);
+  assert.equal(screen.getByTestId("header-account-name").textContent, "user@example.com");
+});
+
+test("레이아웃: 표시 이름이 없으면 계정 줄에 이메일만 한 번 보인다", async () => {
+  mockMe({ email: "user@example.com", displayName: null });
+  render(<DashboardLayout>본문</DashboardLayout>);
+  const account = await screen.findByTestId("menu-account");
+  assert.equal(within(account).getAllByText("user@example.com").length, 1);
 });

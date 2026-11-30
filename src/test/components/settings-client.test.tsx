@@ -98,7 +98,7 @@ test("설정: 기본은 계정 탭 — 이메일을 입력칸이 아닌 글자�
   const name = within(panel).getByRole("textbox", { name: "표시 이름" }) as HTMLInputElement;
   assert.equal(name.value, "홍길동");
   assert.equal(name.getAttribute("autocomplete"), "nickname");
-  assert.match(document.getElementById(name.getAttribute("aria-describedby")!)!.textContent!, /이메일 대신 보이는 이름/);
+  assert.match(document.getElementById(name.getAttribute("aria-describedby")!)!.textContent!, /메뉴를 열면 맨 위.*헤더에 이메일 대신 보이는 이름/);
   // 계정 삭제는 계정 탭 안(맨 아래)
   assert.ok(await within(panel).findByRole("heading", { name: "계정 삭제" }));
   // 다른 탭의 내용은 숨어 있다

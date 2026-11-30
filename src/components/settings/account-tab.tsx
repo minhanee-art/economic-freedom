@@ -116,7 +116,7 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
         </h2>
         <form onSubmit={saveDisplayName} className="space-y-2">
           <p id="settings-display-name-help" className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            화면 위쪽 계정 표시에 이메일 대신 보이는 이름입니다. 비워 두면 이메일이 보입니다.
+            메뉴를 열면 맨 위에, 넓은 화면에서는 헤더에 이메일 대신 보이는 이름입니다. 비워 두면 이메일이 보입니다.
           </p>
           <div className="flex flex-wrap gap-2">
             <input

@@ -16,7 +16,7 @@ import type {
   HoldingWithPnL,
 } from "@/types";
 
-const APP_URL = process.env.APP_URL ?? "https://economic-freedom.vercel.app";
+const APP_URL = process.env.APP_URL ?? "https://family-pension-plan.vercel.app";
 const WEEKDAY_KR = ["일", "월", "화", "수", "목", "금", "토"];
 
 const esc = (s: string) =>

@@ -57,7 +57,7 @@ npm run dev                  # http://localhost:3000
 | `REPORT_USER_EMAIL` 또는 `REPORT_USER_ID` | 리포트 대상 사용자 | 리포트 사용 시 |
 | `KIS_APP_KEY`, `KIS_APP_SECRET` | 한국투자증권 시세 | 선택 |
 | `OPENAI_API_KEY` | 뉴스 감정분석·봇 답변 | 선택 |
-| `APP_URL` | 리포트 링크 기준 주소 (기본 `https://economic-freedom.vercel.app`) | 선택 |
+| `APP_URL` | 리포트 링크 기준 주소 (기본 `https://family-pension-plan.vercel.app`) | 선택 |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | 개인정보·계정 삭제 안내에 표시할 문의 이메일 | 선택 |
 
 ## 스크립트와 검증

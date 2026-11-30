@@ -42,7 +42,7 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
       if (!res.ok) throw new Error();
       setDisplayName(displayName.trim());
       window.dispatchEvent(new CustomEvent(DISPLAY_NAME_EVENT, { detail: displayName.trim() || null }));
-      setNameState({ kind: "done", message: displayName.trim() ? "표시 이름을 저장했습니다." : "표시 이름을 비웠습니다. 헤더에는 이메일이 보입니다." });
+      setNameState({ kind: "done", message: displayName.trim() ? "표시 이름을 저장했습니다." : "표시 이름을 비웠습니다. 이메일이 대신 보입니다." });
       tools.flash("표시 이름 저장됨");
     } catch {
       setNameState({ kind: "error", message: "표시 이름을 저장하지 못했습니다. 잠시 후 다시 눌러 주세요." });
@@ -116,7 +116,7 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
         </h2>
         <form onSubmit={saveDisplayName} className="space-y-2">
           <p id="settings-display-name-help" className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            화면 오른쪽 위에 이메일 대신 보이는 이름입니다. 비워 두면 이메일이 보입니다.
+            화면 위쪽 계정 표시에 이메일 대신 보이는 이름입니다. 비워 두면 이메일이 보입니다.
           </p>
           <div className="flex flex-wrap gap-2">
             <input

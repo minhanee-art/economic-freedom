@@ -36,7 +36,9 @@ export default function DashboardLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  // 표시 이름과 이메일은 따로 둔다: 메뉴 계정 줄은 둘을 함께 보여 주고, 헤더는 이름이 없을 때만 이메일로 대신한다.
   const [displayName, setDisplayName] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState(true);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -50,7 +52,6 @@ export default function DashboardLayout({
   const [newAccountOwner, setNewAccountOwner] = useState<PortfolioAccount["owner_type"]>("self");
   const [accountError, setAccountError] = useState("");
 
-  const emailRef = useRef<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -63,14 +64,14 @@ export default function DashboardLayout({
       .then((r) => r.json())
       .then((d) => {
         setIsAuthenticated(Boolean(d.authenticated));
-        setDisplayName(d.displayName ?? d.email ?? null);
-        emailRef.current = d.email ?? null;
+        setDisplayName(d.displayName || null);
+        setEmail(d.email ?? null);
       })
       .catch(() => setIsAuthenticated(false));
     // 설정 > 계정에서 표시 이름을 저장하면 새로고침 없이 헤더 이름도 바꾼다
     const onNameSaved = (event: Event) => {
       const name = (event as CustomEvent<string | null>).detail;
-      setDisplayName(name || emailRef.current);
+      setDisplayName(name || null);
     };
     window.addEventListener(DISPLAY_NAME_EVENT, onNameSaved);
     return () => window.removeEventListener(DISPLAY_NAME_EVENT, onNameSaved);
@@ -447,9 +448,13 @@ export default function DashboardLayout({
               )}
             </div>
 
-            {isAuthenticated && displayName && (
-              <span className="hidden max-w-48 truncate text-sm text-zinc-200 xl:block" title={displayName}>
-                {displayName}
+            {isAuthenticated && (displayName ?? email) && (
+              <span
+                data-testid="header-account-name"
+                className="hidden max-w-32 truncate text-sm text-zinc-200 lg:block xl:max-w-48"
+                title={displayName ?? email ?? undefined}
+              >
+                {displayName ?? email}
               </span>
             )}
             <button
@@ -503,6 +508,26 @@ export default function DashboardLayout({
           className="max-h-below-header overflow-y-auto border-t border-white/10 bg-surface text-ink shadow-float lg:hidden"
         >
           <nav aria-label="전체 메뉴" className="mx-auto max-w-280 px-3 py-3 sm:px-6">
+            {(isAuthenticated ? (displayName ?? email) : true) && (
+              <div data-testid="menu-account" className="mb-2 flex items-center justify-between gap-3 border-b border-hairline px-2 pb-3 empty:hidden dark:border-zinc-800 sm:[&:not(:has(p))]:hidden">
+                {isAuthenticated && (
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-ink">{displayName ?? email}</p>
+                    {displayName && email && (
+                      <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">{email}</p>
+                    )}
+                  </div>
+                )}
+                {/* sm 이상은 헤더에 로그아웃 버튼이 있어 같은 버튼을 두 번 두지 않는다 */}
+                <button
+                  type="button"
+                  onClick={handleAuthButton}
+                  className="h-11 shrink-0 border border-hairline px-4 text-sm font-semibold text-ink hover:bg-canvas-soft dark:border-zinc-700 sm:hidden"
+                >
+                  {isAuthenticated ? "로그아웃" : "로그인"}
+                </button>
+              </div>
+            )}
             <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
               {dashboardNavGroups.map((group) => (
                 <li key={group.label} className="border-b border-hairline py-2 last:border-b-0 dark:border-zinc-800 sm:[&:nth-last-child(2)]:border-b-0">
@@ -534,16 +559,6 @@ export default function DashboardLayout({
                 </li>
               ))}
             </ul>
-            <div className="mt-2 flex items-center justify-between gap-3 border-t border-hairline pt-3 dark:border-zinc-800 sm:hidden">
-              <span className="min-w-0 truncate text-xs text-zinc-500 dark:text-zinc-400">{displayName}</span>
-              <button
-                type="button"
-                onClick={handleAuthButton}
-                className="h-11 shrink-0 border border-hairline px-4 text-sm font-semibold text-ink hover:bg-canvas-soft dark:border-zinc-700"
-              >
-                {isAuthenticated ? "로그아웃" : "로그인"}
-              </button>
-            </div>
           </nav>
         </div>
       </header>

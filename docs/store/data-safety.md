@@ -2,7 +2,8 @@
 
 > 코드 기준 조사일: 2026-11-27, 브랜치 `docs/store-submission-prep`. 같은 날 main(PR #31~#35 머지 후) 코드로 다시 대조해 갱신함(`chore/post-merge-cleanup`). 이후 PR #36(모바일 매수 기록 삭제)·PR #41(텔레그램 연결 코드)을 `docs/store-telegram-link`에서 반영함. 코드를 읽고 grep으로 확인한 사실만 "확인됨"으로 적었고, 코드에서 확인할 수 없는 것은 **확인 필요**로 표시했습니다.
 > 양식 규칙 출처(2026-11-27 확인):
-> - Play 데이터 보안 양식: https://support.google.com/googleplay/android-developer/answer/10787469 (본문 앞부분 원문 확인, 뒷부분은 요약 기준)
+> - Play 데이터 보안 양식: https://support.google.com/googleplay/android-developer/answer/10787469 (2026-11-27 에는 앞부분만 원문, 2026-12-01 에 영문 원문 전체를 내려받아 읽음. 문서 끝 변경 이력의 최신 항목은 2023-12-05)
+> - 2026-12-01 추가 조사(5-2, 5-4, 5-4a 절과 `review-notes.md` 3-3): Google 안내 4쪽(데이터 보안 10787469, 금융 기능 선언 13849271, 금융 서비스 정책 9876821, 개발자 계정 정책 10788890)과 Vercel·Neon·Upstash 약관·DPA 를 원문으로 읽었습니다. 원문 인용·URL·확인일은 각 절에 있고, 읽지 못한 것은 "확인하지 못함"으로 적었습니다.
 > - Play 계정 삭제 요건: https://support.google.com/googleplay/android-developer/answer/13327111
 > - App Store 앱 개인정보: https://developer.apple.com/app-store/app-privacy-details/
 >
@@ -100,10 +101,13 @@ OpenAI 프롬프트는 '정보 정리 도구' 규칙(매매 권유·전문가 �
 
 ## 5. Google Play '데이터 보안' 양식 최종본 (질문 → 선택할 답 → 근거)
 
-기준: 2026-11-27 코드(`docs/store-submission-prep` 브랜치). **이 양식의 범위는 Play 에 올리는 모바일 앱(과 그 앱이 호출하는 서버 API)입니다.** 웹 전용 기능(Google 로그인, 텔레그램, 대시보드 입력)은 모바일 앱이 수집하지 않으므로 아래 '웹만 수집' 표로 따로 표시했습니다. 앞 절의 "확인 필요"는 이 절에서도 그대로 유지합니다. Play 양식의 항목 이름·정의는 확인일 2026-11-27 기준 공식 안내(https://support.google.com/googleplay/android-developer/answer/10787469, 앞부분 원문 확인 / 뒷부분 요약 기준)와 다를 수 있으니 **Play Console 화면의 실제 문구와 대조**하세요.
+기준: 2026-11-27 코드(`docs/store-submission-prep` 브랜치). **이 양식의 범위는 Play 에 올리는 모바일 앱(과 그 앱이 호출하는 서버 API)입니다.** 웹 전용 기능(Google 로그인, 텔레그램, 대시보드 입력)은 모바일 앱이 수집하지 않으므로 아래 '웹만 수집' 표로 따로 표시했습니다. 앞 절의 "확인 필요"는 이 절에서도 그대로 유지합니다. 항목 이름·정의는 2026-12-01 에 원문으로 읽은 공식 안내(https://support.google.com/googleplay/android-developer/answer/10787469)를 따랐습니다. Play Console 화면은 직접 열어 보지 못했으므로 입력할 때 **화면의 실제 문구와 대조**하세요.
 
-**결정 대기(두 경우를 모두 적음)**
-- 모바일 Google 로그인 지원 여부: 현재 코드는 **없음**(`mobile/src/app/login.tsx` 이메일만). 아래 표는 "없음"을 기본(A)으로 쓰고, 도입하면(B) 달라지는 칸을 함께 적었습니다.
+**결정 사항(2026-12-01 기준)**
+- 모바일 Google 로그인: 현재 없음 기준으로 진행합니다(`mobile/src/app/login.tsx` 는 이메일만). 아래 표는 이 경우(A)만 본문에 쓰고, 도입하면 바뀌는 것은 5-6 에 짧게 모았습니다.
+- 패키지 ID `family.pension.plan`, 최종 웹 도메인 `https://family-pension-plan.vercel.app` 은 확정입니다. Play 에서는 기존 앱(`kr.kimvibe.economicfreedom`, versionCode 2~4 업로드됨)과 별개의 새 앱으로 등록하므로 이 양식도 새로 작성합니다.
+
+**결정 대기**
 - 공개 문의 이메일: 데이터 보안 양식 자체에는 입력칸이 없고 **개인정보처리방침 URL·계정 삭제 URL·스토어 연락처**에서 쓰입니다. 정해지지 않았으므로 해당 칸은 **결정 대기**로 표시합니다.
 
 ### 5-1. 개요 질문
@@ -112,12 +116,12 @@ OpenAI 프롬프트는 '정보 정리 도구' 규칙(매매 권유·전문가 �
 |---|---|---|
 | 앱이 필수 사용자 데이터 유형을 수집하거나 공유합니까? | **예** (수집). 공유 여부는 5-4 | 5-2 |
 | 전송 중 모든 사용자 데이터를 암호화합니까? | **예** | 앱 API 주소가 `https://…`(`mobile/eas.json`), `mobile/app.json` 에 http 예외 설정 없음. 서버 쪽 http→https 강제는 Vercel 기본 동작이라 **확인 필요**(코드 근거 없음) |
-| 계정 생성 방법 | **A(현재): 사용자 이름(이메일)과 비밀번호.** **B(모바일 Google 로그인 도입 시): 위에 더해 'OAuth' 등 타사 계정 로그인 항목 선택** | `mobile/src/app/signup.tsx`, `src/app/api/mobile/auth/*` |
+| 계정 생성 방법 | 사용자 이름(이메일)과 비밀번호. 모바일에 타사 계정 로그인이 없으므로 'OAuth' 등은 고르지 않음 | `mobile/src/app/signup.tsx`, `src/app/api/mobile/auth/*` |
 | 사용자가 데이터 삭제를 요청할 수 있는 방법을 제공합니까? | **예** — 앱 내 삭제 경로와 웹 링크 둘 다 | 앱: 설정 탭 → 계정 삭제(`mobile/src/app/(tabs)/settings.tsx`, `delete-account.tsx`), 서버 `DELETE /api/me`(`src/app/api/me/route.ts`) |
-| 데이터 삭제 URL | `{웹 주소}/account-deletion` (웹 주소는 **최종 도메인 결정 대기**) | `src/app/account-deletion/page.tsx` |
+| 데이터 삭제 URL | `https://family-pension-plan.vercel.app/account-deletion` | `src/app/account-deletion/page.tsx` |
 | 삭제 URL 페이지의 연락 방법 | `NEXT_PUBLIC_SUPPORT_EMAIL` 설정 시 그 이메일, 미설정 시 "스토어 등록정보의 개발자 연락처" 문구 | 공개 문의 이메일 **결정 대기**: 정해지면 환경변수 설정 후 이 칸을 갱신 |
 | 독립적인 보안 검토를 받았습니까? | **아니오** | 수행 기록 없음 |
-| 개인정보처리방침 URL | `{웹 주소}/privacy` | `src/app/privacy/page.tsx`. 시행일 갱신 필요 여부는 `checklist.md` D절 |
+| 개인정보처리방침 URL | `https://family-pension-plan.vercel.app/privacy` | `src/app/privacy/page.tsx`. 시행일 갱신 필요 여부는 `checklist.md` D절 |
 | 일부 데이터만 선택적으로 수집하는지 / 임시 처리 여부 | 아래 5-2 의 '필수/선택' 표 참고. 모두 서버에 저장되므로 '임시로만 처리(ephemeral)'는 해당 없음 | |
 
 ### 5-2. 데이터 유형별 답 (모바일 앱이 수집·전송하는 것)
@@ -128,63 +132,108 @@ OpenAI 프롬프트는 '정보 정리 도구' 규칙(매매 권유·전문가 �
 |---|---|---|---|---|---|
 | 개인 정보 → **이메일 주소** | 예 | 아니오(5-4) | 필수(가입·로그인) | 앱 기능, 계정 관리 | `mobile/src/app/signup.tsx`, `src/lib/auth-account.ts`, `users.email` |
 | 개인 정보 → **사용자 ID** | 예 | 아니오(5-4) | 필수 | 앱 기능, 계정 관리 | 서버가 발급하는 계정 UUID(`users.id`), 세션 토큰(JWT)에 포함(`src/lib/session.ts`). 앱에는 `expo-secure-store` 로 저장(`mobile/src/storage/session.ts`) |
-| 개인 정보 → **이름** | **A: 수집하지 않음.** B(모바일 Google 로그인 도입): 예 — Google 이름이 표시 이름으로 저장됨(웹 콜백 기준 `src/app/api/auth/google/callback/route.ts`, 모바일 구현은 아직 없음) | B: 아니오 | B: 선택 | B: 계정 관리 | 모바일 앱에는 이름 입력 화면이 없음(`signup.tsx`) |
-| 개인 정보 → 비밀번호(전용 항목 없음) | 예(서버에 **bcrypt 해시만** 저장) | 아니오 | 필수 | 계정 관리 | `auth-account.ts`. Play 양식에 비밀번호 항목이 없어 어느 범주로 신고할지 **확인 필요**(보수적으로는 '개인 정보 → 기타 정보'에 포함하는 방법 검토) |
-| 재무 정보 → **기타 재무 정보** | 예 | 아니오 | **선택으로 판정**(근거는 아래 '필수/선택 판정'). 보수적 대안: 필수 | 앱 기능 | 보유 종목·수량·평균단가/원가, 매수·매도·배당 기록, 연금 입력값과 은퇴 목표(앱은 일부만 조회·일부 입력). 앱이 서버로 보내는 것: 종목 추가(종목명·종목코드, `/api/holdings` POST), 매수 기록(`/api/purchases` POST·DELETE), 배당 기록(`/api/dividends` POST·DELETE), 시세 새로고침(종목 추가 직후·자산 탭: 종목코드 `/api/prices` POST → 현재가 `/api/holdings` PATCH → 갱신 시각 `/api/settings/price-update` POST, 서버가 종목코드로 외부 시세 조회). 조회: `/api/mobile/portfolio-summary`, `/api/pension/*`. 범주가 '기타 재무 정보'가 맞는지 **확인 필요**(결제 정보·구매 내역·신용 점수는 해당 없음) |
+| 개인 정보 → **이름** | **수집하지 않음** | – | – | – | 모바일 앱에는 이름 입력 화면이 없음(`signup.tsx`) |
+| 비밀번호(양식에 전용 항목 없음) | 별도 유형으로는 **신고하지 않음(권고)**. 서버에는 bcrypt 해시만 저장 | 아니오 | – | (계정 관리는 이메일·사용자 ID 행에서 선택) | `auth-account.ts`. 근거와 한계는 아래 '비밀번호·IP 조사(2026-12-01)' |
+| 재무 정보 → **기타 재무 정보** | 예 | 아니오 | **필수(권고)**. 근거는 5-4a 의 Google 원문 | 앱 기능 | 보유 종목·수량·평균단가/원가, 매수·매도·배당 기록, 연금 입력값과 은퇴 목표(앱은 일부만 조회·일부 입력). 앱이 서버로 보내는 것: 종목 추가(종목명·종목코드, `/api/holdings` POST), 매수 기록(`/api/purchases` POST·DELETE), 배당 기록(`/api/dividends` POST·DELETE), 시세 새로고침(종목 추가 직후·자산 탭: 종목코드 `/api/prices` POST → 현재가 `/api/holdings` PATCH → 갱신 시각 `/api/settings/price-update` POST, 서버가 종목코드로 외부 시세 조회). 조회: `/api/mobile/portfolio-summary`, `/api/pension/*`. '기타 재무 정보'(Google 설명: "Any other financial information such as user salary or debts.")가 맞는 범주라고 보지만 Google 이 이 앱 같은 입력 기록 앱을 어느 범주로 보는지 안내 원문에 없어 **확인하지 못함**. 결제 정보·신용 점수는 해당 없음. 구매 내역은 바로 아래 행 |
+| 재무 정보 → **구매 내역** | 예(권고, 보수적 선택) | 아니오 | 필수(권고) | 앱 기능 | Google 설명: "Information about purchases or transactions a user has made." 앱의 매수 기록(`POST·DELETE /api/purchases`)은 이용자가 한 거래의 기록이라 이 설명에 걸릴 수 있음. 증권 거래 기록을 Google 이 이 유형으로 보는지는 원문에 없어 **확인하지 못함**. 신고했는데 불필요했을 때의 손해(목록에 한 줄 더 표시)가 신고하지 않았는데 필요했을 때(부정확한 신고)보다 작아 신고를 권고 |
 | 개인 정보 → **기타 정보**(본인·배우자 출생연도) | 앱이 **서버에서 받아 화면 상태로 가짐**(`mobile/src/api/pension.ts` `getRetirementPlan`: `GET /api/pension/goal`; `src/app/api/pension/goal/route.ts`; `src/lib/pension-summary.ts` 의 `goal`). 앱이 서버로 **보내지는 않음** — 입력(수집)은 웹에서 이미 일어남. 자녀 생년월일은 앱이 받지 않음(앱 API 에 없음) | 아니오 | 선택(웹 입력, 가입에 불필요) | 앱 기능 | 이전 초안의 "앱은 원값을 받지 않고 계산 결과만 받는다"는 **틀렸음**(정정). 유형은 개인 정보 → 기타 정보. Play 가 '앱이 받아서 보여 주기만 하는 데이터'를 수집으로 보는지는 **확인 필요**하므로 **수집으로 신고하는 쪽을 기본**으로 함 |
-| 재무 정보 → 기타 재무 정보(**총급여 구간(본인·배우자)**·기대수익률·목표 월 현금흐름·월 적립금) | 위와 같음: 앱이 `goal` 로 받아 표시·계산에 사용(`retirement.tsx` 의 '출생연도' 라벨, 세액공제 계산의 총급여 구간 가정 표시). **배우자 총급여 구간(`profiles.spouse_salary_bracket`, 2026-11-27 PR #50)** 은 웹에서 이용자가 선택 입력하며 앱은 `GET /api/pension/goal`·`/api/pension/summary` 로 **받기만** 함(보내지 않음) | 아니오 | 선택(웹 입력, 가입에 불필요) | 앱 기능 | 같은 이유로 위 '기타 재무 정보' 행에 포함해 신고. **제3자(배우자)에 관한 정보를 이용자가 입력**한다는 점은 배우자 출생연도와 같음 — 양식에 별도 칸은 없고 방침 1항(연금·은퇴 계획 줄)에 '총급여 구간(본인·배우자)'로 적힘 |
+| 재무 정보 → 기타 재무 정보(**총급여 구간(본인·배우자)**·기대수익률·목표 월 현금흐름·월 적립금) | 위와 같음: 앱이 `goal` 로 받아 표시·계산에 사용(`retirement.tsx` 의 '출생연도' 라벨, 세액공제 계산의 총급여 구간 가정 표시). **배우자 총급여 구간(`profiles.spouse_salary_bracket`, 2026-11-27 PR #50)** 은 웹에서 이용자가 선택 입력하며 앱은 `GET /api/pension/goal`·`/api/pension/summary` 로 **받기만** 함(보내지 않음) | 아니오 | 개별 입력은 선택(웹 입력, 가입에 불필요). 다만 양식은 유형별로 한 번만 묻고 같은 유형에 필수인 항목(보유 기록)이 있으면 필수로 답해야 함(5-4a) | 앱 기능 | 같은 이유로 위 '기타 재무 정보' 행에 포함해 신고. **제3자(배우자)에 관한 정보를 이용자가 입력**한다는 점은 배우자 출생연도와 같음 — 양식에 별도 칸은 없고 방침 1항(연금·은퇴 계획 줄)에 '총급여 구간(본인·배우자)'로 적힘 |
 | 앱 활동·앱 정보 및 성능·위치·연락처·사진·파일·기기 ID·광고 ID | **수집하지 않음** | – | – | – | 1절 '수집하지 않는 것' (권한 선언 없음 `mobile/app.json`, 분석·크래시·광고 SDK 없음 `mobile/package.json`) |
-| IP 주소(로그인 제한용) | 서버가 요청에서 추출해 레이트리밋 키로만 사용(Upstash 설정 시 저장, 10분 슬라이딩 윈도우) | 아니오(5-4) | 자동 | 보안(사기·남용 방지) | `src/lib/rate-limit.ts`(`prefix: "rl:auth"`), 모바일 로그인 키 `mobile-login:{ip}:{email}`. Play 가 이를 별도 유형(예: 위치/기기 식별자)으로 보는지 **확인 필요**. 별도 신고를 하지 않을 때는 방침 3항에 이미 기재돼 있음 |
+| IP 주소(로그인 제한용) | 서버가 요청에서 추출해 레이트리밋 키로만 사용(Upstash 설정 시 저장, 10분 슬라이딩 윈도우) | 아니오(5-4) | 필수(끌 수 없는 자동 처리) | 보안(사기·남용 방지) | 위치 유형으로는 신고하지 않음. **'기기 또는 기타 ID'(Device or other IDs)로 신고를 권고**(해석이며 Google 이 직접 답한 것은 아님). 근거는 아래 '비밀번호·IP 조사(2026-12-01)'. `src/lib/rate-limit.ts`(`prefix: "rl:auth"`, IP 는 `x-real-ip` 헤더), 모바일 로그인 키 `mobile-login:{ip}:{email}` |
 
 ### 5-3. 웹만 수집하는 것 (모바일 앱 양식에는 넣지 않는 것이 기본)
 
 | 데이터 | 웹에서만인 이유(코드) | 처리 |
 |---|---|---|
-| Google 계정 식별자·이메일·이름 | `src/app/api/auth/google/*` 는 웹 라우트. 모바일 `login.tsx` 는 이메일만 | **A: 양식에 넣지 않음. B(도입 시): 이름·사용자 ID·이메일에 반영, Google LLC 를 5-4 에 추가** |
+| Google 계정 식별자·이메일·이름 | `src/app/api/auth/google/*` 는 웹 라우트. 모바일 `login.tsx` 는 이메일만 | 양식에 넣지 않음(도입 시 5-6) |
 | 텔레그램 chat_id·연결 확인 시각·연결 코드 해시 | 연결은 웹 설정(`src/components/settings/telegram-link-section.tsx`), `mobile/src` 에 텔레그램 코드 없음 | **기본(권장): 양식에 넣지 않음.** 보수적으로 가려면 '개인 정보 → 사용자 ID'(이미 수집으로 체크됨) 설명에 "웹에서 선택적으로 연결한 텔레그램 채팅 ID" 를 덧붙이는 방법. 어느 쪽이 맞는지는 Play 가 '앱이 호출하는 백엔드의 모든 수집'을 어디까지 보는지에 달려 있어 **확인 필요**(사용자 결정) |
 | 자녀 이름·생년월일, 증여·입금 기록, 관심종목, 연금 납입 기록 | 입력은 웹 화면. 앱은 일부 조회만 | 위 5-2 '재무 정보'·'기타 정보'에 포함해 신고하는 편이 안전 |
 
 ### 5-4. 제3자 전송: '공유' vs '서비스 제공자 처리' 판단
 
-Play 안내(요약 기준, 원문 재확인 필요)에서 **공유(share)** 는 데이터를 제3자에게 넘기는 것이고, 개발자를 대신해 처리하는 **서비스 제공자**에게 넘기는 것, 사용자가 직접 요청·동의해 넘기는 것, 익명화된 것은 공유로 보지 않는다고 이해하고 아래를 판단했습니다. 이 구분 문구를 **Play 안내 원문으로 한 번 더 확인**하세요.
+Google 안내 원문(2026-12-01 직접 읽음, https://support.google.com/googleplay/android-developer/answer/10787469)의 정의와 예외입니다.
+
+- "Sharing" refers to transferring user data collected from your app to a third party. 서버 간 전송도 포함합니다: "Off-device, such as server to server transfers. For example, if you transfer user data collected from your app from your server to a third-party server."
+- 공유로 보지 않는 전송: "Service providers. Transferring user data to a 'service provider' that processes it on behalf of the developer." 정의는 "'Service provider' means an entity that processes user data on behalf of the developer and based on the developer’s instructions." 그리고 ""'Third party' means any organization other than the first party or its service providers."
+- FAQ 원문: "A service provider may only process user data on your behalf. For example, an analytics provider that processes user data from your app solely on your behalf, or a cloud provider hosting user data from your app for your use, will typically qualify as “service providers.”" 반대 예: SDK 업체가 여러 고객의 앱 데이터로 광고 프로필을 만들면 서비스 제공자가 아니며 공유로 신고해야 함.
+
+정리하면 호스팅·DB 업체는 개발자를 대신해 개발자 지시에 따라서만 처리할 때 공유가 아닙니다. 이 절의 질문은 세 업체의 약관이 그 조건을 뒷받침하는지입니다.
+
+#### 업체 약관 조사 (2026-12-01, 모두 원문을 HTTP 로 내려받아 텍스트를 읽음. 검색 요약만 본 것은 없음)
+
+| 업체 | 읽은 문서와 날짜 | 원문 | 판단 |
+|---|---|---|---|
+| Vercel | https://vercel.com/legal/dpa (Last Updated March 17, 2026, Effective March 31, 2026), https://vercel.com/legal/terms (Last Updated October 19, 2026) | DPA: "This Addendum applies to Vercel's Processing of Personal Data as a Processor under the Agreement for Customers who are on Enterprise and Pro plans." 처리 범위: "Vercel will Process Customer Data only in accordance with Customer's documented, lawful instructions on behalf of the controller". 이용약관: "if you are on a Hobby plan or trial Pro plan, you agree that we may use Your Content to train our artificial intelligence (“AI”) and machine learning models, and we may share Your Content with third parties for the purpose of developing and improving their products". Hobby 는 "only use the Services under a Hobby plan for your personal or non-commercial use" | Pro·Enterprise 플랜이면 '개발자 지시에 따라 대신 처리'하는 processor 라는 문장이 있어 서비스 제공자로 볼 근거가 됨. **Hobby 플랜이면 DPA 적용 대상이 아니고 약관에 제3자 공유·모델 학습 허용 문장이 있어 이 근거를 쓸 수 없음.** 운영 중인 Vercel 플랜은 **확인하지 못함**. 약관의 'Your Content' 가 런타임에 들어오는 이용자 데이터까지 포함하는지도 **확인하지 못함** |
+| Neon | https://neon.com/dpa 는 https://neon.com/platform-terms#3.4 로 이동. 'Product Specific Schedule (Neon)' (Last Updated: October 14, 2026). 그 안에서 인용하는 DPA 는 Databricks DPA(https://www.databricks.com/sites/default/files/legal/dpa-20230721.pdf, 문서 표기 "Databricks DPA v3 (2023-07-21)") | 약관 별지가 "Section 7 (Audits and Records) of the DPA" 를 고치는 문장으로 DPA 를 전제함. DPA 2.3: "when Databricks processes Customer Personal Data in its capacity as a processor on behalf of the Customer, Databricks will ... process the Customer Personal Data as necessary to perform its obligations under the Agreement, and only in accordance with Customer’s documented instructions" | processor 로서 지시에 따라서만 처리한다는 문장이 있어 서비스 제공자로 볼 근거가 됨. 다만 (1) 읽은 DPA PDF 가 2023-07-21 판이라 현행 판인지, (2) 셀프서비스(무료·종량) 계정에 이 DPA 가 자동 적용되는지, (3) 상위 Databricks Master Cloud Services Agreement(https://www.databricks.com/legal/mcsa)는 읽지 않음 → 모두 **확인하지 못함** |
+| Upstash | https://upstash.com/static/trust/dpa.pdf ("Last Update Date: April, 2025") | 4.2: "Upstash shall not Process Customer Personal Data other than: (a) on Customer’s written instructions and as permitted under the Agreement; or (b) as required by applicable laws". Annex 1: "Role: Processor". 단서: DPA 는 Upstash 가 "its own information and systems security purposes" 등으로 처리하는 것에는 적용되지 않고, 비식별·집계한 정보는 제품 개선에 계속 쓸 수 있음(11.2) | 지시에 따라서만 처리하는 processor 문장이 있어 서비스 제공자로 볼 근거가 됨. 이 DPA 가 운영자 계정의 'Agreement' 에 포함되는지(Upstash 이용약관)는 읽지 않아 **확인하지 못함**. 키는 IP+이메일이지만 비식별·집계 예외가 이 키에 해당하는지도 **확인하지 못함** |
 
 | 상대 | 코드에서 실제로 나가는 것 | 모바일 이용자에게 해당? | 판단 | 근거 |
 |---|---|---|---|---|
-| Vercel (호스팅) | 모든 요청(이메일, 로그인 시 비밀번호 원문 구간, 입력 기록, IP) | 예 | **서비스 제공자 처리**(개발자 서버 운영을 대행) → 공유 아님 | `vercel.json`, 전체 API |
-| Neon (PostgreSQL) | 1절 저장 데이터 전체 | 예 | **서비스 제공자 처리** | `src/lib/db.ts` |
-| Upstash (요청 제한 저장소) | IP + 이메일 또는 사용자 ID 문자열 키, 시도 횟수 | 예(설정 시) | **서비스 제공자 처리**(보안 목적, 미설정 시 서버 메모리) | `src/lib/rate-limit.ts` |
+| Vercel (호스팅) | 모든 요청(이메일, 로그인 시 비밀번호 원문 구간, 입력 기록, IP) | 예 | **서비스 제공자 처리로 볼 근거가 있음. 단 Pro·Enterprise 플랜일 때만**(위 조사). 플랜 **확인하지 못함** | `vercel.json`, 전체 API |
+| Neon (PostgreSQL) | 1절 저장 데이터 전체 | 예 | **서비스 제공자 처리로 볼 근거가 있음**(Databricks DPA 2.3). DPA 의 현행 판·적용 여부는 **확인하지 못함** | `src/lib/db.ts` |
+| Upstash (요청 제한 저장소) | IP + 이메일 또는 사용자 ID 문자열 키, 시도 횟수 | 예(설정 시) | **서비스 제공자 처리로 볼 근거가 있음**(DPA 4.2, Annex 1). 계정에 DPA 가 적용되는지는 **확인하지 못함**. 보안 목적, 미설정 시 서버 메모리 | `src/lib/rate-limit.ts` |
 | OpenAI | 운영자 전용: 시장 데이터·뉴스 제목·운영자 계정 관심종목 이름, 허용된 채팅의 질문(최대 500자) | **아니오**(일반 이용자 데이터를 보내지 않음) | 해당 없음 | `src/app/api/cron/*`, `src/app/api/telegram-bot/route.ts`, `MAX_QUESTION_LENGTH` in `src/lib/ai-text.ts`. 운영 환경에서 `REPORT_USER_ID` 가 누구인지는 **확인 필요** |
 | Telegram | 이용자가 웹에서 연결·요청했을 때 그 채팅으로 계좌 이름·평가금액·원가·손익·수익률, 연결 코드 확인 답장 | **아니오**(웹 전용) | 웹 기준으로는 **사용자가 직접 요청한 전송**. 모바일 양식과 무관 | `src/app/api/portfolio-returns/route.ts`, `src/lib/telegram-link.ts` |
-| Google OAuth | 인증 코드 교환, 이메일·식별자 수신 | **A: 아니오**, B: 예 | B: **사용자가 선택한 로그인 수단**이며 Google 은 인증 제공자 | `src/app/api/auth/google/*` |
+| Google OAuth | 인증 코드 교환, 이메일·식별자 수신 | **아니오**(모바일에 Google 로그인 없음. 도입 시 5-6) | 해당 없음 | `src/app/api/auth/google/*` |
 | 네이버 금융·Yahoo·Google 뉴스·한국투자증권 | 종목코드·종목명·검색어만(이용자 식별 정보 없음) | **아니오(앱이 직접 부르지 않음)** — 앱은 이 API 를 직접 부르지 않고 `/api/mobile/portfolio-summary` 는 외부 fetch 없이 DB 값을 씀. 단 PR #63 부터 앱의 종목 추가 직후·'시세 새로고침'이 서버의 `POST /api/prices` 를 호출하고, **서버가** 그 종목코드로 네이버 등 외부 시세를 조회함(`mobile/src/api/prices.ts`) | 해당 없음. 웹과 앱의 `/api/prices` 는 종목코드만 보내며 이것이 포트폴리오 정보로 간주되는지 **확인 필요** | `src/app/api/prices/route.ts` |
 | jsDelivr(글꼴) | 웹 브라우저 IP | 아니오(웹만) | 해당 없음 | `src/app/layout.tsx` |
 
-**종합 답: 공유 = 아니오 — 단, 아래 전제 조건을 사용자가 제출 전에 확인한다는 조건부 답입니다.** 코드로 확인되는 것은 "무엇이 어디로 나가는가"까지이고(이용자 데이터를 광고·판매 목적으로 보내는 코드는 없음), Vercel·Neon·Upstash 가 Play 의 '서비스 제공자' 예외에 해당하는지는 코드로 입증되지 않습니다.
+**종합 답(권고): 공유 = 아니오. 단 제출 전에 아래 전제를 운영자가 확인한다는 조건부 답입니다.** 코드로 확인되는 것은 "무엇이 어디로 나가는가"까지이고 이용자 데이터를 광고·판매 목적으로 보내는 코드는 없습니다. 위 조사로 세 업체 모두 약관·DPA 에 '고객 지시에 따라 대신 처리하는 processor' 문장이 있다는 것까지는 원문으로 확인했습니다. 남은 것은 운영자 계정에 그 문서가 실제로 적용되는지입니다.
 
-**제출 전 사용자가 확인할 전제 조건**
-1. Vercel·Neon·Upstash 와의 약관·DPA(데이터 처리 계약)가 "개발자를 대신해 처리하며 자기 목적으로 쓰지 않는다"는 내용인지 각 업체의 현재 약관으로 확인(계약·약관 열람은 이 작업에서 하지 않음 — **미확인**).
-2. Play 안내 원문의 '공유' 예외 문구(서비스 제공자·사용자 요청·익명화)가 위 요약과 같은지 확인.
+제출 전 운영자가 확인할 전제
+1. Vercel 플랜이 Pro 이상인지. Hobby 이면 위 DPA 는 적용 대상이 아니고 이용약관에 제3자 공유 허용 문장이 있어 '공유 = 아니오'의 근거가 약해집니다. Pro 로 올리거나, 올리지 않을 거면 '공유'로 신고할지 정해야 합니다(Hobby 는 약관상 개인·비상업 용도로 한정됨).
+2. Neon·Upstash 계정에 DPA 가 포함되는지(각 대시보드의 법적 문서·DPA 동의 화면 또는 고객지원 확인).
 3. 하나라도 충족되지 않으면 이메일·사용자 ID·재무 정보·(IP)의 '공유' 칸을 '예'로 바꾸고 방침 3항을 함께 고쳐야 합니다.
 
 ### 5-4a. 필수/선택 판정 (질문 2)
 
-Play 양식의 '필수/선택' 정의는 양식 도움말에 따라 확인해야 하며 이 문서에서는 열어 보지 않았습니다(**확인 필요**). 일반적 의미로 "필수 = 그 데이터 없이는 앱(해당 기능)이 동작하지 않거나 이용자가 수집을 끌 수 없음, 선택 = 이용자가 제공 여부를 고를 수 있음"으로 보고 판정했습니다. 정의가 다르면 아래 '보수적 대안' 칸을 쓰세요.
+Google 안내 원문(2026-12-01 직접 읽음, 같은 10787469 문서)의 정의입니다.
 
-| 유형 | 판정 | 근거(코드) | 보수적 대안 |
-|---|---|---|---|
-| 이메일 | **필수** | 가입에 필요(`signupWithPassword` 가 이메일 정규화 실패 시 400, `src/lib/auth-account.ts:45`) | – |
-| 사용자 ID | **필수** | 가입 시 서버가 자동 생성(`INSERT INTO users … RETURNING id`, `auth-account.ts:70`) | – |
-| 비밀번호(해시) | **필수** | 가입 검증(`validateNewPassword`, `auth-account.ts:48`) | – |
-| 재무 정보(보유·매수·배당·연금 입력) | **선택** | 가입에 재무 입력이 없음 — 가입은 이메일·비밀번호만 받고 종목은 만들지 않으며(빈 계정), 프로필은 서버 기본값(`monthly_budget` 300000)으로 생성(`src/lib/auth-account.ts` `signupWithPassword`). 종목 추가·매수·배당 기록 입력과 연금 입력은 이용자가 고르는 행동 | 앱의 핵심 용도라 '필수'로 신고하는 쪽이 더 보수적일 수 있음(어느 쪽이 맞는지 정의 확인 후 결정) |
-| 출생연도·총급여 구간(본인·배우자) 등 | **선택** | 웹에서 이용자가 입력(가입 불필요) | – |
-| IP(레이트리밋) | 이용자가 끌 수 없는 자동 수집 → **필수**에 가깝게 | `src/lib/rate-limit.ts` | Play 가 별도 유형으로 보지 않으면 신고 대상 아님(확인 필요) |
+- "'Optional' includes the ability to opt into or opt out of data collection. For example, you can declare a data type as 'optional' where a user has control over its collection and can use the app without providing it; or where a user chooses whether to manually provide that data type. If your app’s primary functionality requires the data type, you should declare that data as 'required.'"
+- "You can declare that your app collects certain data optionally only if all users – regardless of device or region – can either optionally provide information, opt-out, or opt-in to have the data collected."
+- FAQ: "If any version of your app requires the collection of certain data, you must declare its collection as required for the Data safety section. You should not describe collection as optional if it is required for any of your app’s users."
+- Console 선택지 문구(같은 문서의 CSV 안내 표): "Users can choose whether this data is collected" / "Data collection is required (users can't turn off this data collection)".
+
+재무 입력(보유·매수·배당 기록)에는 두 문장이 모두 걸립니다. 가입에 필요 없고 이용자가 직접 넣는 것이라 "a user chooses whether to manually provide that data type" 에 해당합니다. 그런데 이 앱의 핵심 용도가 입력한 기록의 계산·표시여서 "If your app’s primary functionality requires the data type, you should declare that data as 'required.'" 에도 해당하고, 기록이 비어 있으면 홈·자산·배당 탭에 보여 줄 것이 없습니다. 두 문장이 충돌할 때 Google 은 후자를 '해야 한다(should)'로 적었으므로 **권고: 기타 재무 정보(와 구매 내역)는 '필수'로 답합니다.** Google 이 이 앱 같은 경우를 예시한 문장은 없고 위 정의를 적용한 해석이며, 기존 초안의 '선택' 판정을 이번에 바꾼 것입니다. '선택'으로 답했는데 필수로 판단되면 부정확한 신고가 되고, '필수'로 답한 것이 과했다 해도 과소 신고는 아니어서 이 방향을 권고합니다. (이 문서에 옮긴 원문의 안쪽 큰따옴표는 작은따옴표로 바꿨습니다.)
+
+| 유형 | 판정 | 근거(코드) |
+|---|---|---|
+| 이메일 | **필수** | 가입에 필요(`signupWithPassword` 가 이메일 정규화 실패 시 400, `src/lib/auth-account.ts:45`) |
+| 사용자 ID | **필수** | 가입 시 서버가 자동 생성(`INSERT INTO users … RETURNING id`, `auth-account.ts:70`) |
+| 재무 정보(기타 재무 정보, 구매 내역: 보유·매수·배당·연금 입력, 총급여 구간) | **필수(권고)** | 가입은 이메일·비밀번호만 받고 종목은 만들지 않음(빈 계정, `src/lib/auth-account.ts` `signupWithPassword`). 입력은 이용자가 고르지만 앱의 핵심 용도가 이 입력의 계산·표시. 양식은 유형별로 한 번만 묻고, 총급여 구간처럼 개별로는 선택인 값도 같은 '기타 재무 정보' 유형이라 필수 답에 포함됨 |
+| 출생연도·배우자 출생연도(개인 정보 → 기타 정보) | 선택 | 웹에서 이용자가 입력, 가입 불필요, 입력하지 않아도 홈·자산·배당 탭을 쓸 수 있음. 연금 탭의 은퇴 계산이 앱의 핵심 용도인지는 운영자 판단이라 **확인하지 못함**. 핵심이라고 보면 필수 |
+| IP(레이트리밋) | 필수 | 이용자가 끌 수 없는 자동 수집. 근거: `src/lib/rate-limit.ts` |
+
+### 비밀번호·IP 조사 (2026-12-01)
+
+출처: https://support.google.com/googleplay/android-developer/answer/10787469 (원문 직접 열람).
+
+비밀번호
+- 이 문서의 데이터 유형 표(위치, 개인 정보, 재무 정보 등)에 비밀번호·자격 증명 유형은 없습니다(원문에서 "password" 를 검색해 유형 설명에 나오는 곳이 없음). 가장 가까운 문장은 목적 설명 'Account management' 의 "to enable users to create accounts or add information to an account the developer provides for use across its services, log in to your app, or verify their credentials" 입니다.
+- 수집 정의: "'Collect' means transmitting data from your app off a user’s device." 비밀번호 원문은 가입·로그인 때 기기 밖(서버)으로 나가므로 수집에 해당합니다. 한편 "Processing data 'ephemerally' means accessing and using it while the data is only stored in memory and retained for no longer than necessary to service the specific request in real-time." 서버는 원문을 요청 처리 중에만 메모리에 두고 bcrypt 해시(`users.password_hash`)만 저장합니다. 원문은 ephemeral 정의에 맞아 보이고, 저장되는 해시는 비밀번호에서 만든 파생값입니다.
+- **권고: 비밀번호를 위한 별도 유형은 고르지 않습니다.** 맞는 유형이 양식에 없고, 'User IDs'("Identifiers that relate to an identifiable person. For example, an account ID, account number, or account name.")는 비밀번호를 설명하지 않습니다. 이메일·사용자 ID 의 목적에 '계정 관리'를 골라 로그인 인증 사용을 드러냅니다. 원문에 직접 답이 없어 유형 목록과 정의를 적용한 해석입니다. Play Console 입력 화면에 비밀번호 항목이 있는지는 화면을 열지 못해 **확인하지 못함**.
+
+IP 주소
+- 위치 유형: "Note: Approximate location that is inferred, such as via IP address or Access Point Name, must be disclosed here." 그리고 FAQ "As with other data types, you should disclose your collection, use and sharing of IP addresses based on their particular usage and practices. For example, where developers use IP addresses as a means to determine location, then that data type should be declared." 이 앱은 IP 로 위치를 추정하지 않고 로그인 횟수 제한 키로만 쓰므로 **위치 유형은 신고하지 않습니다.**
+- 그 밖의 유형: IP 주소를 직접 다루는 유형은 없습니다. 다만 "Pseudonymous data: User data collected pseudonymously must be disclosed. For example, data that can reasonably be re-associated with a user must be disclosed." 라는 문장이 있고, 이 앱의 키는 `mobile-login:{ip}:{email}` 로 IP 와 이메일을 묶어 Upstash 에 10분 윈도우 동안 저장합니다(설정 시). 'Device or other IDs' 는 "Identifiers that relate to an individual device, browser or app." 입니다. 목적에는 "Fraud prevention, security, and compliance"(예시: "monitoring failed login attempts to identify possible fraudulent activity")가 맞습니다.
+- **권고: 'Device or other IDs'(기기 또는 기타 ID)를 수집으로 신고하고 목적은 보안·사기 방지, 필수, 공유 아님으로 답합니다.** 근거는 위 가명 데이터 문장과 목적 예시이며 Google 이 IP 를 이 유형으로 안내한 문장은 없습니다. 신고하지 않아도 되는지는 원문에서 판단할 수 없어 **확인하지 못함**. 신고하면 스토어 상세에 항목이 하나 더 보일 뿐이라 이 방향을 권고합니다. 운영 환경에서 Upstash 가 설정돼 있는지(미설정이면 서버 메모리 키)도 **확인하지 못함**. 방침 3항에는 이미 적혀 있습니다.
 
 ### 5-5. 제출 전 남은 확인
 
-- [ ] 비밀번호·IP 를 어느 범주로 신고할지(5-2의 두 행)
-- [ ] 서비스 제공자 예외 문구를 Play 안내 원문으로 재확인
+- [ ] 비밀번호·IP 신고 범주: 위 권고(비밀번호는 별도 유형 없음, IP 는 기기 또는 기타 ID)를 운영자가 확정. Console 화면 문구 대조
+- [ ] 서비스 제공자 전제: Vercel 플랜(Pro 이상인지), Neon·Upstash 계정에 DPA 가 포함되는지 확인(5-4)
+- [ ] 재무 정보 필수/선택: 권고인 '필수'로 확정(5-4a)
 - [ ] 저장 시 암호화(Neon/Vercel)는 업체 문서로 확인(3절). 양식의 "전송 중 암호화"에는 영향 없음
-- [ ] 모바일 Google 로그인·공개 문의 이메일 결정 후 이 절의 A/B 칸 정리
+- [ ] 공개 문의 이메일 결정 후 이 절과 `NEXT_PUBLIC_SUPPORT_EMAIL` 정리(모바일 Google 로그인은 현재 없음 기준으로 확정, 도입 시 5-6)
+
+### 5-6. 모바일 Google 로그인을 도입하면 바뀌는 것
+
+현재는 도입하지 않는 기준입니다(2026-12-01). 도입하면 이 양식에서 다음이 달라집니다.
+- 계정 생성 방법에 'OAuth' 등 타사 계정 로그인을 추가로 선택.
+- 이름: 수집 예, 공유 아니오, 선택, 목적 계정 관리(Google 이름이 표시 이름으로 저장됨, 웹 콜백 `src/app/api/auth/google/callback/route.ts` 기준).
+- 이메일·사용자 ID 에 Google 계정 출처 반영, 5-3 의 Google 행을 5-2 로 옮김.
+- 5-4 에 Google 을 사용자가 고른 로그인 수단(인증 제공자)으로 추가하고 공유 여부를 다시 판단.
+- 삭제 화면(비밀번호 필수)을 Google 전용 계정이 쓸 수 있게 하는 문제와 `review-notes.md` 4절 마지막 줄, `checklist.md` B절 4.8 항목 정리.
 
 ## 6. App Store '앱 개인정보(영양 성분표)' 답변 초안
 

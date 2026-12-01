@@ -82,3 +82,11 @@
 | `versionCode` 제약 | 새 앱이면 Play 의 "이전에 올린 최댓값보다 커야 한다"는 제약이 새로 시작됨(옛 ID 의 이력에는 영향 없음). `autoIncrement` 는 빌드 시작 때 4를 5로 올림(2026-11-30 관찰) | 새 앱에서 Play 가 요구하는 하한은 문서로 **확인하지 못함**. 첫 업로드 성공 전에는 확정할 수 없음 |
 | iOS | `bundleIdentifier` 도 같이 바뀜. 옛 번들 ID 로 App Store Connect 앱을 만들었는지는 이 저장소에서 알 수 없음. 만들었다면 별개의 새 앱 | **확인 필요** |
 | 코드·딥링크 | 저장소 코드에서 옛 ID 를 참조하는 곳은 `mobile/app.json` 뿐이었음(`scheme` 은 별개 값이라 유지). 서버·Google OAuth 등 외부 설정에 옛 ID 가 등록돼 있는지는 저장소에서 알 수 없음 | 외부 설정은 **확인 필요**(예: Google Cloud 안드로이드 OAuth 클라이언트가 있다면 패키지명·SHA-1 재등록) |
+
+
+## 첫 production 빌드와 Play Console 상태 (2026-12-01, 운영자 보고)
+
+- EAS production 빌드 성공: 빌드 ID `c711ecc9-842c-419b-8afe-2521efd2563b`, versionCode 5, targetSdk 36, minSdk 24.
+- Play Console 에 새 앱(`family.pension.plan`)을 만들었음(임시). 내부 테스트 트랙에 versionCode 5 가 임시 버전으로 올라가 있으나 **출시하지 않음**(권한 9개 중 앱이 쓰지 않는 것이 있어 정리 후 재빌드, `data-safety.md` 1-1절). 다음 빌드는 autoIncrement 로 6 이 됨(`app.json` 의 versionCode 는 이 PR 에서 건드리지 않음).
+- Play Console 타겟층 설문은 '앱 액세스'(로그인 세부정보)를 먼저 채워야 열림.
+- 앱 액세스 안내문 입력란은 500자 제한(`review-notes.md` 2절).

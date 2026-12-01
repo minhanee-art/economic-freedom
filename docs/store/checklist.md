@@ -104,7 +104,7 @@
 - [ ] 비공개 테스트 요건 확인(개인 계정이면 12명·14일) → A절 두 번째 행
 - [ ] 앱 만들기: 새 앱, 패키지 이름 `family.pension.plan`(올리면 변경 불가) → E절, `eas-readiness.md`
 - [ ] 스토어 등록정보: 이름·짧은 설명·자세한 설명·연락처 이메일 → `listing-ko.md`
-- [ ] 스크린샷 8장·피처 그래픽·아이콘 준비(탭바 PR 머지 뒤 촬영) → `screenshots.md`
+- [ ] 스크린샷 8장·피처 그래픽·아이콘 준비(탭바 PR 머지 뒤 촬영) → `screenshots.md` — 스크린샷 8장(2026-11-27)·피처 그래픽·512 아이콘(2026-12-01, 7절) 파일은 준비됨. 남은 일: Play Console 업로드, 실기기 재촬영 여부 결정
 - [ ] **서비스 제공자 전제 확인**: 약관·DPA 원문은 2026-12-01 에 읽음(세 업체 모두 processor 문장 있음). 남은 일은 Vercel 플랜이 Pro 이상인지(Hobby 는 DPA 적용 대상이 아님), Neon·Upstash 계정에 DPA 가 포함되는지 확인. 충족하지 못하면 '공유' 답 변경 → `data-safety.md` 5-4
 - [ ] 데이터 보안 양식 작성(재무 정보 필수·구매 내역·IP 신고 등 2026-12-01 권고 반영) → `data-safety.md` 5절
 - [ ] 금융 기능 선언: "Stock trading and portfolio management" 권고 → `review-notes.md` 3-3 2번(Google 안내 13849271)

@@ -33,7 +33,7 @@
 | iOS `buildNumber` | **확인 필요** | `app.json` 에 없음. local 소스에서 `autoIncrement` 가 없는 `buildNumber` 를 어떻게 처리하는지 문서에 없음 | iOS 빌드 전에 `buildNumber` 를 직접 넣을지(설정 파일 수정은 사용자 결정) 판단 |
 | `supportsTablet: true` | 확인 필요 | iPad 스크린샷(13인치)이 필요해짐(`checklist.md` B절). 태블릿 화면을 점검했는지는 기록 없음 | 태블릿 미지원으로 낮출지 결정 |
 | `version` | 준비됨 | `1.0.0`(`app.json`, `package.json`) | |
-| 이름·아이콘·적응형 아이콘 | 준비됨 | 이름 `가족연금계획`. `assets/icon.png` 1024×1024. 적응형 아이콘 3종(foreground/background/monochrome) 있음 | 스토어용 512 아이콘은 `store-assets/app-icon-512*.png` 가 로컬에 있으나 어느 것이 최종인지 **확인 필요**(2종 + 후보 3종) |
+| 이름·아이콘·적응형 아이콘·스플래시 | 준비됨(2026-12-01) | 이름 `가족연금계획`. 아이콘은 A안 '장부'(Expo 기본 템플릿 그림에서 교체): `assets/icon.png` 1024×1024, 적응형 아이콘 3종(foreground/background/monochrome, 각 1024). 스플래시는 `expo-splash-screen` 플러그인(배경 #1c1e54, `splash-icon.png`, `imageWidth` 240) | 스토어용 512 아이콘·피처 그래픽은 `store-assets/2026-12-01/a-ledger/`(`screenshots.md` 7절). 예전 `store-assets/app-icon-512*.png` 는 옛 이름이라 쓰지 않음. versionCode 6 빌드에는 예전 아이콘이 들어 있음 — 다음 빌드부터 반영 |
 | `slug` | **확인 필요 / 사실상 문제 후보** | 여전히 `economic-freedom`(앱 이름 '가족연금계획'과 다름). `package.json` name 도 `economic-freedom-mobile`. 이 값이 스토어에 노출되는지, EAS 프로젝트(`projectId a374e4aa-…`)와 어긋나 문제가 되는지는 **확인하지 못함** | 바꾸면 EAS 프로젝트·딥링크에 영향이 갈 수 있어 **이번엔 수정하지 않음**. 사용자가 이름 정리 여부 결정 |
 | `scheme` | 준비됨 | `economicfreedom`(앱 이름과 다르지만 동작에는 무관) | |
 | 패키지 ID `family.pension.plan` | **결정됨: family.pension.plan (2026-11-27)** | 이전 값은 `kr.kimvibe.economicfreedom`. `app.json` 의 `ios.bundleIdentifier`·`android.package` 를 함께 바꿈. Play 에 앱을 한 번 올리면 패키지 이름은 바꿀 수 없으므로 **이 값으로 첫 업로드 전에 확정된 것으로 취급**. 결과는 아래 '패키지 ID 변경의 결과' 참고 | 아래 절 |

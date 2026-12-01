@@ -13,6 +13,12 @@
 - Android 서명 키는 EAS 원격에 이미 있어 새로 만들지 않고 그대로 씁니다.
 - **빌드는 아직 한 번도 성공하지 못했습니다.** EAS 무료 플랜의 월 빌드 횟수를 모두 썼기 때문입니다. 따라서 빌드 서버의 `npm ci` 통과, 산출물(aab)의 타깃 API 레벨·권한, Play 업로드는 모두 미확인입니다. 이 문서의 어떤 항목도 "빌드 성공"을 뜻하지 않습니다.
 
+## 0-1. 2026-12-01 갱신 (운영자·에이전트 보고, `eas`·Play Console 을 이 문서 작성자가 직접 실행하지 않음)
+
+- production 빌드가 성공했습니다: v5(`c711ecc9`) → v6(PR #79) → v7(PR #81, 빌드 `0d02b57f`). 위 0절의 "빌드는 아직 한 번도 성공하지 못했습니다"와 아래 1절 표의 '미확인' 중 **빌드 서버 `npm ci` 통과(`.npmrc`), targetSdk 36·minSdk 24, 권한 3개 확정, Play 업로드**는 이 갱신으로 해소됐습니다. `main` 의 `app.json` versionCode 는 **7**(아래 표의 "4" 표기는 작성 당시 값).
+- Play 에 올라간 상태: 내부 테스트 v7 출시, 비공개 테스트 v7 검토 전송(심사 결과 모름). 세부는 `checklist.md` 0절.
+- 아직 확인하지 못한 것: 서명 키를 Play 앱 서명에 어떻게 등록했는지(Play 앱 서명 약관 동의 화면은 나오지 않았음), 실기기에서 v7 아이콘·스플래시, `slug` 정리(여전히 `economic-freedom`), iOS 설정 전부.
+
 ## 1. 항목별 판정
 
 | 항목 | 판정 | 확인한 사실 / 근거 | 남은 일 |
@@ -88,5 +94,6 @@
 
 - EAS production 빌드 성공: 빌드 ID `c711ecc9-842c-419b-8afe-2521efd2563b`, versionCode 5, targetSdk 36, minSdk 24.
 - Play Console 에 새 앱(`family.pension.plan`)을 만들었음(임시). 내부 테스트 트랙에 versionCode 5 가 임시 버전으로 올라가 있으나 **출시하지 않음**(권한 9개 중 앱이 쓰지 않는 것이 있어 정리 후 재빌드, `data-safety.md` 1-1절). 다음 빌드는 autoIncrement 로 6 이 됨(`app.json` 의 versionCode 는 이 PR 에서 건드리지 않음).
+- **2026-12-01 이후 경과**: 위 versionCode 5 는 끝내 출시하지 않았고(비활성), 6(쓰지 않는 권한 제거, #79)과 7(아이콘 A안·스플래시, #81)로 갔습니다. Play 가 v6·v7 에서 잡은 권한은 `INTERNET`, `com.android.vending.CHECK_LICENSE`, `family.pension.plan.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 3개입니다. 내부 테스트에 v7 출시(오후 1:36), 비공개 테스트(Alpha, 대한민국만)에 v7 지정 후 검토 전송(오후 2:21).
 - Play Console 타겟층 설문은 '앱 액세스'(로그인 세부정보)를 먼저 채워야 열림.
 - 앱 액세스 안내문 입력란은 500자 제한(`review-notes.md` 2절).

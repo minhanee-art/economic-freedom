@@ -7,6 +7,8 @@
 > - Play 계정 삭제 요건: https://support.google.com/googleplay/android-developer/answer/13327111
 > - App Store 앱 개인정보: https://developer.apple.com/app-store/app-privacy-details/
 >
+> **Console 입력 현황(2026-12-01 Console 입력 기준, 에이전트 보고)**: 5절 권고대로 Play Console 데이터 보안 양식을 **입력·제출함**(`checklist.md` 0절). 입력값: 이메일·사용자 ID 필수/앱 기능·계정 관리, 기타 정보 선택/앱 기능, 구매 내역·기타 금융 정보 필수/앱 기능, 기기 또는 기타 ID 필수/사기 예방·보안·규정 준수, 공유 없음, 전송 중 암호화, 삭제 URL `/account-deletion`, 독립 보안 검토 없음. 선택 질문 '계정을 삭제하지 않고 일부 데이터 삭제 요청'은 답하지 않음. 비밀번호는 별도 유형으로 신고하지 않음(권고 그대로). 아래 본문은 입력의 근거를 적은 것이라 그대로 두었고, **Google 이 이 답을 받아들였는지(심사 결과)는 모름**.
+>
 > 중요: 이 문서는 **초안**입니다. 제출 전 개인정보처리방침(`src/app/privacy/page.tsx`)과 모순이 없는지 대조해야 하며, 아래 "방침과 코드의 불일치" 절을 먼저 보세요.
 
 ## 1. 수집 항목 (코드 근거)
@@ -45,6 +47,8 @@
 | family.pension.plan.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION | androidx.core 가 병합 때 넣는 앱 자체 서명 권한으로 추정(소스 확인은 **하지 못함**) | 남김(이 앱 안에서만 쓰이는 권한) |
 
 조치: `mobile/app.json` 의 `android.blockedPermissions` 에 READ/WRITE_EXTERNAL_STORAGE, SYSTEM_ALERT_WINDOW, USE_BIOMETRIC, USE_FINGERPRINT, VIBRATE 를 넣음. 근거 문서: Expo SDK 57 app.json 레퍼런스(https://docs.expo.dev/versions/v57.0.0/config/app.md 의 `android.blockedPermissions`: "List of permissions to block in the final `AndroidManifest.xml` ... uses the `tools:node="remove"` XML attribute"), expo-secure-store SDK 57 문서(https://docs.expo.dev/versions/v57.0.0/sdk/securestore.md, 생체 인증은 `requireAuthentication` 일 때만).
+
+**2026-12-01 Play 확인(에이전트 보고)**: `blockedPermissions` 를 반영한 versionCode 6(PR #79)과 7(PR #81)을 올리자 Play 가 잡은 권한은 `INTERNET`, `com.android.vending.CHECK_LICENSE`, `family.pension.plan.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 3개뿐이었습니다. 위 표의 "남김" 3개와 같고, 아래 '병합된 릴리스 매니페스트는 확인하지 못함'은 Play 업로드 화면 기준으로 확인됐습니다(aab 를 직접 열어 본 것은 아님). versionCode 5 는 9개가 잡혀 출시하지 않았습니다.
 
 검증 범위: 임시 폴더에서 `expo prebuild --platform android` 로 만든 소스 `AndroidManifest.xml` 에 INTERNET 만 선언되고 위 6개는 `tools:node="remove"` 로 들어간 것까지 확인. 로컬에 Java·Android SDK 가 없어 **병합된 릴리스 매니페스트는 확인하지 못함**. 최종 확인은 EAS 새 빌드 산출물(aab)의 Play Console 권한 목록으로 해야 합니다. 이 PR 이전의 versionCode 5 빌드는 출시하지 않습니다.
 
@@ -238,11 +242,11 @@ IP 주소
 
 ### 5-5. 제출 전 남은 확인
 
-- [ ] 비밀번호·IP 신고 범주: 위 권고(비밀번호는 별도 유형 없음, IP 는 기기 또는 기타 ID)를 운영자가 확정. Console 화면 문구 대조
-- [ ] 서비스 제공자 전제: (Vercel 은 Pro 로 확인됨, 2026-12-01) Neon·Upstash 계정에 DPA 가 포함되는지 확인(5-4)
-- [ ] 재무 정보 필수/선택: 권고인 '필수'로 확정(5-4a)
+- [x] 비밀번호·IP 신고 범주: 권고대로 입력함(비밀번호는 별도 유형 없음, IP 는 기기 또는 기타 ID, 2026-12-01)
+- [ ] 서비스 제공자 전제: Vercel 은 Pro 로 확인됨(2026-12-01). **남은 일: Neon·Upstash 계정에 DPA 가 포함되는지 확인(5-4)** — 양식은 이미 '공유 없음'으로 제출됐으므로, 충족하지 못하면 양식을 고쳐 다시 제출해야 함
+- [x] 재무 정보 필수/선택: '필수'로 입력함(5-4a, 2026-12-01)
 - [ ] 저장 시 암호화(Neon/Vercel)는 업체 문서로 확인(3절). 양식의 "전송 중 암호화"에는 영향 없음
-- [ ] 공개 문의 이메일 결정 후 이 절과 `NEXT_PUBLIC_SUPPORT_EMAIL` 정리(모바일 Google 로그인은 현재 없음 기준으로 확정, 도입 시 5-6)
+- [ ] (결정 대기) 공개 문의 이메일 결정 후 이 절과 `NEXT_PUBLIC_SUPPORT_EMAIL` 정리(모바일 Google 로그인은 현재 없음 기준으로 확정, 도입 시 5-6)
 
 ### 5-6. 모바일 Google 로그인을 도입하면 바뀌는 것
 

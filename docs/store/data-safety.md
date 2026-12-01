@@ -28,7 +28,25 @@
 | 텔레그램 연결 코드 | 연결 코드 발급 시 서버가 생성 | `telegram_link_codes`: **SHA-256 해시**, 사용자·계좌 ID, 발급 당시 세션 버전, 만료 시각(10분), 사용 시각. 평문 코드는 발급 응답에만 한 번 나감 | 아니오 | 1회용. 같은 계좌에 새로 발급하면 이전 미사용 코드 삭제. 만료된 코드는 같은 사용자의 다음 발급 때, 연결 해제·계정 삭제 때 삭제됨(만료 즉시 자동 삭제하는 코드는 읽지 못함) |
 | 로그인·가입·비밀번호 변경·계정 삭제 시도 식별자(IP, 이메일/사용자 ID) | 서버가 요청에서 추출 (`src/lib/rate-limit.ts`) | Upstash Redis (설정 시) 또는 서버 메모리 | 요청 헤더로 자동 | 키 예: `mobile-login:{ip}:{email}`, `delete-account:{ip}:{userId}`, `password:{userId}` |
 
-**수집하지 않는 것 (코드 확인)**: 위치, 연락처, 사진/파일, 마이크·카메라, 기기 ID(광고 ID 포함), 결제 정보, 광고·분석·크래시 SDK. 근거: `mobile/package.json` 의존성에 해당 SDK 없음, `mobile/app.json` 권한 선언 없음, `src/`·`mobile/`에서 analytics/Sentry/Firebase 등을 grep했으나 해당 없음(2026-11-27). 앱은 증권사 계좌번호·계좌 비밀번호·주민등록번호를 입력받지 않음(스키마에 해당 컬럼 없음).
+**수집하지 않는 것 (코드 확인)**: 위치, 연락처, 사진/파일, 마이크·카메라, 기기 ID(광고 ID 포함), 결제 정보, 광고·분석·크래시 SDK. 근거: `mobile/package.json` 의존성에 해당 SDK 없음, `mobile/app.json` 에 `android.permissions` 선언 없음(단 Expo 기본 템플릿·라이브러리가 넣는 권한 9개는 `android.blockedPermissions` 로 6개를 뺌, 아래 "Android 권한" 절), `src/`·`mobile/`에서 analytics/Sentry/Firebase 등을 grep했으나 해당 없음(2026-11-27). 앱은 증권사 계좌번호·계좌 비밀번호·주민등록번호를 입력받지 않음(스키마에 해당 컬럼 없음).
+
+## 1-1. Android 권한 (2026-12-01 production 빌드 c711ecc9 업로드에서 확인된 것과 이 PR 의 조치)
+
+`mobile/app.json` 에는 권한 선언이 없지만 Play Console 이 versionCode 5 aab 에서 아래 9개를 잡았습니다. 앱 코드는 파일 저장·다른 앱 위 표시·생체 인증·진동을 쓰지 않습니다(`mobile/src` 에 해당 API 없음, `expo-secure-store` 는 `requireAuthentication` 없이 세션·선택 계정 저장에만 사용 — `mobile/src/storage/`).
+
+| 권한 | 출처(node_modules 로 확인) | 처리 |
+|---|---|---|
+| INTERNET | Expo 기본 매니페스트 템플릿(`@expo/config-plugins` withAndroidBaseMods), expo-file-system | **남김**(API 호출에 필요) |
+| VIBRATE | Expo 기본 템플릿 | 뺌(진동·햅틱 API 미사용) |
+| READ_EXTERNAL_STORAGE, WRITE_EXTERNAL_STORAGE | 기본 템플릿 + expo-file-system(expo 의 하위 의존성) 의 매니페스트·플러그인 | 뺌 |
+| SYSTEM_ALERT_WINDOW | 기본 템플릿(react-native 의 debug 매니페스트에도 있음, 릴리스에는 들어가지 않음) | 뺌 |
+| USE_BIOMETRIC, USE_FINGERPRINT | expo-secure-store 가 의존하는 `androidx.biometric:biometric:1.1.0` 라이브러리 매니페스트(앱 매니페스트에는 없고 병합 때 들어옴) | 뺌(`requireAuthentication` 미사용) |
+| com.android.vending.CHECK_LICENSE | 앱 소스·`node_modules` 어디에도 없음. Play 쪽에서 붙는 것으로 추정(근거 문서는 **확인하지 못함**) | 남김(앱에서 뺄 수단 없음) |
+| family.pension.plan.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION | androidx.core 가 병합 때 넣는 앱 자체 서명 권한으로 추정(소스 확인은 **하지 못함**) | 남김(이 앱 안에서만 쓰이는 권한) |
+
+조치: `mobile/app.json` 의 `android.blockedPermissions` 에 READ/WRITE_EXTERNAL_STORAGE, SYSTEM_ALERT_WINDOW, USE_BIOMETRIC, USE_FINGERPRINT, VIBRATE 를 넣음. 근거 문서: Expo SDK 57 app.json 레퍼런스(https://docs.expo.dev/versions/v57.0.0/config/app.md 의 `android.blockedPermissions`: "List of permissions to block in the final `AndroidManifest.xml` ... uses the `tools:node="remove"` XML attribute"), expo-secure-store SDK 57 문서(https://docs.expo.dev/versions/v57.0.0/sdk/securestore.md, 생체 인증은 `requireAuthentication` 일 때만).
+
+검증 범위: 임시 폴더에서 `expo prebuild --platform android` 로 만든 소스 `AndroidManifest.xml` 에 INTERNET 만 선언되고 위 6개는 `tools:node="remove"` 로 들어간 것까지 확인. 로컬에 Java·Android SDK 가 없어 **병합된 릴리스 매니페스트는 확인하지 못함**. 최종 확인은 EAS 새 빌드 산출물(aab)의 Play Console 권한 목록으로 해야 합니다. 이 PR 이전의 versionCode 5 빌드는 출시하지 않습니다.
 
 ## 2. 제3자 전송 (코드의 실제 외부 호출)
 
@@ -138,7 +156,7 @@ OpenAI 프롬프트는 '정보 정리 도구' 규칙(매매 권유·전문가 �
 | 재무 정보 → **구매 내역** | 예(권고, 보수적 선택) | 아니오 | 필수(권고) | 앱 기능 | Google 설명: "Information about purchases or transactions a user has made." 앱의 매수 기록(`POST·DELETE /api/purchases`)은 이용자가 한 거래의 기록이라 이 설명에 걸릴 수 있음. 증권 거래 기록을 Google 이 이 유형으로 보는지는 원문에 없어 **확인하지 못함**. 신고했는데 불필요했을 때의 손해(목록에 한 줄 더 표시)가 신고하지 않았는데 필요했을 때(부정확한 신고)보다 작아 신고를 권고 |
 | 개인 정보 → **기타 정보**(본인·배우자 출생연도) | 앱이 **서버에서 받아 화면 상태로 가짐**(`mobile/src/api/pension.ts` `getRetirementPlan`: `GET /api/pension/goal`; `src/app/api/pension/goal/route.ts`; `src/lib/pension-summary.ts` 의 `goal`). 앱이 서버로 **보내지는 않음** — 입력(수집)은 웹에서 이미 일어남. 자녀 생년월일은 앱이 받지 않음(앱 API 에 없음) | 아니오 | 선택(웹 입력, 가입에 불필요) | 앱 기능 | 이전 초안의 "앱은 원값을 받지 않고 계산 결과만 받는다"는 **틀렸음**(정정). 유형은 개인 정보 → 기타 정보. Play 가 '앱이 받아서 보여 주기만 하는 데이터'를 수집으로 보는지는 **확인 필요**하므로 **수집으로 신고하는 쪽을 기본**으로 함 |
 | 재무 정보 → 기타 재무 정보(**총급여 구간(본인·배우자)**·기대수익률·목표 월 현금흐름·월 적립금) | 위와 같음: 앱이 `goal` 로 받아 표시·계산에 사용(`retirement.tsx` 의 '출생연도' 라벨, 세액공제 계산의 총급여 구간 가정 표시). **배우자 총급여 구간(`profiles.spouse_salary_bracket`, 2026-11-27 PR #50)** 은 웹에서 이용자가 선택 입력하며 앱은 `GET /api/pension/goal`·`/api/pension/summary` 로 **받기만** 함(보내지 않음) | 아니오 | 개별 입력은 선택(웹 입력, 가입에 불필요). 다만 양식은 유형별로 한 번만 묻고 같은 유형에 필수인 항목(보유 기록)이 있으면 필수로 답해야 함(5-4a) | 앱 기능 | 같은 이유로 위 '기타 재무 정보' 행에 포함해 신고. **제3자(배우자)에 관한 정보를 이용자가 입력**한다는 점은 배우자 출생연도와 같음 — 양식에 별도 칸은 없고 방침 1항(연금·은퇴 계획 줄)에 '총급여 구간(본인·배우자)'로 적힘 |
-| 앱 활동·앱 정보 및 성능·위치·연락처·사진·파일·기기 ID·광고 ID | **수집하지 않음** | – | – | – | 1절 '수집하지 않는 것' (권한 선언 없음 `mobile/app.json`, 분석·크래시·광고 SDK 없음 `mobile/package.json`) |
+| 앱 활동·앱 정보 및 성능·위치·연락처·사진·파일·기기 ID·광고 ID | **수집하지 않음** | – | – | – | 1절 '수집하지 않는 것' (저장소·위치·연락처·카메라·마이크 등 민감 권한 없음 — 최종 매니페스트에 INTERNET 만 남김, 아래 "Android 권한" 절. 분석·크래시·광고 SDK 없음 `mobile/package.json`) |
 | IP 주소(로그인 제한용) | 서버가 요청에서 추출해 레이트리밋 키로만 사용(Upstash 설정 시 저장, 10분 슬라이딩 윈도우) | 아니오(5-4) | 필수(끌 수 없는 자동 처리) | 보안(사기·남용 방지) | 위치 유형으로는 신고하지 않음. **'기기 또는 기타 ID'(Device or other IDs)로 신고를 권고**(해석이며 Google 이 직접 답한 것은 아님). 근거는 아래 '비밀번호·IP 조사(2026-12-01)'. `src/lib/rate-limit.ts`(`prefix: "rl:auth"`, IP 는 `x-real-ip` 헤더), 모바일 로그인 키 `mobile-login:{ip}:{email}` |
 
 ### 5-3. 웹만 수집하는 것 (모바일 앱 양식에는 넣지 않는 것이 기본)
@@ -163,13 +181,13 @@ Google 안내 원문(2026-12-01 직접 읽음, https://support.google.com/google
 
 | 업체 | 읽은 문서와 날짜 | 원문 | 판단 |
 |---|---|---|---|
-| Vercel | https://vercel.com/legal/dpa (Last Updated March 17, 2026, Effective March 31, 2026), https://vercel.com/legal/terms (Last Updated October 19, 2026) | DPA: "This Addendum applies to Vercel's Processing of Personal Data as a Processor under the Agreement for Customers who are on Enterprise and Pro plans." 처리 범위: "Vercel will Process Customer Data only in accordance with Customer's documented, lawful instructions on behalf of the controller". 이용약관: "if you are on a Hobby plan or trial Pro plan, you agree that we may use Your Content to train our artificial intelligence (“AI”) and machine learning models, and we may share Your Content with third parties for the purpose of developing and improving their products". Hobby 는 "only use the Services under a Hobby plan for your personal or non-commercial use" | Pro·Enterprise 플랜이면 '개발자 지시에 따라 대신 처리'하는 processor 라는 문장이 있어 서비스 제공자로 볼 근거가 됨. **Hobby 플랜이면 DPA 적용 대상이 아니고 약관에 제3자 공유·모델 학습 허용 문장이 있어 이 근거를 쓸 수 없음.** 운영 중인 Vercel 플랜은 **확인하지 못함**. 약관의 'Your Content' 가 런타임에 들어오는 이용자 데이터까지 포함하는지도 **확인하지 못함** |
+| Vercel | https://vercel.com/legal/dpa (Last Updated March 17, 2026, Effective March 31, 2026), https://vercel.com/legal/terms (Last Updated October 19, 2026) | DPA: "This Addendum applies to Vercel's Processing of Personal Data as a Processor under the Agreement for Customers who are on Enterprise and Pro plans." 처리 범위: "Vercel will Process Customer Data only in accordance with Customer's documented, lawful instructions on behalf of the controller". 이용약관: "if you are on a Hobby plan or trial Pro plan, you agree that we may use Your Content to train our artificial intelligence (“AI”) and machine learning models, and we may share Your Content with third parties for the purpose of developing and improving their products". Hobby 는 "only use the Services under a Hobby plan for your personal or non-commercial use" | Pro·Enterprise 플랜이면 '개발자 지시에 따라 대신 처리'하는 processor 라는 문장이 있어 서비스 제공자로 볼 근거가 됨. **Hobby 플랜이면 DPA 적용 대상이 아니고 약관에 제3자 공유·모델 학습 허용 문장이 있어 이 근거를 쓸 수 없음.** 운영 중인 Vercel 플랜은 Pro(운영자 확인, 2026-12-01). 약관의 'Your Content' 가 런타임에 들어오는 이용자 데이터까지 포함하는지도 **확인하지 못함** |
 | Neon | https://neon.com/dpa 는 https://neon.com/platform-terms#3.4 로 이동. 'Product Specific Schedule (Neon)' (Last Updated: October 14, 2026). 그 안에서 인용하는 DPA 는 Databricks DPA(https://www.databricks.com/sites/default/files/legal/dpa-20230721.pdf, 문서 표기 "Databricks DPA v3 (2023-07-21)") | 약관 별지가 "Section 7 (Audits and Records) of the DPA" 를 고치는 문장으로 DPA 를 전제함. DPA 2.3: "when Databricks processes Customer Personal Data in its capacity as a processor on behalf of the Customer, Databricks will ... process the Customer Personal Data as necessary to perform its obligations under the Agreement, and only in accordance with Customer’s documented instructions" | processor 로서 지시에 따라서만 처리한다는 문장이 있어 서비스 제공자로 볼 근거가 됨. 다만 (1) 읽은 DPA PDF 가 2023-07-21 판이라 현행 판인지, (2) 셀프서비스(무료·종량) 계정에 이 DPA 가 자동 적용되는지, (3) 상위 Databricks Master Cloud Services Agreement(https://www.databricks.com/legal/mcsa)는 읽지 않음 → 모두 **확인하지 못함** |
 | Upstash | https://upstash.com/static/trust/dpa.pdf ("Last Update Date: April, 2025") | 4.2: "Upstash shall not Process Customer Personal Data other than: (a) on Customer’s written instructions and as permitted under the Agreement; or (b) as required by applicable laws". Annex 1: "Role: Processor". 단서: DPA 는 Upstash 가 "its own information and systems security purposes" 등으로 처리하는 것에는 적용되지 않고, 비식별·집계한 정보는 제품 개선에 계속 쓸 수 있음(11.2) | 지시에 따라서만 처리하는 processor 문장이 있어 서비스 제공자로 볼 근거가 됨. 이 DPA 가 운영자 계정의 'Agreement' 에 포함되는지(Upstash 이용약관)는 읽지 않아 **확인하지 못함**. 키는 IP+이메일이지만 비식별·집계 예외가 이 키에 해당하는지도 **확인하지 못함** |
 
 | 상대 | 코드에서 실제로 나가는 것 | 모바일 이용자에게 해당? | 판단 | 근거 |
 |---|---|---|---|---|
-| Vercel (호스팅) | 모든 요청(이메일, 로그인 시 비밀번호 원문 구간, 입력 기록, IP) | 예 | **서비스 제공자 처리로 볼 근거가 있음. 단 Pro·Enterprise 플랜일 때만**(위 조사). 플랜 **확인하지 못함** | `vercel.json`, 전체 API |
+| Vercel (호스팅) | 모든 요청(이메일, 로그인 시 비밀번호 원문 구간, 입력 기록, IP) | 예 | **서비스 제공자 처리로 볼 근거가 있음. 단 Pro·Enterprise 플랜일 때만**(위 조사). 플랜은 Pro(운영자 확인, 2026-12-01) | `vercel.json`, 전체 API |
 | Neon (PostgreSQL) | 1절 저장 데이터 전체 | 예 | **서비스 제공자 처리로 볼 근거가 있음**(Databricks DPA 2.3). DPA 의 현행 판·적용 여부는 **확인하지 못함** | `src/lib/db.ts` |
 | Upstash (요청 제한 저장소) | IP + 이메일 또는 사용자 ID 문자열 키, 시도 횟수 | 예(설정 시) | **서비스 제공자 처리로 볼 근거가 있음**(DPA 4.2, Annex 1). 계정에 DPA 가 적용되는지는 **확인하지 못함**. 보안 목적, 미설정 시 서버 메모리 | `src/lib/rate-limit.ts` |
 | OpenAI | 운영자 전용: 시장 데이터·뉴스 제목·운영자 계정 관심종목 이름, 허용된 채팅의 질문(최대 500자) | **아니오**(일반 이용자 데이터를 보내지 않음) | 해당 없음 | `src/app/api/cron/*`, `src/app/api/telegram-bot/route.ts`, `MAX_QUESTION_LENGTH` in `src/lib/ai-text.ts`. 운영 환경에서 `REPORT_USER_ID` 가 누구인지는 **확인 필요** |
@@ -181,7 +199,7 @@ Google 안내 원문(2026-12-01 직접 읽음, https://support.google.com/google
 **종합 답(권고): 공유 = 아니오. 단 제출 전에 아래 전제를 운영자가 확인한다는 조건부 답입니다.** 코드로 확인되는 것은 "무엇이 어디로 나가는가"까지이고 이용자 데이터를 광고·판매 목적으로 보내는 코드는 없습니다. 위 조사로 세 업체 모두 약관·DPA 에 '고객 지시에 따라 대신 처리하는 processor' 문장이 있다는 것까지는 원문으로 확인했습니다. 남은 것은 운영자 계정에 그 문서가 실제로 적용되는지입니다.
 
 제출 전 운영자가 확인할 전제
-1. Vercel 플랜이 Pro 이상인지. Hobby 이면 위 DPA 는 적용 대상이 아니고 이용약관에 제3자 공유 허용 문장이 있어 '공유 = 아니오'의 근거가 약해집니다. Pro 로 올리거나, 올리지 않을 거면 '공유'로 신고할지 정해야 합니다(Hobby 는 약관상 개인·비상업 용도로 한정됨).
+1. ~~Vercel 플랜이 Pro 이상인지.~~ **운영자가 Pro 플랜이라고 확인함(2026-12-01, 운영자 보고. 대시보드 화면은 에이전트가 보지 못함).** 따라서 Vercel DPA 의 적용 대상(Enterprise·Pro)에 해당. 참고로 Hobby 였다면  위 DPA 는 적용 대상이 아니고 이용약관에 제3자 공유 허용 문장이 있어 '공유 = 아니오'의 근거가 약해집니다. Pro 로 올리거나, 올리지 않을 거면 '공유'로 신고할지 정해야 합니다(Hobby 는 약관상 개인·비상업 용도로 한정됨).
 2. Neon·Upstash 계정에 DPA 가 포함되는지(각 대시보드의 법적 문서·DPA 동의 화면 또는 고객지원 확인).
 3. 하나라도 충족되지 않으면 이메일·사용자 ID·재무 정보·(IP)의 '공유' 칸을 '예'로 바꾸고 방침 3항을 함께 고쳐야 합니다.
 
@@ -221,7 +239,7 @@ IP 주소
 ### 5-5. 제출 전 남은 확인
 
 - [ ] 비밀번호·IP 신고 범주: 위 권고(비밀번호는 별도 유형 없음, IP 는 기기 또는 기타 ID)를 운영자가 확정. Console 화면 문구 대조
-- [ ] 서비스 제공자 전제: Vercel 플랜(Pro 이상인지), Neon·Upstash 계정에 DPA 가 포함되는지 확인(5-4)
+- [ ] 서비스 제공자 전제: (Vercel 은 Pro 로 확인됨, 2026-12-01) Neon·Upstash 계정에 DPA 가 포함되는지 확인(5-4)
 - [ ] 재무 정보 필수/선택: 권고인 '필수'로 확정(5-4a)
 - [ ] 저장 시 암호화(Neon/Vercel)는 업체 문서로 확인(3절). 양식의 "전송 중 암호화"에는 영향 없음
 - [ ] 공개 문의 이메일 결정 후 이 절과 `NEXT_PUBLIC_SUPPORT_EMAIL` 정리(모바일 Google 로그인은 현재 없음 기준으로 확정, 도입 시 5-6)

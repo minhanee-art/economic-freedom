@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "family.pension.plan",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "backgroundColor": "#1c1e54",
         "foregroundImage": "./assets/android-icon-foreground.png",

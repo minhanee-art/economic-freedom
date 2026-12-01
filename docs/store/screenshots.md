@@ -14,9 +14,9 @@
 | `phone-02-holdings.png` | 1080×1920 | '보유자산' 제목(현재 탭 이름은 '자산'), SCHD·JEPI·AAPL 카드, 손익 퍼센트. 탭바 없음 | **재촬영**(화면 제목이 현재와 다름, 개별 종목 수익률이 두드러짐) |
 | `phone-03-dividends.png` | 1080×1920 | '배당', 예상 연 배당, 월별 막대, 예정 캘린더(2026-08 날짜) | **재촬영**(지난 날짜, 탭바 없음) |
 | `phone-04-settings.png` | 1080×1920 | '설정', 앱 이름 **'경제적 자유'**, 패키지·'Android App Bundle'(개발자용 정보), 계정 삭제·방침 링크 없음 | **재촬영**(예전 이름, 개발자 정보 노출, 지금의 계정 삭제·방침 링크 없음) |
-| `feature-graphic-1024x500.png` | 1024×500 | '**경제적 자유**', "연금, 배당, 은퇴 목표를 한눈에 관리하세요", '포트폴리오 대시보드', 폰 목업 안 숫자가 잘림 | **재제작 필요**(예전 이름). 문구의 "관리하세요"도 기록 앱 설명과 맞는지 검토 |
-| `app-icon-512.png`, `app-icon-512-v2.png` | 512×512 | 이 문서에서는 이미지를 열어 보지 않음 | **확인 필요**: 어느 것이 최종인지, 현재 `assets/icon.png`(1024×1024)와 같은 디자인인지 |
-| `icon-options/*` (a·b·c) | 512×512 | 후보 3종 | 참고용 |
+| `feature-graphic-1024x500.png` | 1024×500 | '**경제적 자유**', "연금, 배당, 은퇴 목표를 한눈에 관리하세요", '포트폴리오 대시보드', 폰 목업 안 숫자가 잘림 | **쓰지 않음**(예전 이름). 2026-12-01 재제작본으로 대체 — 7절 |
+| `app-icon-512.png`, `app-icon-512-v2.png` | 512×512 | 옛 이름 '경제적 자유'·'EF' 가 들어간 아이콘(2026-12-01 운영자 확인, 이 문서 작성자는 열어 보지 않음) | **쓰지 않음**. 2026-12-01 최종본으로 대체 — 7절 |
+| `icon-options/*` (a·b·c) | 512×512 | 예전 후보 3종('EF'·원화 기호 등) | **쓰지 않음** |
 
 결론: **phone-01~04 모두 재촬영**. 모두 '경제적 자유' 이름이거나 지금과 다른 화면이고, 탭바가 없으며(현재 앱은 하단 탭 5개), 기록 입력·연금 설계·계정 삭제 같은 현재 기능이 하나도 없습니다.
 
@@ -99,4 +99,23 @@ E2E_SCRIPT=screenshots.mjs E2E_SCREENSHOT_DIR=/home/minhanee/projects/pension-ma
 - [x] 8장 캡션에 권유·수익 보장 표현 없음(위 금지 목록, 표의 캡션 문구 그대로)
 - [ ] 실기기·에뮬레이터 재촬영 여부 결정(웹 타깃 한계, 5절) — **사용자 판단**
 - [ ] 6번 삭제 확인 창이 필요하면 실기기·에뮬레이터로 촬영
-- [ ] 피처 그래픽 재제작(기존은 '경제적 자유'), 아이콘 최종본 결정
+- [x] 피처 그래픽 재제작(기존은 '경제적 자유'), 아이콘 최종본 결정 — 2026-12-01 A안(장부)으로 결정·앱에 적용. 7절
+
+## 7. 앱 아이콘·피처 그래픽 (2026-12-01 결정)
+
+- **결정: A안 '장부'** — 남색(`brandDark` #1c1e54) 바탕에 흰 장부 한 장과 인디고(`primary` #533afd) 책갈피. 글자·원화 기호·차트 화살표 없음. 후보 3안(A 장부 / B 한 지붕 가족 / C 열두 달 표)을 비교한 뒤 A안으로 정함.
+- **앱에 들어간 파일**(`mobile/assets/`, 이 저장소에 커밋): `icon.png`(1024, 투명 픽셀 없음), `android-icon-foreground.png`·`android-icon-background.png`·`android-icon-monochrome.png`(각 1024, 그림은 적응형 안전 영역 지름 66dp 안), `splash-icon.png`(1024, 투명 바탕 — 스플래시 배경 #1c1e54, `imageWidth` 240), `favicon.png`(48).
+  - 스플래시는 이번에 `expo-splash-screen` 플러그인을 추가해 처음 설정함(그 전에는 설정이 없어 Expo 기본 자리표시 그림이 흰 바탕에 나갔음). 따라서 **지금 내부 테스트에 올라간 빌드(versionCode 6)는 예전 아이콘·스플래시** 이고, 새 아이콘은 다음 빌드부터 들어감.
+- **스토어용 파일**(git 미추적, `mobile/store-assets/2026-12-01/a-ledger/`):
+  - `icon-512-store.png` — 512×512, 32비트(RGBA, 완전 불투명) PNG. 앱 `icon.png` 와 같은 SVG 에서 만든 같은 그림.
+  - `feature-graphic-1024x500.png` — 1024×500. 문구: '가족연금계획' / "내가 입력한 연금·배당 자산을 한눈에"(1번 스크린샷 캡션과 같은 문구) / "직접 적은 숫자로 계산해 보는 기록장". 금지 표현 없음.
+  - 같은 폴더의 `adaptive-preview.png`·`applied-assets-preview.png` 는 원형·둥근 사각형 마스크, 48px, 모노크롬, 스플래시 확인용. 후보 비교는 `mobile/store-assets/2026-12-01/comparison-sheet.png`. 저장소 안 미리보기: `mobile/design/app-icon/preview/`.
+- **다시 만들기**: 원본 SVG 는 `mobile/design/app-icon/svg/`, 생성 스크립트는 `mobile/design/app-icon/render.mjs`(Playwright + python3 Pillow). 저장소 루트에서:
+  ```bash
+  PLAYWRIGHT_DIR=${TMPDIR:-/tmp}/pension-mobile-e2e-playwright \
+  OUT_DIR=/home/minhanee/projects/pension-manager/mobile/store-assets/2026-12-01 \
+  APPLY=a-ledger node mobile/design/app-icon/render.mjs
+  ```
+  `APPLY` 를 빼면 `mobile/assets/` 는 건드리지 않고 후보·스토어 파일만 만듦. 색은 `mobile/src/styles/theme.ts` 에서 읽음.
+- **확인하지 못한 것**: 실기기 런처·테마 아이콘(Android 13+)·스플래시 표시(Expo 문서상 Expo Go·개발 빌드가 아닌 preview/production 빌드에서 확인해야 함). Play Console 업로드 시 경고 여부.
+

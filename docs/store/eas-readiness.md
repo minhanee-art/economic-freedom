@@ -16,7 +16,7 @@
 ## 0-1. 2026-12-01 갱신 (운영자·에이전트 보고, `eas`·Play Console 을 이 문서 작성자가 직접 실행하지 않음)
 
 - production 빌드가 성공했습니다: v5(`c711ecc9`) → v6(PR #79) → v7(PR #81, 빌드 `0d02b57f`). 위 0절의 "빌드는 아직 한 번도 성공하지 못했습니다"와 아래 1절 표의 '미확인' 중 **빌드 서버 `npm ci` 통과(`.npmrc`), targetSdk 36·minSdk 24, 권한 3개 확정, Play 업로드**는 이 갱신으로 해소됐습니다. `main` 의 `app.json` versionCode 는 **7**(아래 표의 "4" 표기는 작성 당시 값).
-- Play 에 올라간 상태: 내부 테스트 v7 출시, 비공개 테스트 v7 검토 전송 후 **같은 날 거부됨**('Play Console Requirements' 위반, 조직 계정 필요 취지 — `checklist.md` 0절 ⚠, 대응은 운영자 결정 대기). 세부는 `checklist.md` 0절.
+- Play 에 올라간 상태: 내부 테스트 v7 출시, 비공개 테스트 v7 검토 전송 후 같은 날 거부('Play Console Requirements' 위반, 조직 계정 필요 취지)됐으나 금융 기능 선언을 '금융 기능 없음'으로 바꿔 재전송해 게시됨(`checklist.md` 0절). 세부는 `checklist.md` 0절.
 - 아직 확인하지 못한 것: 서명 키를 Play 앱 서명에 어떻게 등록했는지(Play 앱 서명 약관 동의 화면은 나오지 않았음), 실기기에서 v7 아이콘·스플래시, `slug` 정리(여전히 `economic-freedom`), iOS 설정 전부.
 
 ## 1. 항목별 판정

@@ -4,14 +4,21 @@
 
 2026-12-01 에 개발자 계정 유형·금융 기능 선언·데이터 보안 양식 세 항목은 Google 안내 영문 원문을 전체 내려받아 읽고 갱신했습니다(근거 문장은 `review-notes.md` 3-3, `data-safety.md` 5-2·5-4·5-4a). 해당 행에 "2026-12-01" 로 표시했습니다.
 
-범례: ☑ Play Console 에 입력·제출 완료(2026-12-01, 단 아래 0절의 **거부 사실** 참고) / ◐ 일부만 됨(남은 일은 행 안에 적음) / ☐ 아직 안 함·해당 없음 / 앱 사실은 `mobile/app.json`, `mobile/eas.json` 기준. ☑ 는 **Console 에 넣었다는 뜻이지 Google 이 승인했다는 뜻이 아닙니다**(심사 결과는 아직 모름).
+범례: ☑ Play Console 에 입력·제출 완료(2026-12-01, 단 아래 0절의 **거부 사실** 참고) / ◐ 일부만 됨(남은 일은 행 안에 적음) / ☐ 아직 안 함·해당 없음 / 앱 사실은 `mobile/app.json`, `mobile/eas.json` 기준. ☑ 는 **Console 에 넣었다는 뜻이지 Google 이 승인했다는 뜻이 아닙니다**. 2026-12-01 에 한 번 거부됐다가 금융 기능 선언을 바꿔 재전송한 변경사항은 거부 없이 게시됐습니다(0절).
 
 ## 0. Play Console 실제 입력 현황 (2026-12-01 Console 입력 기준, 에이전트 보고)
 
-> **⚠ 2026-12-01 같은 날 Google 이 변경사항 13개를 거부했습니다(운영자 보고, 정책 상태 화면 원문).** 제목 'Play Console Requirements: Violation of Play Console Requirements'. 본문: "Your app is not compliant with the Play Console Requirements policy. Some types of apps can only be distributed by organizations. You have selected an app category or declared your app offers certain features that require you to submit your app using an organization account." 제시된 해결 방법: Play Console Requirements 정책 읽기, "Make sure that your App content declarations accurately reflect your app's features.", 조직 계정으로 앱 이전 안내, 조직 계정 설정 안내. 영향 표시: 'Google Play에서 앱 사용 불가 / 적용일 12월 1일'. 비공개 테스트 Alpha 는 '비활성 / 출시 버전 7 (1.0.0) 거부됨', 참여 링크 없음. 게시 개요는 '변경사항이 아직 검토를 위해 제출되지 않음'으로 돌아갔고 재전송 버튼은 활성.
-> - **원인 값은 모름**: 화면에 카테고리 '금융'인지 금융 기능 '주식 거래 및 포트폴리오 관리' 선언인지 나오지 않음. 내부 테스트 트랙이 이 거부의 영향을 받는지도 확인하지 못함.
-> - 이 거부는 `review-notes.md` 3-3 이 **확인하지 못함**으로 남겨 둔 지점(포트폴리오 관리 선언과 개인 계정의 양립, 계정 유형 문의 권고)에서 실제로 나온 결과입니다. 그 권고(Play 지원 문의)는 이행하지 않은 상태였습니다.
-> - **다음 선택지는 모두 운영자 결정 대기이며, 이 문서는 어느 쪽이 맞는지 단정하지 않습니다**: (a) 조직 계정으로 앱 이전, (b) 선언·카테고리가 앱 기능을 정확히 반영하는지 다시 판단한 뒤 변경 후 재전송, (c) Play 지원 문의·이의 제기. 서로 배타적이지 않을 수 있으나 어느 조합이 통하는지는 확인하지 못함.
+> **2026-12-01 경과: 거부 → 선언 변경 → 재전송 → 게시(운영자·에이전트 보고, 값의 출처는 Console 을 조작한 에이전트의 보고)**
+>
+> **1) 거부(오후 초).** Google 이 변경사항 13개를 거부했습니다(정책 상태 화면 원문). 제목 'Play Console Requirements: Violation of Play Console Requirements'. 본문: "Your app is not compliant with the Play Console Requirements policy. Some types of apps can only be distributed by organizations. You have selected an app category or declared your app offers certain features that require you to submit your app using an organization account." 제시된 해결 방법: Play Console Requirements 정책 읽기, "Make sure that your App content declarations accurately reflect your app's features.", 조직 계정으로 앱 이전 안내, 조직 계정 설정 안내. 당시 화면에는 카테고리 '금융'인지 금융 기능 선언인지 원인이 나오지 않았습니다. 이 거부는 `review-notes.md` 3-3 이 **확인하지 못함**으로 남겨 둔 지점(포트폴리오 관리 선언과 개인 계정의 양립, 계정 유형 문의 권고)에서 나온 결과였습니다. 당시 선언은 3-3 2번의 이전 권고대로 '주식 거래 및 포트폴리오 관리'였습니다.
+>
+> **2) Play Console AI 어시스턴트 답변(사람 상담 아님).** 거부 상세 화면의 'Play 정책 전문가팀에 문의하기' 양식(카테고리 '앱이 거부, 삭제 또는 정지됨')에 앱 설명과 질문 3개를 제출하자, 사람 상담 접수 대신 Play Console 의 AI 어시스턴트 답변이 먼저 나왔습니다. 화면에 "AI 어시스턴트가 개발자 계정 및 앱에 관한 데이터를 사용합니다. 실수를 할 수 있으니 출력을 다시 한번 확인하세요." 라는 주의 문구가 있었습니다. 답변 요지(원문 인용): "금융 기능 선언에서 주식 거래 및 포트폴리오 관리를 선택한 항목이 이번 거부의 직접적인 원인입니다." / 직접 입력한 값으로 계산·통계를 보여 주는 개인 기록·계산 도구라면 "해당 기능 선언은 앱의 실제 동작과 일치하지 않습니다." / "금융 기능 선언에서 앱에서 금융 기능을 제공하지 않음을 선택하는 것이 올바릅니다." / "앱 카테고리를 '금융'으로 설정한 것 자체가 조직 계정을 강제하지는 않습니다." / 고치면 "개인 계정으로도 배포할 수 있습니다."
+> - **한계**: 이 답은 AI 어시스턴트의 것이고 사람이 확인한 답이 아닙니다. 사람 상담 티켓은 만들지 않았습니다('아니요, 지원 티켓 만들기'를 누르지 않음). 화면 스크린샷과 텍스트 전문은 메인 체크아웃의 `mobile/store-assets/2026-12-01/support/ai-recommendation.png`, `.txt` 에 있으며 gitignore 대상이라 저장소에는 없습니다.
+>
+> **3) 선언 변경(운영자 결정).** 금융 기능 선언을 **'앱에서 금융 기능을 제공하지 않음'** 으로 바꿨습니다(2단계 문서 화면은 추가 문서 불필요 안내, 확인 체크 없음). 카테고리 '금융'과 스토어 설명은 그대로 두었습니다. 이 선언을 손대는 사람을 위한 근거와 한계는 `review-notes.md` 3-3 2번에 있습니다.
+>
+> **4) 재전송 → 게시.** 변경사항 13개를 오후 3:07 에 다시 전송했고 거부 없이 게시됐습니다. 게시 개요 '최근 게시일 2026년 12월 1일', 정책 상태 '발견된 문제 없음', 알림 '앱 업데이트가 게시되었습니다'. 비공개 테스트 Alpha: 7 (1.0.0) '선택한 테스터에게 제공됩니다', 게시 오후 3:20. 트랙 요약에는 '비활성'으로 표시되는데 이유는 화면에 없습니다(테스터 미지정 상태). 참여 링크는 아직 없습니다.
+> - **통과 원인은 정황입니다**: 선언만 바꾸고 재전송하자 통과했다는 사실뿐이고, 화면에 원인 문구는 없습니다. 카테고리 '금융'이 그대로인데 통과했다는 점, 위 AI 답변이 선언을 원인으로 짚었다는 점이 같은 방향이지만, Google 사람 검토자가 확인한 것은 아닙니다. 게시 이후 재심사나 선언 재검토가 있을지는 모릅니다.
 
 아래는 2026-12-01 하루 동안 Play Console 을 조작한 에이전트의 보고를 옮긴 것입니다. 이 문서 작성자가 Console 화면을 직접 보지는 않았습니다. 비밀번호·개인 이메일 주소는 적지 않습니다. 이 절에 없는 것은 확인되지 않은 것입니다.
 
@@ -22,7 +29,7 @@
 
 **테스트 트랙**
 - 내부 테스트: 7 (1.0.0) 출시됨(오후 1:36). 테스터 목록 `internal`(1명). 참여 링크 https://play.google.com/apps/internaltest/4700817966852431924
-- 비공개 테스트(Alpha): 국가 대한민국만, 버전 7 (1.0.0), **테스터 목록 미지정**(운영자가 직접 만들 예정). 변경사항 13개를 검토에 전송함(오후 2:21, 당시 상태 '검토 중인 변경사항', 안내 문구 "일반적으로 7일 이내"). **같은 날 거부됨(위 ⚠ 사유)**: Alpha 는 '비활성 / 출시 버전 7 (1.0.0) 거부됨', 참여 링크 없음, 변경사항은 '아직 검토를 위해 제출되지 않음' 상태로 돌아가 재전송 버튼이 활성.
+- 비공개 테스트(Alpha): 국가 대한민국만, 버전 7 (1.0.0), **테스터 목록 미지정**(운영자가 직접 만들 예정). 변경사항 13개를 검토에 전송함(오후 2:21) → 같은 날 거부됨(위 1) → 선언 변경 후 오후 3:07 재전송 → **게시됨**: 7 (1.0.0) '선택한 테스터에게 제공됩니다'(오후 3:20), 트랙 요약은 '비활성'(이유 화면에 없음, 테스터 미지정 상태), 참여 링크 없음.
 - 새 앱은 앱 설정만으로는 '검토를 위해 앱 전송' 버튼이 열리지 않았고, 비공개 테스트 트랙에 국가·버전을 넣은 뒤에야 전송할 수 있었음.
 - 프로덕션 신청 조건: 12명 이상 테스터가 14일 이상 비공개 테스트 참여(A절 '비공개 테스트 요건').
 
@@ -38,32 +45,32 @@
 - 데이터 보안: `data-safety.md` 5절 권고대로 입력 — 이메일·사용자 ID 필수/앱 기능·계정 관리, 기타 정보 선택/앱 기능, 구매 내역·기타 금융 정보 필수/앱 기능, 기기 또는 기타 ID 필수/사기 예방·보안·규정 준수, 공유 없음, 전송 중 암호화, 삭제 URL `/account-deletion`, 독립 보안 검토 없음. 선택 질문 '계정을 삭제하지 않고 일부 데이터 삭제 요청'은 답하지 않음.
 - 콘텐츠 등급: 카테고리 '다른 모든 앱 유형', 9개 질문 모두 아니요. 결과 — 대한민국 3세 이상, ESRB 전체이용가, PEGI 3, USK 전체이용가, IARC 만 3세 이상.
 - 광고 ID 사용 안 함, 정부 앱 아님, 건강 기능 없음.
-- 금융 기능: '주식 거래 및 포트폴리오 관리' 하나 선택(`review-notes.md` 3-3 권고대로). 2단계 문서 화면에 "현재는 … 추가 문서를 제출하지 않아도 됩니다"가 나왔고 서류·계정 유형 요구는 없었음.
+- 금융 기능: **'앱에서 금융 기능을 제공하지 않음'**(현재 선언, 2026-12-01 운영자 결정; 2단계 문서 화면은 추가 문서 불필요 안내, 확인 체크 없음). 처음에는 '주식 거래 및 포트폴리오 관리'를 선택했다가 거부돼 바꿨음(위 ⚠ 경과, `review-notes.md` 3-3 2번). 카테고리는 '금융' 그대로.
 - 판매자 상태: '예, 적용됨'(개발자 계정이 판매자로 선언돼 있어 상속됨). 서비스 약관 URL 은 비워 둠.
 
 **운영 확인**: Vercel 플랜 Pro(`data-safety.md` 5-4 전제, 이미 반영됨). Neon·Upstash DPA 는 보고에 없어 **미확인 그대로**.
 
 **남은 일 / 모르는 것**
-1. **거부 대응 결정(운영자 결정 대기)**: 조직 계정으로 이전 / 선언·카테고리가 앱 기능을 정확히 반영하는지 다시 판단 후 재전송 / Play 지원 문의·이의 제기 중 무엇으로 갈지. 원인이 카테고리인지 선언인지는 모름. 내부 테스트 트랙 영향도 미확인. 문서는 어느 쪽이 맞는지 정하지 않음(위 ⚠ 참고, `review-notes.md` 3-3).
-2. 비공개 테스트 테스터 목록을 만들어 트랙에 연결, 12명·14일 채우기.
-3. 실기기에서 v7 아이콘·스플래시·로그인 확인(F절 5번, 아직 안 함).
+1. 비공개 테스트 테스터 목록을 운영자가 만들어 Alpha 트랙에 연결(지금 참여 링크 없음). 이후 12명 이상이 14일 이상 참여한 뒤 프로덕션 신청.
+2. 실기기에서 v7 아이콘·스플래시·로그인 확인(F절 5번, 아직 안 함).
+3. 공개 문의 이메일을 전용 주소로 바꿀지 결정, 정하면 Vercel `NEXT_PUBLIC_SUPPORT_EMAIL` 설정(C절 1번)과 Console 연락처 갱신.
 4. 스크린샷을 실기기에서 다시 찍을지 결정(`screenshots.md`).
-5. 공개 문의 이메일을 전용 주소로 바꿀지 결정, 정하면 Vercel `NEXT_PUBLIC_SUPPORT_EMAIL` 설정(C절 1번)과 Console 연락처 갱신.
-6. 앱 태그(Console 의 앱 태그 항목) — 아직 안 함.
-7. iOS(App Store) 전체 — 아직 안 함(B절).
+5. 앱 태그(Console 의 앱 태그 항목) — 아직 안 함.
+6. iOS(App Store) 전체 — 아직 안 함(B절).
+7. (선택) 사람 상담으로 금융 기능 선언이 맞는지 확인. 지금까지는 AI 어시스턴트 답과 재전송 통과라는 정황뿐임(위 ⚠ 2)·4)).
 
 ## A. Google Play
 
 | ☐ | 항목 | 내용 | 출처 / 확인 상태 |
 |---|---|---|---|
-| ◐ | 개발자 계정 유형 | **2026-12-01: 개인 계정으로 진행, 금융 카테고리·포트폴리오 관리 선언을 제출함. 아래 권고의 Play 지원 문의는 하지 않았고 Google 의 추가 요구 여부는 모름(권고로 남김).** 개인 / 조직 두 종류. 원문(2026-12-01 확인): "developers providing the following services must register as an Organization: 1.1. Financial products and services, including but not limited to banking, loans, stock trading, investment funds, cryptocurrency software wallets, and cryptocurrency exchanges." 이 앱(매매·중개·자문·예치가 없는 기록·계산 도구)이 해당하는지는 페이지에 없음. 조직은 D-U-N-S 필요. **권고: 개인 계정으로 진행하되 계정 만들기 전에 Play 지원에 문의**. 개인 계정을 조직으로 바꿀 수 있는지는 **확인하지 못함** → `review-notes.md` 3-3 3번 | https://support.google.com/googleplay/android-developer/answer/10788890 (원문 확인) |
-| ◐ | 비공개 테스트 요건 | **2026-12-01: 비공개(Alpha) 트랙에 대한민국·v7 을 넣고 검토에 전송했으나 같은 날 거부됨(0절 ⚠). 트랙은 비활성이고 참여 링크 없음. 테스터 목록 미지정이라 12명·14일은 시작 전이며, 거부가 풀려야 의미가 있음.** **2023-11-13 이후 생성된 개인 계정**은 비공개(closed) 테스트에서 **12명 이상이 14일 연속 옵트인** 후 프로덕션 신청. 신청서에 테스트 피드백 요약 포함, 검토는 보통 7일 이내. 조직 계정은 이 페이지에서 다루지 않음. 내부 테스트는 요건 없음 | https://support.google.com/googleplay/android-developer/answer/14151465 (원문 확인) |
+| ◐ | 개발자 계정 유형 | **2026-12-01: 개인 계정으로 진행. 처음 낸 '포트폴리오 관리' 선언은 조직 계정 필요 취지로 거부됐고, 선언을 '금융 기능 없음'으로 바꿔(카테고리 '금융' 유지) 재전송하자 게시됨(0절). 아래 권고의 사람 상담 문의는 하지 않음 — AI 어시스턴트는 "개인 계정으로도 배포할 수 있습니다"라고 답했으나 사람 확인은 아님. 이후 Google 이 추가 요구를 할지는 모름.** 개인 / 조직 두 종류. 원문(2026-12-01 확인): "developers providing the following services must register as an Organization: 1.1. Financial products and services, including but not limited to banking, loans, stock trading, investment funds, cryptocurrency software wallets, and cryptocurrency exchanges." 이 앱(매매·중개·자문·예치가 없는 기록·계산 도구)이 해당하는지는 페이지에 없음. 조직은 D-U-N-S 필요. **권고: 개인 계정으로 진행하되 계정 만들기 전에 Play 지원에 문의**. 개인 계정을 조직으로 바꿀 수 있는지는 **확인하지 못함** → `review-notes.md` 3-3 3번 | https://support.google.com/googleplay/android-developer/answer/10788890 (원문 확인) |
+| ◐ | 비공개 테스트 요건 | **2026-12-01: 비공개(Alpha) 트랙에 대한민국·v7 을 넣고 검토에 전송 → 거부 → 선언 변경 후 재전송해 게시됨(0절). 트랙 요약은 '비활성'(테스터 미지정 상태, 이유는 화면에 없음), 참여 링크 없음. 테스터 목록을 만들어 연결해야 12명·14일이 시작됨(남은 일).** **2023-11-13 이후 생성된 개인 계정**은 비공개(closed) 테스트에서 **12명 이상이 14일 연속 옵트인** 후 프로덕션 신청. 신청서에 테스트 피드백 요약 포함, 검토는 보통 7일 이내. 조직 계정은 이 페이지에서 다루지 않음. 내부 테스트는 요건 없음 | https://support.google.com/googleplay/android-developer/answer/14151465 (원문 확인) |
 | ☑ | 앱 번들 | **2026-12-01: v7(1.0.0) 내부 테스트 출시(오후 1:36), 같은 v7 을 비공개 트랙에 지정.** `eas.json`의 production은 `app-bundle`. 현재 `submit.production.android.track`은 `internal` | `mobile/eas.json` |
 | ☑ | 타깃 API 레벨 | **2026-12-01: targetSdk 36, minSdk 24 로 업로드·출시됨(운영자·에이전트 보고). 아래 '확인 필요'는 해소.** 페이지 문구: 2026-08-31부터 신규 앱·업데이트는 **Android 16(API 36) 이상** 타깃, 연장 기한 2026-11-01도 이미 지남. 현재 Expo SDK 57 / RN 0.86 빌드가 API 36을 타깃하는지 **확인 필요**(빌드 산출물 검사) | https://support.google.com/googleplay/android-developer/answer/11926878 (원문 확인) |
 | ☐ | 패키지 이름 등록 | 정책 마감일 페이지에 "Android developer verification용 패키지 이름 등록" 항목(마감 2026-09-30)이 있음. 패키지 `family.pension.plan` 은 확정이며 Play 에서는 기존 앱(`kr.kimvibe.economicfreedom`)과 별개의 새 앱으로 등록함. 이 패키지의 개발자 검증 등록 여부는 **확인 필요** | https://support.google.com/googleplay/android-developer/answer/9876714 (요약 기준, 내용 재확인 필요) |
 | ☑ | 콘텐츠 등급 | **2026-12-01 입력: '다른 모든 앱 유형', 9개 질문 모두 아니요 → 대한민국 3세 이상, ESRB 전체이용가, PEGI 3, USK 전체이용가, IARC 만 3세 이상.** App content → 콘텐츠 등급 설문(IARC), 이메일 입력, 앱 변경 시 재작성. 선행: 광고 여부 선언, 앱 액세스 안내, 개인정보처리방침 | https://support.google.com/googleplay/android-developer/answer/9859655 (원문 확인) |
 | ☑ | 타깃 연령 | **2026-12-01 입력: 만 18세 이상만 + 'Google 에서 미성년자로 확인된 사용자의 앱 사용 제한' 켬.** 연령대 선택(5세 이하…18세 이상). 방침은 만 18세 이상 대상(`src/app/privacy/page.tsx` 6항). "18세 이상만 선택 + Restrict Minor Access" 옵션이 있음. 아동 포함 시 Families 정책 적용 | https://support.google.com/googleplay/android-developer/answer/9867159 (원문 확인) |
-| ☑ | 금융 기능 신고 | **2026-12-01 입력: '주식 거래 및 포트폴리오 관리' 하나 선택(아래 권고대로). 2단계 문서 화면은 "추가 문서를 제출하지 않아도 됩니다", 서류·계정 유형 요구 없음. 이후 Google 이 'Some types of apps can only be distributed by organizations' 로 거부함(0절 ⚠) — 이 선언이 원인인지는 모름.** App content → Financial features. **금융 기능이 없는 앱도 양식 작성 필요**("My app doesn’t provide any financial features"). 옵션에 "Stock trading and portfolio management", "Financial advice" 있음. 추적 전용 앱이 해당하는지는 페이지에 없음. **권고(2026-12-01): "Stock trading and portfolio management" 선택**. 이유는 입력값으로 평가금액·손익을 계산하는 것이 일상적 뜻의 포트폴리오 관리이고, '기록 전용은 제외'라는 문장이 없어 "없음" 선택은 틀리면 허위 신고가 되기 때문. 운영자가 최종 선택 → `review-notes.md` 3-3 2번 | https://support.google.com/googleplay/android-developer/answer/13849271 (원문 확인). 정책 본문: https://support.google.com/googleplay/android-developer/answer/9876821 (원문 확인) |
+| ☑ | 금융 기능 신고 | **2026-12-01 현재 선언: '앱에서 금융 기능을 제공하지 않음'(운영자 결정). 2단계 문서 화면은 추가 문서 불필요 안내, 확인 체크 없음. 이력: 처음에는 '주식 거래 및 포트폴리오 관리'를 선택했다가 Google 이 'Some types of apps can only be distributed by organizations' 로 거부 → AI 어시스턴트가 그 선언을 직접 원인으로 짚음 → 선언만 바꿔 재전송하자 게시됨(0절). 통과 원인이 선언 변경이라는 것은 정황이며 화면에 원인 문구는 없음.** App content → Financial features. 금융 기능이 없는 앱도 양식 작성 필요("My app doesn’t provide any financial features"). 옵션에 "Stock trading and portfolio management", "Financial advice" 있음. 왜 '없음'인지·근거와 한계 → `review-notes.md` 3-3 2번. **이 선언을 바꾸려면 거부 이력을 먼저 읽을 것** | https://support.google.com/googleplay/android-developer/answer/13849271 (원문 확인). 정책 본문: https://support.google.com/googleplay/android-developer/answer/9876821 (원문 확인) |
 | ☑ | 데이터 보안 | **2026-12-01 입력: `data-safety.md` 5절 권고대로(이메일·사용자 ID 필수, 기타 정보 선택, 구매 내역·기타 금융 정보 필수, 기기 또는 기타 ID 필수, 공유 없음, 전송 중 암호화, 독립 보안 검토 없음). Vercel Pro 전제는 확인됨.** 비공개·공개·프로덕션 트랙 앱은 양식 필수(내부 테스트 전용은 면제). 전송 중 암호화·삭제 요청 가능 여부 답변. 새 앱(`family.pension.plan`)이라 양식을 새로 작성. 2026-12-01 권고: 재무 정보 필수, 구매 내역 신고, 비밀번호 별도 유형 없음, IP 는 기기 또는 기타 ID, 공유 아니오(Vercel 플랜 등 전제 확인 후). 답안: `data-safety.md` | https://support.google.com/googleplay/android-developer/answer/10787469 (2026-12-01 영문 원문 전체 확인) |
 | ☑ | 계정 삭제 URL | **2026-12-01 입력: 데이터 보안 양식의 삭제 URL 로 `/account-deletion`.** 앱 내 삭제 경로 **그리고** 웹 링크 둘 다 필요. 웹 링크는 정상 로드, 삭제 방법이 눈에 띔, 스토어에 표시된 앱/개발자 이름 포함. `https://family-pension-plan.vercel.app/account-deletion` 입력(도메인 확정) | https://support.google.com/googleplay/android-developer/answer/13327111 (원문 확인) |
 | ☑ | 앱 액세스(로그인 정보) | **2026-12-01 입력: '전체 또는 일부 기능 제한됨', 심사용 계정 심사 전용 별칭 주소(운영자 Gmail 의 +review 별칭, 실제 값은 Play Console 앱 액세스에만 기재), 영어 안내문 465자(500자 제한), '모든 기능에 대한 전체 액세스' 확인 체크. 비밀번호는 문서에 없음.** 항상 유효·재사용 가능·2단계 인증 우회·영어. 절차: `review-notes.md` | https://support.google.com/googleplay/android-developer/answer/15748846 (원문 확인) |
@@ -146,14 +153,14 @@
 - [ ] `NEXT_PUBLIC_SUPPORT_EMAIL` 설정(공개 문의 이메일 결정 후) → C절 1번
 
 **3. Play Console**
-- [ ] 개발자 계정 유형: 개인 계정으로 진행함(2026-12-01). **지원 문의는 아직 안 함, 권고로 남김**. 원래 항목: 개인 계정 권고, 계정 만들기 전에 Play 지원에 문의(조직이면 D-U-N-S) → A절 첫 행, `review-notes.md` 3-3 3번
-- [ ] 비공개 테스트: 검토 전송은 했으나 2026-12-01 **거부됨**(0절 ⚠, 운영자 결정 대기). 거부가 풀린 뒤 **남은 일: 테스터 목록 만들어 연결, 12명·14일** → A절 두 번째 행
+- [ ] 개발자 계정 유형: 개인 계정으로 진행함(2026-12-01, 선언 변경 후 게시됨). **사람 상담 문의는 안 함, 권고로 남김**. 원래 항목: 개인 계정 권고, 계정 만들기 전에 Play 지원에 문의(조직이면 D-U-N-S) → A절 첫 행, `review-notes.md` 3-3 3번
+- [ ] 비공개 테스트: 2026-12-01 거부 후 선언 변경·재전송으로 게시됨(0절). **남은 일: 테스터 목록 만들어 연결, 12명·14일** → A절 두 번째 행
 - [x] 앱 만들기: 새 앱, 패키지 이름 `family.pension.plan`(올리면 변경 불가) → E절, `eas-readiness.md` — 2026-12-01 완료
 - [x] 스토어 등록정보: 이름·짧은 설명·자세한 설명·연락처 이메일 → `listing-ko.md` — 2026-12-01 완료(연락처는 개인 메일 임시)
 - [x] 스크린샷 8장·피처 그래픽·아이콘 준비(탭바 PR 머지 뒤 촬영) → `screenshots.md` — 스크린샷 8장(2026-11-27)·피처 그래픽·512 아이콘(2026-12-01, 7절) 파일은 준비됨. 남은 일: 실기기 재촬영 여부 결정(Play Console 업로드는 2026-12-01 완료)
 - [ ] **서비스 제공자 전제 확인(Vercel Pro 확인됨, Neon·Upstash DPA 는 남음)**: 약관·DPA 원문은 2026-12-01 에 읽음(세 업체 모두 processor 문장 있음). 남은 일은 Vercel 플랜이 Pro 이상인지(Hobby 는 DPA 적용 대상이 아님), Neon·Upstash 계정에 DPA 가 포함되는지 확인. 충족하지 못하면 '공유' 답 변경 → `data-safety.md` 5-4
 - [x] 데이터 보안 양식 작성(재무 정보 필수·구매 내역·IP 신고 등 2026-12-01 권고 반영) → `data-safety.md` 5절 — 2026-12-01 완료
-- [x] 금융 기능 선언: "Stock trading and portfolio management" 권고 → `review-notes.md` 3-3 2번(Google 안내 13849271) — 2026-12-01 선택 완료
+- [x] 금융 기능 선언: 현재 '금융 기능 없음'(처음의 '포트폴리오 관리' 선택은 거부돼 변경) → `review-notes.md` 3-3 2번(Google 안내 13849271) — 2026-12-01 변경·게시 완료
 - [x] 콘텐츠 등급 설문, 타깃 연령(18세 이상), 광고 없음 선언 → A절 — 2026-12-01 완료
 - [x] 계정 삭제 URL(`https://family-pension-plan.vercel.app/account-deletion`) 입력, 개인정보처리방침 URL(`/privacy`) 입력 → A절, `data-safety.md` 4절 — 2026-12-01 완료
 - [x] 심사용 앱 액세스: 데모 계정 만들고(가상 보유·매수·배당 기록 입력) 로그인 정보 입력, 삭제 시연용 계정은 따로 → `review-notes.md` 1~3절, 4절 — 심사용 계정 입력 2026-12-01 완료. 삭제 시연용 계정을 따로 만들었는지는 보고에 없음(미확인)

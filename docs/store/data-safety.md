@@ -17,7 +17,7 @@
 |---|---|---|---|---|
 | 이메일 | 가입 화면 (`mobile/src/app/signup.tsx`) | `users.email`, `profiles.email` (`neon-schema.sql`, `src/lib/auth-account.ts`) | 예 | 소문자·공백 정규화 후 저장 |
 | 비밀번호 | 가입·로그인 | `users.password_hash`에 **bcrypt 해시(cost 12)**만 저장. 원문 미저장 (`auth-account.ts`) | 가입·로그인·계정 삭제 요청 때 원문이 HTTPS로 전송 | 최소 6자, 최대 72바이트 |
-| Google 계정 식별자 | 웹의 'Google로 로그인' (`src/app/api/auth/google/*`) | `users.google_id` | **아니오** (모바일 앱에는 Google 로그인 없음 — `mobile/src/app/login.tsx`는 이메일만) | 웹 로그인을 쓴 경우만. Google에서 이메일·이름도 받음(방침 3항). Google 이름은 `profiles.display_name`에 저장됨(`auth/google/callback/route.ts`, 이름이 없으면 이메일) |
+| Google 계정 식별자 | 웹의 'Google로 로그인' (`src/app/api/auth/google/*`) | `users.google_id` | **예(Android 앱, 2026-12-03 코드부터)** — Android 앱의 'Google로 로그인'이 같은 서버 라우트(`?mobile=1`)를 브라우저로 열고 1회용 코드를 세션으로 교환(`mobile/src/auth/google.ts`). iOS 앱에는 없음. Play 양식 반영은 5-6 | 웹 로그인을 쓴 경우만. Google에서 이메일·이름도 받음(방침 3항). Google 이름은 `profiles.display_name`에 저장됨(`auth/google/callback/route.ts`, 이름이 없으면 이메일) |
 | 세션 토큰(JWT, 30일, 비밀번호 변경·계정 삭제 시 `users.session_version`으로 폐기) | 로그인 응답 | 앱: `expo-secure-store`(`mobile/src/storage/session.ts`), 웹: httpOnly 쿠키 (`src/lib/session.ts`) | 요청마다 `Authorization: Bearer` | 기기 내 암호화 저장소 사용 |
 | 보유 종목(종목코드·이름·수량·목표비중·현재가), 평균단가/원가 | **웹에서 입력**, 앱에서 **종목 추가**(종목명·종목코드만, `mobile/src/app/add-holding.tsx` → `POST /api/holdings`). 앱의 매수 기록 입력도 수량·원가에 반영됨 | `holdings`, `cost_basis`, `child_holdings` | 앱은 조회(`/api/mobile/portfolio-summary`), 종목 추가·매수 기록 입력 시 전송 | 가입 시 종목을 만들지 않음(빈 계정으로 시작, 2026-11-27). 앱에서 추가한 종목은 추가 직후 서버 시세 조회(`POST /api/prices`, 종목코드만)로 현재가를 채우고, 조회가 안 되면 0원으로 남았다가 첫 매수 기록 단가로 채워짐(`mobile/src/app/add-holding.tsx`, `src/app/api/purchases/route.ts`, PR #63) |
 | 매수 기록·매도 기록 | 웹, 앱(매수 기록 입력 `mobile/src/app/record-purchase.tsx`) | `purchase_records`, `purchase_items`, `sell_items` | 앱: 매수 기록 입력·최근 기록 조회(`/api/purchases`)·**개별 삭제**(`DELETE /api/purchases/{id}`, 최근 기록의 '삭제' 버튼 + 확인 창, `mobile/src/app/record-purchase.tsx`, `mobile/src/api/records.ts`) | 서버가 날짜·수량 등 입력을 검증(`src/lib/record-validation.ts`). 삭제하면 그 기록이 더했던 보유 수량·원가를 되돌림. 이후 같은 종목 매도 기록이 있거나 보유 수량·원가 기록이 맞지 않으면 서버가 409로 거절하고 아무것도 바꾸지 않음(`src/app/api/purchases/[id]/route.ts`) |
@@ -118,7 +118,7 @@ OpenAI 프롬프트는 '정보 정리 도구' 규칙(매매 권유·전문가 �
 - 텔레그램 연결 해제: 웹 설정 > 텔레그램 연결에서 계좌별로 해제(`DELETE /api/telegram-link`). 확인된 chat_id·확인 시각·미확인 chat_id를 지우고, 그 사용자·계좌의 **연결 코드 행을 전부**(미사용·사용됨·만료 포함) 지웁니다(`src/lib/telegram-link.ts` `unlinkTelegram` 의 `DELETE … WHERE user_id AND account_id`, 218행. 같은 파일 주석은 '미사용 코드'라 적었으나 구현은 조건 없이 지움). 모바일 앱에는 이 화면이 없습니다. 계정 삭제 때는 `telegram_link_codes`도 `ON DELETE CASCADE`로 함께 삭제됩니다(`src/lib/telegram-link.ts`).
 - 웹: 설정 화면 맨 아래 '계정 삭제'(방침·삭제 안내 페이지 기준. 웹 설정 화면 구현 자체는 읽지 않음 — **확인 필요**).
 - 웹 링크(Play 필수): `/account-deletion` (`src/app/account-deletion/page.tsx`). 보조로 이메일 요청 안내 포함(`NEXT_PUBLIC_SUPPORT_EMAIL`).
-- 주의: 앱 내 삭제 화면은 **비밀번호 입력만** 지원합니다. 모바일에는 Google 로그인이 없으므로 현재 앱 이용자는 모두 비밀번호 계정이지만, 웹에서 Google로만 가입한 계정(비밀번호 없음)이 앱에 로그인할 방법은 없습니다.
+- 주의: 앱 내 삭제 화면은 비밀번호 계정이면 비밀번호를, 비밀번호가 없는 Google 전용 계정이면 가입 이메일을 입력받습니다(`mobile/src/app/delete-account.tsx`). Android 앱에 Google 로그인이 들어가(2026-12-03 코드) Google 전용 계정도 앱에 로그인할 수 있으므로 이 경로가 실제로 쓰입니다. 실제 기기 시연은 하지 않음 — **확인 필요**.
 - 삭제 범위 밖: 이미 텔레그램으로 전송된 메시지, Upstash 키(만료 시 자동 삭제로 추정 — **확인 필요**), 서버·업체 로그(Vercel 요청 로그 보존 기간 **확인 필요**), 백업(Neon 복구 기간 **확인 필요**).
 
 ## 5. Google Play '데이터 보안' 양식 최종본 (질문 → 선택할 답 → 근거)
@@ -126,7 +126,7 @@ OpenAI 프롬프트는 '정보 정리 도구' 규칙(매매 권유·전문가 �
 기준: 2026-11-27 코드(`docs/store-submission-prep` 브랜치). **이 양식의 범위는 Play 에 올리는 모바일 앱(과 그 앱이 호출하는 서버 API)입니다.** 웹 전용 기능(Google 로그인, 텔레그램, 대시보드 입력)은 모바일 앱이 수집하지 않으므로 아래 '웹만 수집' 표로 따로 표시했습니다. 앞 절의 "확인 필요"는 이 절에서도 그대로 유지합니다. 항목 이름·정의는 2026-12-01 에 원문으로 읽은 공식 안내(https://support.google.com/googleplay/android-developer/answer/10787469)를 따랐습니다. Play Console 화면은 직접 열어 보지 못했으므로 입력할 때 **화면의 실제 문구와 대조**하세요.
 
 **결정 사항(2026-12-01 기준)**
-- 모바일 Google 로그인: 현재 없음 기준으로 진행합니다(`mobile/src/app/login.tsx` 는 이메일만). 아래 표는 이 경우(A)만 본문에 쓰고, 도입하면 바뀌는 것은 5-6 에 짧게 모았습니다.
+- 모바일 Google 로그인: 2026-12-01 Console 입력은 '없음' 기준이었습니다. 2026-12-03 코드에서 **Android 앱에 Google 로그인을 넣었으므로**(versionCode 8, `mobile/src/auth/google.ts`), 아래 표(없음 기준)와 5-6 의 차이를 그 빌드를 올리기 전에 Console 에 반영해야 합니다(**아직 안 함**).
 - 패키지 ID `family.pension.plan`, 최종 웹 도메인 `https://family-pension-plan.vercel.app` 은 확정입니다. Play 에서는 기존 앱(`kr.kimvibe.economicfreedom`, versionCode 2~4 업로드됨)과 별개의 새 앱으로 등록하므로 이 양식도 새로 작성합니다.
 
 **결정 대기**
@@ -167,7 +167,7 @@ OpenAI 프롬프트는 '정보 정리 도구' 규칙(매매 권유·전문가 �
 
 | 데이터 | 웹에서만인 이유(코드) | 처리 |
 |---|---|---|
-| Google 계정 식별자·이메일·이름 | `src/app/api/auth/google/*` 는 웹 라우트. 모바일 `login.tsx` 는 이메일만 | 양식에 넣지 않음(도입 시 5-6) |
+| Google 계정 식별자·이메일·이름 | 2026-12-03 코드부터 Android 앱도 이 라우트로 Google 로그인함(`mobile/src/auth/google.ts`) — 더 이상 웹만이 아님 | 5-6 에 따라 5-2 로 옮겨 신고해야 함(**Console 미반영**) |
 | 텔레그램 chat_id·연결 확인 시각·연결 코드 해시 | 연결은 웹 설정(`src/components/settings/telegram-link-section.tsx`), `mobile/src` 에 텔레그램 코드 없음 | **기본(권장): 양식에 넣지 않음.** 보수적으로 가려면 '개인 정보 → 사용자 ID'(이미 수집으로 체크됨) 설명에 "웹에서 선택적으로 연결한 텔레그램 채팅 ID" 를 덧붙이는 방법. 어느 쪽이 맞는지는 Play 가 '앱이 호출하는 백엔드의 모든 수집'을 어디까지 보는지에 달려 있어 **확인 필요**(사용자 결정) |
 | 자녀 이름·생년월일, 증여·입금 기록, 관심종목, 연금 납입 기록 | 입력은 웹 화면. 앱은 일부 조회만 | 위 5-2 '재무 정보'·'기타 정보'에 포함해 신고하는 편이 안전 |
 
@@ -196,7 +196,7 @@ Google 안내 원문(2026-12-01 직접 읽음, https://support.google.com/google
 | Upstash (요청 제한 저장소) | IP + 이메일 또는 사용자 ID 문자열 키, 시도 횟수 | 예(설정 시) | **서비스 제공자 처리로 볼 근거가 있음**(DPA 4.2, Annex 1). 계정에 DPA 가 적용되는지는 **확인하지 못함**. 보안 목적, 미설정 시 서버 메모리 | `src/lib/rate-limit.ts` |
 | OpenAI | 운영자 전용: 시장 데이터·뉴스 제목·운영자 계정 관심종목 이름, 허용된 채팅의 질문(최대 500자) | **아니오**(일반 이용자 데이터를 보내지 않음) | 해당 없음 | `src/app/api/cron/*`, `src/app/api/telegram-bot/route.ts`, `MAX_QUESTION_LENGTH` in `src/lib/ai-text.ts`. 운영 환경에서 `REPORT_USER_ID` 가 누구인지는 **확인 필요** |
 | Telegram | 이용자가 웹에서 연결·요청했을 때 그 채팅으로 계좌 이름·평가금액·원가·손익·수익률, 연결 코드 확인 답장 | **아니오**(웹 전용) | 웹 기준으로는 **사용자가 직접 요청한 전송**. 모바일 양식과 무관 | `src/app/api/portfolio-returns/route.ts`, `src/lib/telegram-link.ts` |
-| Google OAuth | 인증 코드 교환, 이메일·식별자 수신 | **아니오**(모바일에 Google 로그인 없음. 도입 시 5-6) | 해당 없음 | `src/app/api/auth/google/*` |
+| Google OAuth | 인증 코드 교환, 이메일·식별자 수신 | **다시 판단 필요**(2026-12-03 코드부터 Android 앱에 Google 로그인 있음. 5-6) | 해당 없음 | `src/app/api/auth/google/*` |
 | 네이버 금융·Yahoo·Google 뉴스·한국투자증권 | 종목코드·종목명·검색어만(이용자 식별 정보 없음) | **아니오(앱이 직접 부르지 않음)** — 앱은 이 API 를 직접 부르지 않고 `/api/mobile/portfolio-summary` 는 외부 fetch 없이 DB 값을 씀. 단 PR #63 부터 앱의 종목 추가 직후·'시세 새로고침'이 서버의 `POST /api/prices` 를 호출하고, **서버가** 그 종목코드로 네이버 등 외부 시세를 조회함(`mobile/src/api/prices.ts`) | 해당 없음. 웹과 앱의 `/api/prices` 는 종목코드만 보내며 이것이 포트폴리오 정보로 간주되는지 **확인 필요** | `src/app/api/prices/route.ts` |
 | jsDelivr(글꼴) | 웹 브라우저 IP | 아니오(웹만) | 해당 없음 | `src/app/layout.tsx` |
 
@@ -246,16 +246,16 @@ IP 주소
 - [ ] 서비스 제공자 전제: Vercel 은 Pro 로 확인됨(2026-12-01). **남은 일: Neon·Upstash 계정에 DPA 가 포함되는지 확인(5-4)** — 양식은 이미 '공유 없음'으로 제출됐으므로, 충족하지 못하면 양식을 고쳐 다시 제출해야 함
 - [x] 재무 정보 필수/선택: '필수'로 입력함(5-4a, 2026-12-01)
 - [ ] 저장 시 암호화(Neon/Vercel)는 업체 문서로 확인(3절). 양식의 "전송 중 암호화"에는 영향 없음
-- [ ] (결정 대기) 공개 문의 이메일 결정 후 이 절과 `NEXT_PUBLIC_SUPPORT_EMAIL` 정리(모바일 Google 로그인은 현재 없음 기준으로 확정, 도입 시 5-6)
+- [ ] (결정 대기) 공개 문의 이메일 결정 후 이 절과 `NEXT_PUBLIC_SUPPORT_EMAIL` 정리(모바일 Google 로그인은 2026-12-03 코드에서 Android 에 도입됨 → 5-6)
 
 ### 5-6. 모바일 Google 로그인을 도입하면 바뀌는 것
 
-현재는 도입하지 않는 기준입니다(2026-12-01). 도입하면 이 양식에서 다음이 달라집니다.
+2026-12-01 Console 입력은 도입하지 않는 기준이었습니다. **2026-12-03 코드에서 Android 앱에 도입했으므로**(versionCode 8) 그 빌드를 Play 에 올리기 전에 아래를 Console 에 반영해야 합니다(아직 안 함). 아래 항목은 도입 전에 정리한 예상이며, 실제 Console 화면 문구와 대조하지 않았습니다.
 - 계정 생성 방법에 'OAuth' 등 타사 계정 로그인을 추가로 선택.
 - 이름: 수집 예, 공유 아니오, 선택, 목적 계정 관리(Google 이름이 표시 이름으로 저장됨, 웹 콜백 `src/app/api/auth/google/callback/route.ts` 기준).
 - 이메일·사용자 ID 에 Google 계정 출처 반영, 5-3 의 Google 행을 5-2 로 옮김.
 - 5-4 에 Google 을 사용자가 고른 로그인 수단(인증 제공자)으로 추가하고 공유 여부를 다시 판단.
-- 삭제 화면(비밀번호 필수)을 Google 전용 계정이 쓸 수 있게 하는 문제와 `review-notes.md` 4절 마지막 줄, `checklist.md` B절 4.8 항목 정리.
+- 삭제 화면: 비밀번호 없는 계정은 이미 가입 이메일로 확인함(`delete-account.tsx`, 정리됨). `review-notes.md` 4절 마지막 줄, `checklist.md` B절 4.8 항목은 2026-12-03 에 Android 전용 도입 사실로 고침.
 
 ## 6. App Store '앱 개인정보(영양 성분표)' 답변 초안
 

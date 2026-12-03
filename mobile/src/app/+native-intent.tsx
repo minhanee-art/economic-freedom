@@ -1,8 +1,11 @@
 /**
- * Google 로그인 딥링크(economicfreedom://auth/google?code=… | ?error=…)를 라우터가 화면 경로로 해석하지 않게 한다.
+ * Google 로그인 복귀 주소를 라우터가 화면 경로로 해석하지 않게 한다.
+ * - App Link: https://family-pension-plan.vercel.app/app-auth/google?code=… | ?error=… (현재 흐름, mobile=2)
+ * - 커스텀 스킴: economicfreedom://auth/google?… (versionCode 8 이하 흐름. 서버가 mobile=1 을 없앨 때까지 남겨 둔다)
  *
  * 이 주소는 WebBrowser.openAuthSessionAsync 가 Linking 이벤트로 직접 받아 처리한다(src/auth/google.ts).
- * 그대로 두면 expo-router 도 같은 이벤트를 받아 /auth/google 로 이동하려다 "Unmatched Route" 를 띄운다.
+ * 그대로 두면 expo-router 도 같은 이벤트를 받아 /app-auth/google 로 이동하려다 "Unmatched Route" 를 띄운다.
+ * 라우터는 App Link 를 전체 URL(https://…)로 넘기고, 경우에 따라 경로(/app-auth/google)만 넘길 수 있어 둘 다 본다.
  * - 앱이 떠 있는 동안(initial=false): null 을 돌려 현재 화면(로그인·회원가입)에 그대로 머문다.
  * - 앱이 그 주소로 새로 시작된 경우(initial=true, 브라우저에 있는 동안 시스템이 앱을 정리함):
  *   인증 세션이 없어 code 를 쓸 수 없으므로 로그인 화면으로 보낸다(사용자가 다시 시도).
@@ -17,7 +20,10 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
 }
 
 function isGoogleAuthRedirect(path: string): boolean {
-  // economicfreedom://auth/google?… 또는 라우터가 넘기는 /auth/google?… 둘 다 처리한다.
   const withoutQuery = path.split(/[?#]/)[0];
+  // https://{host}/app-auth/google 또는 /app-auth/google. 인텐트 필터가 이 host 만, pathPrefix 로 받으므로
+  // host 는 따로 보지 않고 /app-auth/google 로 시작하는 경로는 모두 막는다(코드의 정확한 검증은 parseGoogleRedirect).
+  if (/^(?:https:\/\/[^/?#]+)?\/+app-auth\/google/i.test(withoutQuery)) return true;
+  // economicfreedom://auth/google 또는 /auth/google
   return /^(?:economicfreedom:)?\/*auth\/google\/?$/i.test(withoutQuery);
 }

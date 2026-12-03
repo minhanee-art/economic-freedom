@@ -22,6 +22,7 @@ const skip = connectionString
 const SQUAT = { id: "cccccccc-0000-4000-8000-000000000001", email: "victim@pension.local" };
 const ATTACKER_PASSWORD = "attacker-password";
 const DEEP_LINK = "economicfreedom://auth/google";
+const APP_LINK = "https://pension.test/app-auth/google";
 
 const rateLimit = { allow: true, keys: [] as string[] };
 mock.module("@/lib/rate-limit", {
@@ -51,6 +52,9 @@ let start: typeof import("@/app/api/auth/google/route");
 let callback: typeof import("@/app/api/auth/google/callback/route");
 let exchange: typeof import("@/app/api/mobile/auth/google/exchange/route");
 let login: typeof import("@/app/api/mobile/auth/login/route");
+let appLinks: typeof import("@/lib/android-app-links");
+let assetLinksRoute: typeof import("@/app/.well-known/assetlinks.json/route");
+let fallbackRoute: typeof import("@/app/app-auth/google/route");
 let NextRequest: typeof import("next/server").NextRequest;
 
 before(async () => {
@@ -79,6 +83,9 @@ before(async () => {
   callback = await import("@/app/api/auth/google/callback/route");
   exchange = await import("@/app/api/mobile/auth/google/exchange/route");
   login = await import("@/app/api/mobile/auth/login/route");
+  appLinks = await import("@/lib/android-app-links");
+  assetLinksRoute = await import("@/app/.well-known/assetlinks.json/route");
+  fallbackRoute = await import("@/app/app-auth/google/route");
   NextRequest = (await import("next/server")).NextRequest;
 });
 
@@ -96,10 +103,13 @@ function pkce() {
 const startRequest = (query: string, cookie?: string) =>
   new NextRequest(`https://pension.test/api/auth/google${query}`, cookie ? { headers: { cookie } } : undefined);
 
+/** challenge 는 쿠키 값 그대로 — mobile=2 모드는 "2.<C>" (appLinkCallbackRequest) */
 const callbackRequest = (challenge: string | null, state = "s1") =>
   new NextRequest(`https://pension.test/api/auth/google/callback?code=c1&state=${state}`, {
     headers: { cookie: challenge ? `g_oauth_state=s1; g_oauth_mobile_challenge=${challenge}` : "g_oauth_state=s1" },
   });
+
+const appLinkCallbackRequest = (challenge: string, state = "s1") => callbackRequest(`2.${challenge}`, state);
 
 const exchangeRequest = (body: unknown) =>
   new Request("https://pension.test/api/mobile/auth/google/exchange", {
@@ -162,6 +172,49 @@ test("시작: mobile=1 + 올바른 challenge → Google로 리다이렉트, stat
   assert.ok(cookies.some((item) => /^g_oauth_state=[^;]+;.*HttpOnly/i.test(item)));
 });
 
+test("시작: mobile=2 + 올바른 challenge → Google로 리다이렉트, 쿠키에 모드(2.)와 challenge를 함께 보관", async () => {
+  const { challenge } = pkce();
+  const response = await start.GET(startRequest(`?mobile=2&challenge=${challenge}`));
+  assert.equal(location(response).origin, "https://accounts.google.com");
+  assert.equal(location(response).searchParams.get("redirect_uri"), "https://pension.test/api/auth/google/callback");
+  const cookies = setCookies(response);
+  const mobileCookie = cookies.find((item) => item.startsWith("g_oauth_mobile_challenge="));
+  assert.ok(mobileCookie);
+  assert.ok(mobileCookie.startsWith(`g_oauth_mobile_challenge=2.${challenge};`));
+  assert.match(mobileCookie, /HttpOnly/i);
+  assert.ok(cookies.some((item) => /^g_oauth_state=[^;]+;.*HttpOnly/i.test(item)));
+});
+
+test("시작: mobile 값이 1·2가 아니거나 mobile=2의 challenge 형식이 틀리면 400", async () => {
+  const { challenge } = pkce();
+  for (const query of [
+    `?mobile=0&challenge=${challenge}`,
+    `?mobile=3&challenge=${challenge}`,
+    `?mobile=&challenge=${challenge}`,
+    `?mobile=02&challenge=${challenge}`,
+    `?mobile=2.&challenge=${challenge}`,
+    "?mobile=2",
+    "?mobile=2&challenge=short",
+    `?mobile=2&challenge=2.${challenge}`,
+  ]) {
+    const response = await start.GET(startRequest(query));
+    assert.equal(response.status, 400, query);
+    assert.equal(response.headers.get("location"), null);
+    assert.equal(typeof ((await response.json()) as { error: unknown }).error, "string");
+  }
+});
+
+test("challenge 쿠키 모드 인코딩: mobile=1 은 기존 형식 그대로, 2. 접두만 mobile=2", () => {
+  const { challenge } = pkce();
+  assert.equal(mobileAuth.encodeMobileChallengeCookie("1", challenge), challenge);
+  assert.equal(mobileAuth.encodeMobileChallengeCookie("2", challenge), `2.${challenge}`);
+  assert.deepEqual(mobileAuth.decodeMobileChallengeCookie(challenge), { mode: "1", challenge });
+  assert.deepEqual(mobileAuth.decodeMobileChallengeCookie(`2.${challenge}`), { mode: "2", challenge });
+  assert.deepEqual(mobileAuth.decodeMobileChallengeCookie("2.short"), { mode: "2", challenge: null });
+  assert.deepEqual(mobileAuth.decodeMobileChallengeCookie(`1.${challenge}`), { mode: "1", challenge: null });
+  assert.deepEqual(mobileAuth.decodeMobileChallengeCookie(`2.2.${challenge}`), { mode: "2", challenge: null });
+});
+
 test("시작: challenge 형식이 틀리거나 mobile 값이 1이 아니면 400", async () => {
   const { challenge } = pkce();
   for (const query of [
@@ -186,6 +239,146 @@ test("시작: mobile 파라미터가 없으면 웹 동작 그대로이고, 남�
   const cleared = cookies.find((item) => item.startsWith("g_oauth_mobile_challenge="));
   assert.ok(cleared, "모바일 쿠키 삭제 Set-Cookie가 있어야 한다");
   assert.match(cleared, /^g_oauth_mobile_challenge=;/);
+});
+
+// ── App Links: assetlinks.json·대체 페이지(DB 불필요) ─────────────
+
+test("assetlinks.json: 200 application/json, 리다이렉트 없음, 패키지·지문 두 개", async () => {
+  const response = assetLinksRoute.GET();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("location"), null);
+  assert.match(response.headers.get("content-type") ?? "", /^application\/json\b/);
+  assert.deepEqual(await response.json(), [
+    {
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: {
+        namespace: "android_app",
+        package_name: "family.pension.plan",
+        sha256_cert_fingerprints: [
+          "A5:3C:00:F5:64:CD:5F:03:E1:71:71:CF:17:5F:4B:EC:BA:C2:1B:68:05:56:93:C8:0B:92:9D:85:4B:A8:5E:45",
+          "26:19:80:D7:2A:12:E5:C6:E9:93:D5:B4:75:78:96:90:9E:41:CB:39:1C:05:D5:14:17:02:BF:D0:ED:49:8B:D6",
+        ],
+      },
+    },
+  ]);
+  assert.equal(assetLinksRoute.dynamic, "force-static");
+});
+
+test("assetlinks.json·대체 페이지는 proxy(로그인 검사) matcher·리다이렉트 설정 밖이다", async () => {
+  const { config } = await import("@/proxy");
+  for (const pattern of config.matcher) {
+    const prefix = pattern.replace(/\/:path\*$/, "");
+    for (const path of ["/.well-known/assetlinks.json", "/app-auth/google"]) {
+      assert.ok(!path.startsWith(prefix), `${pattern} 가 ${path} 를 가로챈다`);
+    }
+  }
+  const nextConfig = (await import("../../next.config")).default as Record<string, unknown>;
+  for (const key of ["redirects", "rewrites", "trailingSlash", "basePath", "headers"]) {
+    assert.equal(nextConfig[key], undefined, `next.config 의 ${key} 가 assetlinks 응답을 바꿀 수 있다`);
+  }
+  const vercel = JSON.parse(readFileSync("vercel.json", "utf8")) as Record<string, unknown>;
+  for (const key of ["redirects", "rewrites", "trailingSlash", "cleanUrls", "headers"]) {
+    assert.equal(vercel[key], undefined, `vercel.json 의 ${key} 가 assetlinks 응답을 바꿀 수 있다`);
+  }
+});
+
+test("대체 페이지 검증: code 43자 base64url 하나, 또는 error 세 값 중 하나만 통과", () => {
+  const code = randomBytes(32).toString("base64url");
+  const parse = (query: string) => appLinks.parseAppAuthFallback(new URLSearchParams(query));
+  assert.deepEqual(parse(`code=${code}`), { kind: "code", query: `code=${code}` });
+  for (const reason of ["google_failed", "google_unverified", "google_conflict"]) {
+    assert.deepEqual(parse(`error=${reason}`), { kind: "error", reason, query: `error=${reason}` });
+  }
+  for (const query of [
+    "",
+    "code=",
+    `code=${code.slice(0, 42)}`,
+    `code=${code}A`,
+    `code=${code.slice(0, 42)}%2B`,
+    `code=${code.slice(0, 42)}=`,
+    `code=${code}&code=${code}`,
+    `code=${code}&error=google_failed`,
+    `code=${code}&x=1`,
+    "error=other",
+    "error=google_failed%23Intent;package=evil;end",
+    "error=GOOGLE_FAILED",
+    "foo=bar",
+  ]) {
+    assert.deepEqual(parse(query), { kind: "invalid" }, query);
+  }
+});
+
+test("대체 페이지 intent URL: 패키지 지정, host 검증", () => {
+  assert.equal(
+    appLinks.appAuthIntentUrl("family-pension-plan.vercel.app", "code=abc"),
+    "intent://family-pension-plan.vercel.app/app-auth/google?code=abc#Intent;scheme=https;package=family.pension.plan;end"
+  );
+  for (const host of ["", "evil.test/x", "evil.test#Intent", "a b", "evil.test@x"]) {
+    assert.equal(appLinks.appAuthIntentUrl(host, "code=abc"), null, host);
+  }
+});
+
+const fallbackRequest = (query: string) => new Request(`https://pension.test/app-auth/google${query}`);
+
+async function fallbackPage(query: string) {
+  const response = fallbackRoute.GET(fallbackRequest(query));
+  return { response, html: await response.text() };
+}
+
+function assertFallbackHeaders(response: Response) {
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.match(response.headers.get("content-type") ?? "", /^text\/html; charset=utf-8$/);
+  assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+}
+
+function assertNoExternalRequests(html: string) {
+  assert.ok(!/<script/i.test(html), "스크립트 없음");
+  assert.ok(!/<link/i.test(html), "외부 CSS·글꼴 없음");
+  assert.ok(!/https?:\/\//i.test(html), "외부 주소 없음");
+  assert.ok(!/url\(/i.test(html), "CSS 외부 자원 없음");
+}
+
+test("대체 페이지(code): 200, 코드를 화면 글자로 보이지 않고 패키지 지정 intent 버튼 하나", async () => {
+  const code = randomBytes(32).toString("base64url");
+  const { response, html } = await fallbackPage(`?code=${code}`);
+  assert.equal(response.status, 200);
+  assertFallbackHeaders(response);
+  assertNoExternalRequests(html);
+  const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+  assert.deepEqual(hrefs, [
+    `intent://pension.test/app-auth/google?code=${code}#Intent;scheme=https;package=family.pension.plan;end`,
+  ]);
+  // href 밖(보이는 글자)에는 코드가 없다
+  assert.equal(html.split(code).length, 2, "코드는 버튼 href 에만 한 번");
+  assert.match(html, />앱으로 돌아가기<\/a>/);
+});
+
+test("대체 페이지(error): 한국어 안내(role=alert) + 같은 intent 버튼", async () => {
+  for (const reason of ["google_failed", "google_unverified", "google_conflict"]) {
+    const { response, html } = await fallbackPage(`?error=${reason}`);
+    assert.equal(response.status, 200, reason);
+    assertFallbackHeaders(response);
+    assertNoExternalRequests(html);
+    assert.match(html, /role="alert">[^<]*[가-힣]/);
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((match) => match[1]);
+    assert.deepEqual(hrefs, [
+      `intent://pension.test/app-auth/google?error=${reason}#Intent;scheme=https;package=family.pension.plan;end`,
+    ]);
+  }
+});
+
+test("대체 페이지(형식 오류): 버튼 없이 '앱에서 다시 시도' 안내만, 입력값을 되비추지 않는다", async () => {
+  for (const query of ["", "?code=short", "?error=<script>alert(1)</script>", `?code=${"a".repeat(43)}&x=1`, "?error=google_failed&error=google_failed"]) {
+    const { response, html } = await fallbackPage(query);
+    assert.equal(response.status, 400, query);
+    assertFallbackHeaders(response);
+    assertNoExternalRequests(html);
+    assert.ok(!/href=/.test(html), query);
+    assert.ok(!html.includes("intent:"), query);
+    assert.match(html, /앱에서 Google 로그인을 다시 시도해주세요/);
+    assert.ok(!html.includes("alert(1)") && !html.includes("short"), query);
+  }
 });
 
 // ── 콜백 + 교환 ─────────────────────────────────
@@ -462,6 +655,79 @@ test("교환: 형식 오류 400, 레이트리밋 초과 429", { skip }, async ()
   rateLimit.allow = false;
   const limited = await exchange.POST(exchangeRequest({ code: "a".repeat(43), verifier }));
   assert.equal(limited.status, 429);
+});
+
+// ── mobile=2(App Links) 콜백 ─────────────────────
+
+test("mobile=2 성공: {origin}/app-auth/google?code= 로 302, 세션 쿠키 없음, 코드는 교환된다", { skip }, async () => {
+  const { verifier, challenge } = pkce();
+  const response = await callback.GET(appLinkCallbackRequest(challenge));
+  assert.equal(response.status, 302);
+  const url = location(response);
+  assert.equal(`${url.origin}${url.pathname}`, APP_LINK);
+  assert.deepEqual([...url.searchParams.keys()], ["code"]);
+  const code = url.searchParams.get("code") ?? "";
+  assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+  const cookies = setCookies(response);
+  assert.ok(!cookies.some((item) => item.startsWith("pension-session=")), "mobile=2 도 세션 쿠키를 심지 않는다");
+  assert.ok(cookies.some((item) => /^g_oauth_mobile_challenge=;/.test(item)));
+  assert.ok(cookies.some((item) => /^g_oauth_state=;/.test(item)));
+
+  const [stored] = await db.sql`SELECT challenge FROM mobile_auth_codes`;
+  assert.equal(stored.challenge, challenge, "코드는 접두 없는 challenge 에 묶인다");
+  const exchanged = await exchange.POST(exchangeRequest({ code, verifier }));
+  assert.equal(exchanged.status, 200);
+  assert.equal(await session.verifyToken(((await exchanged.json()) as { token: string }).token), SQUAT.id);
+
+  // 대체 페이지가 이 리다이렉트 주소를 그대로 받아 버튼을 만든다
+  const page = fallbackRoute.GET(new Request(url));
+  assert.equal(page.status, 200);
+});
+
+test("mobile=2 실패: state 불일치·미확인 이메일·다른 Google 계정·위조 쿠키 → {origin}/app-auth/google?error=", { skip }, async () => {
+  const { challenge } = pkce();
+  const cases: [() => void, NextRequestFactory, string][] = [
+    [() => {}, () => appLinkCallbackRequest(challenge, "other-state"), "google_failed"],
+    [() => (google.profile = { ...google.profile, verified_email: false }), () => appLinkCallbackRequest(challenge), "google_unverified"],
+    [
+      () => (google.profile = { id: "g-attacker", email: SQUAT.email, verified_email: true }),
+      () => appLinkCallbackRequest(challenge),
+      "google_conflict",
+    ],
+    [() => {}, () => callbackRequest("2.not-a-challenge"), "google_failed"],
+  ];
+  await db.sql`UPDATE users SET google_id = ${"g-victim"} WHERE id = ${SQUAT.id}`;
+  for (const [arrange, request, reason] of cases) {
+    arrange();
+    const response = await callback.GET(request());
+    assert.equal(response.status, 302, reason);
+    assert.equal(response.headers.get("location"), `${APP_LINK}?error=${reason}`);
+    const cookies = setCookies(response);
+    assert.ok(!cookies.some((item) => item.startsWith("pension-session=")), reason);
+    assert.ok(cookies.some((item) => /^g_oauth_mobile_challenge=;/.test(item)), reason);
+  }
+  assert.equal((await db.sql`SELECT count(*)::int AS n FROM mobile_auth_codes`)[0].n, 0);
+});
+
+test("mobile=2 콜백 예외 → 500 대신 {origin}/app-auth/google?error=google_failed", { skip }, async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { challenge } = pkce();
+  google.fault = "throw";
+  const response = await callback.GET(appLinkCallbackRequest(challenge));
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get("location"), `${APP_LINK}?error=google_failed`);
+  assert.ok(!setCookies(response).some((item) => item.startsWith("pension-session=")));
+});
+
+test("리다이렉트 대상은 요청 origin 의 고정 경로 — 다른 호스트의 콜백은 그 호스트로만 돌아간다", { skip }, async () => {
+  const { challenge } = pkce();
+  const response = await callback.GET(
+    new NextRequest("https://family-pension-plan.vercel.app/api/auth/google/callback?code=c1&state=s1", {
+      headers: { cookie: `g_oauth_state=s1; g_oauth_mobile_challenge=2.${challenge}` },
+    })
+  );
+  const url = location(response);
+  assert.equal(`${url.origin}${url.pathname}`, "https://family-pension-plan.vercel.app/app-auth/google");
 });
 
 type NextRequestFactory = () => InstanceType<typeof import("next/server").NextRequest>;

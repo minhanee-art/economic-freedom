@@ -5,3 +5,7 @@ import type { ConfirmOptions } from "./confirm";
 export function confirmDestructive({ title, message, onConfirm }: ConfirmOptions): void {
   if (globalThis.confirm?.(`${title}\n\n${message}`)) onConfirm();
 }
+
+export function notice(title: string, message: string): void {
+  globalThis.alert?.(`${title}\n\n${message}`);
+}

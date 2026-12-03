@@ -7,7 +7,9 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { TextField } from "@/components/Field";
 import { EmojiLine, InfoTip } from "@/components/InfoTip";
+import { GoogleLoginButton } from "@/components/GoogleLoginButton";
 import { FormError, ScreenTitle } from "@/components/Parts";
+import { googleLoginAvailable } from "@/auth/google";
 import { saveSession } from "@/storage/session";
 
 type Errors = { email?: string; password?: string };
@@ -84,17 +86,22 @@ export default function LoginScreen() {
         />
         {error ? <FormError>{error}</FormError> : null}
         <Button label="로그인" busy={isSubmitting} busyLabel="로그인 중" onPress={handleLogin} />
-        <EmojiLine
-          emoji="🔑"
-          size="sm"
-          trailing={
-            <InfoTip label="Google 가입 계정 로그인 안내" side="top">
-              웹에서 Google로 로그인한 뒤 설정에서 비밀번호를 만들면, 그 이메일과 비밀번호로 앱에 로그인할 수 있습니다.
-            </InfoTip>
-          }
-        >
-          Google로 가입했다면 웹에서 비밀번호를 먼저 만드세요.
-        </EmojiLine>
+        {googleLoginAvailable ? (
+          <GoogleLoginButton label="Google로 로그인" onError={setError} disabled={isSubmitting} />
+        ) : (
+          // iOS(App Store 4.8)·웹 타깃에는 앱 Google 로그인이 없어 웹에서 비밀번호를 만드는 안내를 둔다.
+          <EmojiLine
+            emoji="🔑"
+            size="sm"
+            trailing={
+              <InfoTip label="Google 가입 계정 로그인 안내" side="top">
+                웹에서 Google로 로그인한 뒤 설정에서 비밀번호를 만들면, 그 이메일과 비밀번호로 앱에 로그인할 수 있습니다.
+              </InfoTip>
+            }
+          >
+            Google로 가입했다면 웹에서 비밀번호를 먼저 만드세요.
+          </EmojiLine>
+        )}
       </Card>
 
       <Link href="/signup" asChild>

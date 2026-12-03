@@ -9,7 +9,9 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { TextField } from "@/components/Field";
 import { EmojiLine, EmojiList } from "@/components/InfoTip";
+import { GoogleLoginButton } from "@/components/GoogleLoginButton";
 import { FormError } from "@/components/Parts";
+import { googleLoginAvailable } from "@/auth/google";
 import { saveSession } from "@/storage/session";
 import { colors, radius, touchTarget, type } from "@/styles/theme";
 
@@ -112,6 +114,9 @@ export default function SignupScreen() {
         />
         {error ? <FormError>{error}</FormError> : null}
         <Button label="회원가입" busy={isSubmitting} busyLabel="가입 중" onPress={handleSignup} />
+        {googleLoginAvailable ? (
+          <GoogleLoginButton label="Google로 회원가입" onError={setError} disabled={isSubmitting} />
+        ) : null}
         {privacyUrl ? (
           // 링크를 문장 속 글자 대신 한 줄 전체(높이 44 이상)로 눌리게 한다.
           <Pressable

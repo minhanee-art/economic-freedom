@@ -87,7 +87,7 @@
 | ☐ | TestFlight | 내부 테스터 최대 100명(App Store Connect 사용자), 외부 최대 10,000명. 외부 테스터 첫 빌드는 베타 앱 심사 필요, 빌드는 최대 90일 테스트 가능. **iOS 빌드는 `eas.json`에 submit.ios 설정이 없고 iOS 빌드를 만든 적이 있는지 확인 필요** | https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview (앞부분 원문, 한도 수치는 요약 기준) |
 | ☐ | 심사 가이드라인 2.1 | 로그인이 있으면 데모 계정(백엔드 켜 둔 상태)이나 데모 모드를 제공. 충돌·미완성 빌드 거절 | https://developer.apple.com/app-store/review/guidelines/ (원문 확인) |
 | ☐ | 가이드라인 4.2 최소 기능 | "useful, unique, 'app-like'"이어야 함. 현재 앱은 조회 전용이 아니라 계좌 전환, 연금 설계 요약(읽기 전용), 매수·배당 기록 입력, 비밀번호 변경을 지원함(2026-11-27 코드 확인). 다만 은퇴 목표·연금 소득원 입력은 웹에만 있음. 거절 시 대응 계획을 미리 정할 것 | 위 가이드라인 페이지(원문 확인) |
-| ☐ | 가이드라인 4.8 로그인 서비스 | 제3자·소셜 로그인을 주 계정으로 쓰면 동등한 대체 로그인 제공. 모바일 앱은 이메일 로그인만 있어 해당 가능성 낮음. 예외 목록 원문은 요약 기준이라 재확인 | 위 가이드라인 페이지(첫 문장 원문, 예외는 **요약 기준**) |
+| ☐ | 가이드라인 4.8 로그인 서비스 | 제3자·소셜 로그인을 주 계정으로 쓰면 동등한 대체 로그인 제공. iOS 앱은 이메일 로그인만 있어 해당 가능성 낮음(Google 로그인은 2026-12-03 코드부터 **Android 에만** 있음, iOS 에 넣으면 다시 판단). 예외 목록 원문은 요약 기준이라 재확인 | 위 가이드라인 페이지(첫 문장 원문, 예외는 **요약 기준**) |
 | ☐ | 가이드라인 5.1.1 | (i) 개인정보처리방침을 메타데이터와 앱 안에 링크 — 앱은 설정 탭·가입 화면에서 링크함. (v) 계정 생성을 지원하면 **앱 내 계정 삭제** 필수 — 설정 탭에 있음 | 5.1.1 본문은 요약 기준 → **재확인 필요**. 삭제 요건은 원문 확인: https://developer.apple.com/support/offering-account-deletion-in-your-app/ |
 | ☐ | 가이드라인 3.2.1(viii) | "금융 거래·투자·자금 관리 앱은 해당 서비스를 수행하는 금융기관이 제출해야 하고 면허 필요". 이 앱 해당 여부 → `review-notes.md` 3-3 | 원문 확인 |
 | ☐ | 앱 개인정보(영양 성분표) | 신규 앱·업데이트 제출 시 필수, 제3자 파트너 데이터 포함. 답안 초안: `data-safety.md` 6절. 개인정보 처리방침 URL 필수 | https://developer.apple.com/app-store/app-privacy-details/ (원문 확인) |
@@ -131,7 +131,7 @@
 
 | 결정 | 영향 받는 문서·문장 | 상태 |
 |---|---|---|
-| 모바일 Google 로그인 지원 여부 | `data-safety.md` 1절 Google 식별자 행의 "모바일 앱에는 Google 로그인 없음", 4절 삭제 주의, `review-notes.md` 4절 마지막 줄, 이 문서 B절 4.8 항목. 현재 코드(`mobile/src/app/login.tsx`)는 이메일만 | **현재 없음 기준으로 진행(2026-12-01)**. 도입하면 바뀌는 것은 `data-safety.md` 5-6 |
+| 모바일 Google 로그인 지원 여부 | `data-safety.md` 1절 Google 식별자 행의 "모바일 앱에는 Google 로그인 없음", 4절 삭제 주의, `review-notes.md` 4절 마지막 줄, 이 문서 B절 4.8 항목. 2026-12-03 코드(`feat/mobile-google-login-app`)는 Android 에만 Google 로그인 추가, iOS 는 이메일만 | **결정됨: Android 만 도입(2026-12-03, versionCode 8)**. 위 문서들은 고쳤음. Play 데이터 보안 양식 반영(`data-safety.md` 5-6)은 **아직 안 함** |
 | 공개 문의 이메일 | 이 문서 C절 1번, 방침 8항, Play·App Store 연락처 칸, 계정 삭제 안내 | **결정 대기.** 2026-12-01: Play 연락처 칸에는 운영자 개인 메일을 임시로 넣었고 스토어에 공개됨. 전용 주소로 바꿀지와 `NEXT_PUBLIC_SUPPORT_EMAIL` 설정은 남음 |
 | 패키지 ID(`family.pension.plan`) | 이 문서 A절 '패키지 이름 등록'·B절 '번들 ID' 행(첫 업로드 뒤 변경 불가) | **결정됨: family.pension.plan (2026-11-27)**. 2026-12-01: Play 에서는 기존 앱(`kr.kimvibe.economicfreedom`, versionCode 2~4 업로드됨)과 별개의 새 앱으로 등록. 변경 결과는 `eas-readiness.md` 4절 |
 | 최종 웹 도메인 | `listing-ko.md`, `review-notes.md`, `data-safety.md` 의 URL, `mobile/eas.json` | **결정됨: https://family-pension-plan.vercel.app** (문서의 `{웹 주소}` 자리표시는 이 주소로 채움) |
@@ -141,7 +141,7 @@
 각 항목 끝의 `→`는 참고할 문서 위치입니다. 이 목록은 문서 기준이며 어느 것도 에이전트가 실행·확인하지 않았습니다(운영 환경·Play Console·EAS 상태는 모두 **미확인**).
 
 **1. 결정**
-- [ ] 공개 문의 이메일 정하기. 모바일 Google 로그인은 현재 없음 기준, 패키지 ID 는 `family.pension.plan`, 최종 웹 도메인은 `https://family-pension-plan.vercel.app` 로 확정됨 → E절, `eas-readiness.md` 1절
+- [ ] 공개 문의 이메일 정하기. 모바일 Google 로그인은 Android 에만 도입(2026-12-03 코드, 데이터 보안 양식 반영은 남음), 패키지 ID 는 `family.pension.plan`, 최종 웹 도메인은 `https://family-pension-plan.vercel.app` 로 확정됨 → E절, `eas-readiness.md` 1절
 - [x] 방침 시행일을 2026년 11월 27일로 갱신(`src/app/privacy/page.tsx`). 선택 보강 3건은 미반영 — 반영 여부는 따로 판단 → D절
 
 **2. 운영 환경변수·웹훅 (운영자 작업)**

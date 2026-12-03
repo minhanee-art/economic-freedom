@@ -11,6 +11,7 @@
 #   - src/test/import-holdings-concurrency.db.test.ts (동시 가져오기 중복 방지, 평단가 편집 vs 동시 매도)
 #   - src/test/profile-missing.db.test.ts  (profiles 행이 없는 계정의 설정 조회·저장·/api/me)
 #   - src/test/signup-atomic.db.test.ts    (이메일 가입이 users·profiles 를 한 문장으로 만든다)
+#   - src/test/mobile-google-login.db.test.ts (모바일 Google 로그인 — 딥링크 1회용 코드·PKCE verifier 교환·재사용/만료 거부)
 #   ./scripts/verify-snapshot-db.sh
 set -euo pipefail
 
@@ -45,7 +46,7 @@ if ! docker exec "$CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 
   exit 1
 fi
 
-for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts; do
+for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts; do
   # 테스트마다 스키마를 비워 서로의 테이블 정의가 섞이지 않게 한다.
   docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -q \
     -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null

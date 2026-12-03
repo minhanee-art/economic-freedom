@@ -6,12 +6,24 @@
 //   1) 비밀번호를 무효화(password_hash = NULL), 2) session_version을 올려 기존 토큰을 모두 폐기,
 //   3) 연결 전에 설정된 외부 전송 채널(텔레그램 chat_id)을 지운다.
 // 사용자는 설정 화면에서 비밀번호를 다시 설정할 수 있다(비밀번호 API가 NULL 계정의 설정을 허용).
+//
+// 모바일 모드(시작 라우트가 challenge 쿠키를 심은 경우): 세션 쿠키를 심지 않고, challenge 에 묶인 1회용 코드를
+// 고정된 앱 딥링크(economicfreedom://auth/google)로 302 리다이렉트한다. 계정 생성·연결 규칙은 웹과 같다.
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { signToken, setSessionCookie } from "@/lib/session";
 import { ensurePortfolioAccountSchema, getActivePortfolioAccountId } from "@/lib/portfolio-accounts";
 import { normalizeEmail } from "@/lib/auth-account";
 import { ensureSessionVersionSchema, toSessionVersion } from "@/lib/session-version";
+import {
+  MOBILE_CHALLENGE_COOKIE,
+  describeMobileAuthError,
+  isValidChallenge,
+  issueMobileAuthCode,
+  mobileErrorUrl,
+  mobileSuccessUrl,
+  type MobileGoogleError,
+} from "@/lib/mobile-google-auth";
 
 type GoogleUserInfo = {
   id?: unknown;
@@ -77,11 +89,41 @@ async function createGoogleUser(email: string, googleId: string, name: string): 
   return { id: userId, sessionVersion: toSessionVersion(row.session_version), linked: false };
 }
 
+function clearOAuthCookies(res: NextResponse): NextResponse {
+  res.cookies.delete("g_oauth_state");
+  res.cookies.delete(MOBILE_CHALLENGE_COOKIE);
+  return res;
+}
+
+/** 모바일 모드 여부 — 시작 라우트가 심은 challenge 쿠키가 (형식과 무관하게) 있으면 모바일이다 */
+function mobileCookieValue(request: NextRequest): string | null {
+  const value = request.cookies.get(MOBILE_CHALLENGE_COOKIE)?.value;
+  return value ? value : null;
+}
+
 export async function GET(request: NextRequest) {
+  if (!mobileCookieValue(request)) return handleGoogleCallback(request);
+  // 모바일 모드: 어떤 예외든 500 대신 앱 딥링크 실패로 끝낸다(브라우저 탭에 오류 화면이 남지 않게)
+  try {
+    return await handleGoogleCallback(request);
+  } catch (err) {
+    console.error("모바일 Google 콜백 처리 실패:", describeMobileAuthError(err));
+    return clearOAuthCookies(NextResponse.redirect(mobileErrorUrl("google_failed"), 302));
+  }
+}
+
+async function handleGoogleCallback(request: NextRequest): Promise<NextResponse> {
   const url = new URL(request.url);
   const origin = url.origin;
-  const fail = (reason: "google_failed" | "google_unverified" | "google_conflict") =>
-    NextResponse.redirect(`${origin}/login?error=${reason}`);
+  // 모바일 모드 — 쿠키가 있는데 형식이 틀리면(위조) 웹 세션을 심지 않고 모바일 실패로 끝낸다
+  const mobileCookie = mobileCookieValue(request);
+  const mobile = mobileCookie !== null;
+  const challenge = mobile && isValidChallenge(mobileCookie) ? mobileCookie : null;
+  const fail = (reason: MobileGoogleError) =>
+    mobile
+      ? clearOAuthCookies(NextResponse.redirect(mobileErrorUrl(reason), 302))
+      : NextResponse.redirect(`${origin}/login?error=${reason}`);
+  if (mobile && !challenge) return fail("google_failed");
 
   // state(CSRF) 대조 — 시작 라우트가 심은 쿠키와 일치해야 한다
   const code = url.searchParams.get("code");
@@ -141,6 +183,16 @@ export async function GET(request: NextRequest) {
     // 동시 콜백 경합 — 다른 요청이 먼저 같은 Google 계정을 연결/생성했으면 그 행을 쓴다
     user ??= await findByGoogleId(googleId);
     if (!user) return fail("google_conflict");
+  }
+
+  if (challenge) {
+    // 모바일: 세션 쿠키 없이 1회용 코드만 넘긴다. 코드는 지금(첫 연결로 올라간 뒤)의 session_version 에 묶이고,
+    // 교환 때 값이 같아야만 통과한다. 첫 연결로 비밀번호가 무효화됐으면 그 사실도 코드에 남겨 앱에 알린다.
+    const mobileCode = await issueMobileAuthCode(user.id, challenge, {
+      sessionVersion: user.sessionVersion,
+      passwordCleared: user.linked,
+    });
+    return clearOAuthCookies(NextResponse.redirect(mobileSuccessUrl(mobileCode), 302));
   }
 
   const token = await signToken(user.id, user.sessionVersion);

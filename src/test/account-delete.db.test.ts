@@ -41,6 +41,7 @@ const USER_TABLES = [
   "pension_contributions",
   "pension_income_sources",
   "telegram_link_codes",
+  "mobile_auth_codes",
 ];
 const ALL_TABLES = ["users", ...USER_TABLES, "purchase_items"].sort();
 
@@ -120,6 +121,7 @@ async function seedUser(userId: string, email: string, passwordHash: string | nu
   await db.sql`INSERT INTO pension_contributions (user_id, account_id, year, amount) VALUES (${userId}, ${acc.id}, ${2026}, ${3000000})`;
   await db.sql`INSERT INTO pension_income_sources (user_id, member, source_type, monthly_amount, start_age) VALUES (${userId}, ${"self"}, ${"national_pension"}, ${1000000}, ${65})`;
   await db.sql`INSERT INTO telegram_link_codes (user_id, account_id, code_hash, session_version, expires_at) VALUES (${userId}, ${acc.id}, ${`hash-${userId}`}, ${0}, NOW() + INTERVAL '10 minutes')`;
+  await db.sql`INSERT INTO mobile_auth_codes (user_id, code_hash, challenge, expires_at) VALUES (${userId}, ${`mobile-hash-${userId}`}, ${"c".repeat(43)}, NOW() + INTERVAL '2 minutes')`;
 }
 
 /** 한 사용자 소유 행 수를 테이블별로 센다 (purchase_items는 record 경유). */

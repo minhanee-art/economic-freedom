@@ -285,3 +285,23 @@ CREATE TABLE IF NOT EXISTS telegram_link_codes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_telegram_link_codes_account ON telegram_link_codes(account_id);
+
+-- 16. 모바일 Google 로그인 1회용 코드 — 코드(src/lib/mobile-google-auth.ts ensureMobileGoogleAuthSchema)에서도
+--     같은 정의를 IF NOT EXISTS로 보장한다.
+-- 평문 코드는 저장하지 않고 SHA-256 해시만. 2분 만료, 교환 시 DELETE ... RETURNING 으로 원자적 소비(1회용).
+-- challenge: 앱 PKCE verifier 의 base64url(sha256) — 교환 때 verifier 로 다시 계산해 일치해야 통과.
+-- session_version: 발급 당시 users.session_version. 교환 때 값이 다르면(발급 후 세션 폐기) 무효. NULL(컬럼 추가 전 발급)도 무효.
+-- password_cleared: 첫 연결로 기존 계정 비밀번호가 무효화됐는지 — 교환 응답 passwordCleared.
+CREATE TABLE IF NOT EXISTS mobile_auth_codes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL UNIQUE,
+  challenge TEXT NOT NULL,
+  session_version INTEGER,
+  password_cleared BOOLEAN NOT NULL DEFAULT FALSE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE mobile_auth_codes ADD COLUMN IF NOT EXISTS session_version INTEGER;
+ALTER TABLE mobile_auth_codes ADD COLUMN IF NOT EXISTS password_cleared BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE INDEX IF NOT EXISTS idx_mobile_auth_codes_expires ON mobile_auth_codes(expires_at);

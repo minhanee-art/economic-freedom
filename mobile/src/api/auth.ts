@@ -63,12 +63,18 @@ export async function changePassword(
   return { newToken: typeof body.token === "string" && body.token ? body.token : null };
 }
 
-/** Google 로그인(앱): 서버가 딥링크로 준 1회용 code 와 PKCE verifier 를 세션으로 바꾼다. */
-export async function exchangeGoogleCode(code: string, verifier: string): Promise<AuthSession> {
-  const body = await apiRequest<AuthResponse>("/api/mobile/auth/google/exchange", {
+/**
+ * Google 로그인(앱): 서버가 딥링크로 준 1회용 code 와 PKCE verifier 를 세션으로 바꾼다.
+ * passwordCleared: 기존 이메일·비밀번호 계정에 Google 을 처음 연결하면서 서버가 기존 비밀번호를 무효화했으면 true.
+ */
+export async function exchangeGoogleCode(
+  code: string,
+  verifier: string
+): Promise<{ session: AuthSession; passwordCleared: boolean }> {
+  const body = await apiRequest<AuthResponse & { passwordCleared?: unknown }>("/api/mobile/auth/google/exchange", {
     method: "POST",
     body: { code, verifier },
     fallbackError: "Google 로그인을 완료하지 못했습니다.",
   });
-  return toSession(body);
+  return { session: toSession(body), passwordCleared: body.passwordCleared === true };
 }

@@ -54,7 +54,43 @@ export async function createPkcePair(): Promise<{ verifier: string; challenge: s
   return { verifier, challenge: base64UrlEncode(new Uint8Array(digest)) };
 }
 
-export type GoogleLoginResult = { type: "success"; session: AuthSession } | { type: "cancel" };
+/** 서버가 주는 1회용 code 형식(base64url 43자). 이 형식이 아니면 교환에 보내지 않는다. */
+const CODE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * 돌아온 URL 을 직접 검증·해석한다. openAuthSessionAsync 는 redirectUrl 과 startsWith 로만 비교하므로
+ * economicfreedom://auth/google-extra?… 같은 주소도 결과로 올 수 있다. scheme·host·path 가 정확히
+ * GOOGLE_REDIRECT_URL 이고 쿼리 키가 중복되지 않을 때만 파라미터를 돌려준다(아니면 null).
+ * RN 의 URL 구현은 사용자 정의 scheme 처리가 브라우저와 달라 문자열로 직접 나눈다.
+ */
+export function parseGoogleRedirect(url: string): Map<string, string> | null {
+  const hashIndex = url.indexOf("#");
+  const withoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
+  const queryIndex = withoutHash.indexOf("?");
+  const base = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
+  if (base !== GOOGLE_REDIRECT_URL) return null;
+  const params = new Map<string, string>();
+  if (queryIndex === -1) return params;
+  for (const pair of withoutHash.slice(queryIndex + 1).split("&")) {
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    let key: string;
+    let value: string;
+    try {
+      key = decodeURIComponent((eq === -1 ? pair : pair.slice(0, eq)).replace(/\+/g, " "));
+      value = decodeURIComponent((eq === -1 ? "" : pair.slice(eq + 1)).replace(/\+/g, " "));
+    } catch {
+      return null;
+    }
+    if (params.has(key)) return null;
+    params.set(key, value);
+  }
+  return params;
+}
+
+export type GoogleLoginResult =
+  | { type: "success"; session: AuthSession; passwordCleared: boolean }
+  | { type: "cancel" };
 
 /**
  * 브라우저로 Google 로그인을 진행하고 세션을 돌려준다. 사용자가 브라우저를 닫으면 { type: "cancel" }.
@@ -68,17 +104,13 @@ export async function signInWithGoogle(): Promise<GoogleLoginResult> {
   const result = await WebBrowser.openAuthSessionAsync(startUrl, GOOGLE_REDIRECT_URL);
   if (result.type !== "success") return { type: "cancel" };
 
-  let params: URLSearchParams;
-  try {
-    params = new URL(result.url).searchParams;
-  } catch {
-    throw new Error(GENERIC_GOOGLE_ERROR);
-  }
+  const params = parseGoogleRedirect(result.url);
+  if (!params) throw new Error(GENERIC_GOOGLE_ERROR);
   const error = params.get("error");
   if (error) throw new Error(googleErrorMessage(error));
   const code = params.get("code");
-  if (!code) throw new Error(GENERIC_GOOGLE_ERROR);
+  if (!code || !CODE_PATTERN.test(code)) throw new Error(GENERIC_GOOGLE_ERROR);
 
-  const session = await exchangeGoogleCode(code, verifier);
-  return { type: "success", session };
+  const { session, passwordCleared } = await exchangeGoogleCode(code, verifier);
+  return { type: "success", session, passwordCleared };
 }

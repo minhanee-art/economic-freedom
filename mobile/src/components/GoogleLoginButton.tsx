@@ -3,6 +3,7 @@ import { useState } from "react";
 import { signInWithGoogle } from "@/auth/google";
 import { Button } from "@/components/Button";
 import { saveSession } from "@/storage/session";
+import { notice } from "@/utils/confirm";
 
 type GoogleLoginButtonProps = {
   label: string;
@@ -24,6 +25,13 @@ export function GoogleLoginButton({ label, onError, disabled }: GoogleLoginButto
       if (result.type === "cancel") return;
       await saveSession(result.session);
       router.replace("/(tabs)");
+      if (result.passwordCleared) {
+        // 서버가 Google 첫 연결 때 기존 비밀번호를 무효화했다. 이 응답은 한 번만 오므로 여기서 한 번만 알린다.
+        notice(
+          "기존 비밀번호 해제",
+          "보안을 위해 기존 비밀번호가 해제되었습니다. 앞으로는 Google로 로그인하거나, 설정에서 비밀번호를 다시 만들 수 있습니다."
+        );
+      }
     } catch (err) {
       onError((err as Error).message);
     } finally {

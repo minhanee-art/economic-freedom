@@ -37,11 +37,16 @@ mock.module("@/lib/rate-limit", {
 // 새 사용자 기본 계좌 선택이 cookies()를 읽는다 — 테스트에는 요청 스코프가 없으므로 빈 쿠키 저장소로 대신한다
 mock.module("next/headers", { namedExports: { cookies: async () => ({ get: () => undefined }) } });
 
-const google = { profile: {} as Record<string, unknown> };
+const google = {
+  profile: {} as Record<string, unknown>,
+  /** 토큰 엔드포인트 장애 흉내 — throw: 네트워크 예외, bad-json: 200인데 본문이 JSON이 아님 */
+  fault: null as "throw" | "bad-json" | null,
+};
 const realFetch = globalThis.fetch;
 
 let db: PgTestDb;
 let session: typeof import("@/lib/session");
+let mobileAuth: typeof import("@/lib/mobile-google-auth");
 let start: typeof import("@/app/api/auth/google/route");
 let callback: typeof import("@/app/api/auth/google/callback/route");
 let exchange: typeof import("@/app/api/mobile/auth/google/exchange/route");
@@ -59,12 +64,17 @@ before(async () => {
 
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url.startsWith("https://oauth2.googleapis.com/token")) return Response.json({ access_token: "google-access" });
+    if (url.startsWith("https://oauth2.googleapis.com/token")) {
+      if (google.fault === "throw") throw new TypeError("fetch failed");
+      if (google.fault === "bad-json") return new Response("<html>oops</html>", { status: 200 });
+      return Response.json({ access_token: "google-access" });
+    }
     if (url.startsWith("https://www.googleapis.com/oauth2/v2/userinfo")) return Response.json(google.profile);
     throw new Error(`예상하지 못한 fetch: ${url}`);
   }) as typeof fetch;
 
   session = await import("@/lib/session");
+  mobileAuth = await import("@/lib/mobile-google-auth");
   start = await import("@/app/api/auth/google/route");
   callback = await import("@/app/api/auth/google/callback/route");
   exchange = await import("@/app/api/mobile/auth/google/exchange/route");
@@ -125,6 +135,7 @@ async function userRow(id: string) {
 beforeEach(async () => {
   rateLimit.allow = true;
   rateLimit.keys.length = 0;
+  google.fault = null;
   google.profile = { id: "g-victim", email: "Victim@Pension.local", verified_email: true, name: "피해자" };
   if (!db) return;
   await db.sql`DELETE FROM users`;
@@ -179,6 +190,34 @@ test("시작: mobile 파라미터가 없으면 웹 동작 그대로이고, 남�
 
 // ── 콜백 + 교환 ─────────────────────────────────
 
+// 이 파일에서 ensureMobileGoogleAuthSchema 가 처음 불리기 전에 돌아야 한다(인스턴스당 한 번만 실행)
+test("기존 테이블(session_version·password_cleared 없음): 보강 컬럼을 추가하고, 그 전에 발급된 코드는 교환되지 않는다", { skip }, async () => {
+  await db.sql`ALTER TABLE mobile_auth_codes DROP COLUMN session_version, DROP COLUMN password_cleared`;
+  const { verifier, challenge } = pkce();
+  const legacyCode = randomBytes(32).toString("base64url");
+  await db.sql`
+    INSERT INTO mobile_auth_codes (user_id, code_hash, challenge, expires_at)
+    VALUES (${SQUAT.id}, ${mobileAuth.hashMobileCode(legacyCode)}, ${challenge}, NOW() + interval '2 minutes')
+  `;
+
+  const legacy = await exchange.POST(exchangeRequest({ code: legacyCode, verifier }));
+  assert.equal(legacy.status, 401, "세션 버전이 없는(NULL) 코드는 통과하지 않는다");
+  const columns = await db.sql`
+    SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+    WHERE table_name = 'mobile_auth_codes' AND column_name IN ('session_version', 'password_cleared')
+    ORDER BY column_name
+  `;
+  assert.deepEqual(columns, [
+    { column_name: "password_cleared", data_type: "boolean", is_nullable: "NO", column_default: "false" },
+    { column_name: "session_version", data_type: "integer", is_nullable: "YES", column_default: null },
+  ]);
+
+  // 보강 뒤 새로 발급한 코드는 정상 교환
+  const fresh = pkce();
+  const code = await mobileCode(fresh.challenge);
+  assert.equal((await exchange.POST(exchangeRequest({ code, verifier: fresh.verifier }))).status, 200);
+});
+
 test("성공(첫 연결): 딥링크로 1회용 코드, 세션 쿠키 없음, 교환하면 login과 같은 모양의 토큰 — 선점 차단 규칙도 그대로", { skip }, async () => {
   const { verifier, challenge } = pkce();
   const attackerToken = await session.signToken(SQUAT.id, 0);
@@ -199,21 +238,29 @@ test("성공(첫 연결): 딥링크로 1회용 코드, 세션 쿠키 없음, 교
   assert.equal(await session.verifyToken(attackerToken), null);
 
   // DB에는 원문 코드가 없고 해시만 있다
-  const stored = await db.sql`SELECT code_hash, challenge FROM mobile_auth_codes`;
+  const stored = await db.sql`SELECT code_hash, challenge, session_version, password_cleared FROM mobile_auth_codes`;
   assert.equal(stored.length, 1);
   assert.notEqual(stored[0].code_hash, code);
   assert.ok(!String(stored[0].code_hash).includes(code));
   assert.equal(stored[0].challenge, challenge);
+  assert.equal(stored[0].session_version, 1, "첫 연결로 올라간 뒤의 세션 버전에 묶인다");
+  assert.equal(stored[0].password_cleared, true);
 
   const exchanged = await exchange.POST(exchangeRequest({ code, verifier }));
   assert.equal(exchanged.status, 200);
-  const body = (await exchanged.json()) as { ok: boolean; token: string; user: Record<string, unknown> };
+  const body = (await exchanged.json()) as {
+    ok: boolean;
+    token: string;
+    user: Record<string, unknown>;
+    passwordCleared?: boolean;
+  };
   assert.equal(body.ok, true);
+  assert.equal(body.passwordCleared, true, "첫 연결로 비밀번호가 무효화됐음을 앱에 알린다");
   assert.deepEqual(body.user, { id: SQUAT.id, email: SQUAT.email, displayName: "피해자" });
   assert.equal(await session.verifyToken(body.token), SQUAT.id);
   assert.deepEqual(rateLimit.keys, ["mobile-google-exchange:127.0.0.1"]);
 
-  // 응답 키 모양이 이메일 로그인과 같다
+  // 응답 키 모양이 이메일 로그인과 같다(선택 필드 passwordCleared 만 추가)
   await db.sql`UPDATE users SET password_hash = ${await bcrypt.hash("new-password", 4)} WHERE id = ${SQUAT.id}`;
   const viaLogin = await login.POST(
     new Request("https://pension.test/api/mobile/auth/login", {
@@ -222,7 +269,16 @@ test("성공(첫 연결): 딥링크로 1회용 코드, 세션 쿠키 없음, 교
     })
   );
   const loginBody = (await viaLogin.json()) as { user: Record<string, unknown> };
-  assert.deepEqual(Object.keys(body).sort(), Object.keys(loginBody).sort());
+  assert.deepEqual(Object.keys(body).filter((key) => key !== "passwordCleared").sort(), Object.keys(loginBody).sort());
+
+  // 이미 연결된 계정으로 다시 로그인하면 passwordCleared 는 없다
+  const again = pkce();
+  const againCode = await mobileCode(again.challenge);
+  const againBody = (await (await exchange.POST(exchangeRequest({ code: againCode, verifier: again.verifier }))).json()) as {
+    passwordCleared?: boolean;
+  };
+  assert.equal(againBody.passwordCleared, undefined);
+  assert.equal((await userRow(SQUAT.id)).password_hash !== null, true, "재로그인은 비밀번호를 다시 무효화하지 않는다");
   assert.deepEqual(body.user, loginBody.user);
 });
 
@@ -232,7 +288,12 @@ test("성공(새 사용자): 계정을 만들고 교환한 토큰이 그 사용�
   const code = await mobileCode(challenge);
   const exchanged = await exchange.POST(exchangeRequest({ code, verifier }));
   assert.equal(exchanged.status, 200);
-  const body = (await exchanged.json()) as { token: string; user: { id: string; email: string; displayName: string } };
+  const body = (await exchanged.json()) as {
+    token: string;
+    user: { id: string; email: string; displayName: string };
+    passwordCleared?: boolean;
+  };
+  assert.equal(body.passwordCleared, undefined, "새 계정은 무효화할 비밀번호가 없다");
   assert.equal(body.user.email, "new@pension.local");
   assert.equal(body.user.displayName, "새 사용자");
   assert.equal(await session.verifyToken(body.token), body.user.id);
@@ -274,14 +335,86 @@ test("만료: 2분이 지난 코드는 401", { skip }, async () => {
   assert.equal((await exchange.POST(exchangeRequest({ code, verifier }))).status, 401);
 });
 
-test("토큰은 교환 시점의 session_version으로 발급된다", { skip }, async () => {
+test("발급 후 session_version 이 오르면(비밀번호 변경 등 세션 폐기) 미교환 코드는 거부된다", { skip }, async () => {
   const { verifier, challenge } = pkce();
   const code = await mobileCode(challenge);
-  await db.sql`UPDATE users SET session_version = session_version + 5 WHERE id = ${SQUAT.id}`;
+  await db.sql`UPDATE users SET session_version = session_version + 1 WHERE id = ${SQUAT.id}`;
+  const rejected = await exchange.POST(exchangeRequest({ code, verifier }));
+  assert.equal(rejected.status, 401);
+  assert.equal(typeof ((await rejected.json()) as { error: unknown }).error, "string");
+});
+
+test("토큰은 교환 시점의 session_version(= 발급 당시 값)으로 발급되어 검증을 통과한다", { skip }, async () => {
+  const { verifier, challenge } = pkce();
+  const code = await mobileCode(challenge);
   const body = (await (await exchange.POST(exchangeRequest({ code, verifier }))).json()) as { token: string };
   const claims = await session.decodeToken(body.token);
-  assert.equal(claims?.sessionVersion, 6);
+  assert.equal(claims?.sessionVersion, (await userRow(SQUAT.id)).session_version);
   assert.equal(await session.verifyToken(body.token), SQUAT.id);
+});
+
+test("모바일 콜백 예외(fetch 예외·JSON 파싱 실패·DB 오류) → 500 대신 쿠키 지우고 딥링크 google_failed, 로그에 비밀값 없음", { skip }, async (t) => {
+  const logged: string[] = [];
+  t.mock.method(console, "error", (...args: unknown[]) => logged.push(args.map(String).join(" ")));
+  const { challenge } = pkce();
+
+  const expectMobileFailure = async (label: string) => {
+    const response = await callback.GET(callbackRequest(challenge));
+    assert.equal(response.status, 302, label);
+    assert.equal(response.headers.get("location"), `${DEEP_LINK}?error=google_failed`, label);
+    const cookies = setCookies(response);
+    assert.ok(!cookies.some((item) => item.startsWith("pension-session=")), label);
+    assert.ok(cookies.some((item) => /^g_oauth_mobile_challenge=;/.test(item)), label);
+    assert.ok(cookies.some((item) => /^g_oauth_state=;/.test(item)), label);
+  };
+
+  google.fault = "throw";
+  await expectMobileFailure("fetch 예외");
+  google.fault = "bad-json";
+  await expectMobileFailure("JSON 파싱 실패");
+  google.fault = null;
+
+  // DB 오류: 스키마 준비가 끝난 뒤 코드 테이블이 사라진 상황
+  await db.sql`ALTER TABLE mobile_auth_codes RENAME TO mobile_auth_codes_off`;
+  try {
+    await expectMobileFailure("DB 오류");
+  } finally {
+    await db.sql`ALTER TABLE mobile_auth_codes_off RENAME TO mobile_auth_codes`;
+  }
+
+  assert.equal(logged.length, 3);
+  for (const line of logged) {
+    assert.ok(!line.includes(challenge) && !line.includes("google-access") && !line.includes("c1"), line);
+  }
+});
+
+test("웹 모드 콜백의 예외 동작은 그대로(던진다)", { skip }, async () => {
+  google.fault = "throw";
+  await assert.rejects(() => callback.GET(callbackRequest(null)));
+});
+
+test("교환 예외(DB 오류) → 500 한국어 { error }, 로그에 코드·verifier 없음", { skip }, async (t) => {
+  const logged: string[] = [];
+  t.mock.method(console, "error", (...args: unknown[]) => logged.push(args.map(String).join(" ")));
+  const { verifier, challenge } = pkce();
+  const code = await mobileCode(challenge);
+
+  await db.sql`ALTER TABLE mobile_auth_codes RENAME TO mobile_auth_codes_off`;
+  let response: Response;
+  try {
+    response = await exchange.POST(exchangeRequest({ code, verifier }));
+  } finally {
+    await db.sql`ALTER TABLE mobile_auth_codes_off RENAME TO mobile_auth_codes`;
+  }
+  assert.equal(response.status, 500);
+  const body = (await response.json()) as { error: string; token?: unknown };
+  assert.match(body.error, /[가-힣]/);
+  assert.equal(body.token, undefined);
+  assert.equal(logged.length, 1);
+  assert.ok(!logged[0].includes(code) && !logged[0].includes(verifier), logged[0]);
+
+  // 예외로 코드가 사라지지 않았다 — 복구 뒤 정상 교환
+  assert.equal((await exchange.POST(exchangeRequest({ code, verifier }))).status, 200);
 });
 
 test("실패 리다이렉트: state 불일치·미확인 이메일·다른 Google 계정 → 딥링크 error, 세션 쿠키·코드 없음", { skip }, async () => {

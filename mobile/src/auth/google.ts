@@ -3,18 +3,17 @@ import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import { exchangeGoogleCode } from "@/api/auth";
 import { webUrl } from "@/api/client";
+import { googleRedirectUrl } from "@/auth/googleRedirect";
 import type { AuthSession } from "@/types";
 
 /**
  * 앱 Google 로그인(Android 전용).
  *
- * 흐름: verifier·challenge 생성 → 브라우저 탭으로 {BASE}/api/auth/google?mobile=1&challenge=C →
- * 서버가 economicfreedom://auth/google?code=… 로 돌려보냄 → code 와 verifier 를 교환 API 에 보내 세션을 받는다.
+ * 흐름: verifier·challenge 생성 → 브라우저 탭으로 {BASE}/api/auth/google?mobile=2&challenge=C →
+ * 서버가 {BASE}/app-auth/google?code=… (Android App Link) 로 돌려보냄 → code 와 verifier 를 교환 API 에 보내 세션을 받는다.
+ * 커스텀 스킴(economicfreedom://)은 같은 기기의 다른 앱이 가로챌 수 있어, 서명 지문으로 검증되는 App Link 를 쓴다.
  * iOS 는 App Store 4.8 때문에 넣지 않는다(화면에서 버튼을 Android 에서만 보인다).
  */
-
-/** 서버가 돌려보내는 주소. app.json 의 scheme(economicfreedom)과 같아야 한다. +native-intent 도 이 경로를 가로챈다. */
-export const GOOGLE_REDIRECT_URL = "economicfreedom://auth/google";
 
 /** Google 로그인 버튼을 보일 플랫폼인지. */
 export const googleLoginAvailable = Platform.OS === "android";
@@ -58,17 +57,18 @@ export async function createPkcePair(): Promise<{ verifier: string; challenge: s
 const CODE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * 돌아온 URL 을 직접 검증·해석한다. openAuthSessionAsync 는 redirectUrl 과 startsWith 로만 비교하므로
- * economicfreedom://auth/google-extra?… 같은 주소도 결과로 올 수 있다. scheme·host·path 가 정확히
- * GOOGLE_REDIRECT_URL 이고 쿼리 키가 중복되지 않을 때만 파라미터를 돌려준다(아니면 null).
- * RN 의 URL 구현은 사용자 정의 scheme 처리가 브라우저와 달라 문자열로 직접 나눈다.
+ * 돌아온 URL 을 직접 검증·해석한다. openAuthSessionAsync 는 Android 에서 redirectUrl 과 startsWith 로만 비교하므로
+ * https://…/app-auth/google-extra?… 나 https://…/app-auth/google/x 같은 주소도 결과로 올 수 있다.
+ * scheme·host·path 가 정확히 redirectUrl 이고(포트·사용자 정보·대소문자 차이도 거부) 쿼리 키가 중복되지 않을 때만
+ * 파라미터를 돌려준다(아니면 null). 커스텀 스킴(economicfreedom://auth/google) 주소는 받지 않는다.
+ * RN 의 URL 구현은 브라우저와 동작이 달라 문자열로 직접 나눈다.
  */
-export function parseGoogleRedirect(url: string): Map<string, string> | null {
+export function parseGoogleRedirect(url: string, redirectUrl: string): Map<string, string> | null {
   const hashIndex = url.indexOf("#");
   const withoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
   const queryIndex = withoutHash.indexOf("?");
   const base = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
-  if (base !== GOOGLE_REDIRECT_URL) return null;
+  if (!redirectUrl.startsWith("https://") || base !== redirectUrl) return null;
   const params = new Map<string, string>();
   if (queryIndex === -1) return params;
   for (const pair of withoutHash.slice(queryIndex + 1).split("&")) {
@@ -98,13 +98,14 @@ export type GoogleLoginResult =
  */
 export async function signInWithGoogle(): Promise<GoogleLoginResult> {
   const { verifier, challenge } = await createPkcePair();
-  const startUrl = webUrl(`/api/auth/google?mobile=1&challenge=${challenge}`);
-  if (!startUrl) throw new Error(CONNECTION_ERROR);
+  const startUrl = webUrl(`/api/auth/google?mobile=2&challenge=${challenge}`);
+  const redirectUrl = googleRedirectUrl();
+  if (!startUrl || !redirectUrl) throw new Error(CONNECTION_ERROR);
 
-  const result = await WebBrowser.openAuthSessionAsync(startUrl, GOOGLE_REDIRECT_URL);
+  const result = await WebBrowser.openAuthSessionAsync(startUrl, redirectUrl);
   if (result.type !== "success") return { type: "cancel" };
 
-  const params = parseGoogleRedirect(result.url);
+  const params = parseGoogleRedirect(result.url, redirectUrl);
   if (!params) throw new Error(GENERIC_GOOGLE_ERROR);
   const error = params.get("error");
   if (error) throw new Error(googleErrorMessage(error));

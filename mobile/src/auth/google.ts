@@ -3,6 +3,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import { exchangeGoogleCode } from "@/api/auth";
 import { webUrl } from "@/api/client";
+import { googleRedirectUrl } from "@/auth/googleRedirect";
 import type { AuthSession } from "@/types";
 
 /**
@@ -13,17 +14,6 @@ import type { AuthSession } from "@/types";
  * 커스텀 스킴(economicfreedom://)은 같은 기기의 다른 앱이 가로챌 수 있어, 서명 지문으로 검증되는 App Link 를 쓴다.
  * iOS 는 App Store 4.8 때문에 넣지 않는다(화면에서 버튼을 Android 에서만 보인다).
  */
-
-/** 서버가 돌려보내는 경로. app.json 의 android.intentFilters(pathPrefix)와 같아야 한다. +native-intent 도 이 경로를 가로챈다. */
-export const GOOGLE_REDIRECT_PATH = "/app-auth/google";
-
-/**
- * 서버가 돌려보내는 주소({API BASE}/app-auth/google). API 주소가 설정되지 않았으면 null.
- * app.json 인텐트 필터의 host 와 API BASE 의 host 가 같아야 App Link 로 앱에 돌아온다.
- */
-export function googleRedirectUrl(): string | null {
-  return webUrl(GOOGLE_REDIRECT_PATH);
-}
 
 /** Google 로그인 버튼을 보일 플랫폼인지. */
 export const googleLoginAvailable = Platform.OS === "android";

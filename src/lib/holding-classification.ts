@@ -7,14 +7,23 @@ export type HoldingClassification = {
   subCategory: string;
 };
 
+/**
+ * kind: "stock" 은 종목 검색이 개별 주식으로 확인한 경우다. ETF 이름용 키워드("채" 단독·OIL·구리 등)가
+ * 회사 이름에 걸려 채권·원자재로 잘못 분류되지 않게(예: 채비 → 채권, S-Oil → 원유) 리츠만 보고 나머지는 주식으로 둔다.
+ */
 export function inferHoldingClassification(
   name: string,
-  marketCategory = ""
+  marketCategory = "",
+  options: { kind?: "etf" | "stock" } = {}
 ): HoldingClassification {
   const text = `${name} ${marketCategory}`.replace(/\s/g, "").toLocaleUpperCase("ko-KR");
 
   if (matchesAny(text, ["리츠", "REIT", "부동산"])) {
     return { category: "리츠", subCategory: "리츠" };
+  }
+
+  if (options.kind === "stock") {
+    return { category: "주식", subCategory: inferStockSubCategory(text, marketCategory) };
   }
 
   if (matchesAny(text, ["채권", "국채", "회사채", "통안채", "미국채", "TREASURY", "BOND", "채"] )) {

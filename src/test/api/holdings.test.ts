@@ -166,6 +166,23 @@ test("POST: 종목명과 종목코드만 보내도(모바일 종목 추가) 분�
   assert.equal(db.find("INSERT INTO purchase_records").length, 0);
 });
 
+test("POST: kind: stock 이면 개별 주식 이름이 채권·원자재 키워드에 걸려도 주식으로 둔다", async () => {
+  db.setHandler((query) => (query.includes("FROM holdings") ? [{ id: "h-new" }] : []));
+
+  const response = await route.POST(jsonRequest("POST", { code: "0011T0", name: "채비", kind: "stock" }));
+  assert.equal(response.status, 201);
+  const [insert] = db.find("INSERT INTO holdings");
+  assert.deepEqual(insert.values.slice(5, 7), ["주식", "기타"]);
+});
+
+test("POST: kind 가 없으면 기존처럼 이름으로만 추론한다", async () => {
+  db.setHandler((query) => (query.includes("FROM holdings") ? [{ id: "h-new" }] : []));
+
+  await route.POST(jsonRequest("POST", { code: "114260", name: "KODEX 국고채3년" }));
+  const [insert] = db.find("INSERT INTO holdings");
+  assert.equal(insert.values[5], "채권");
+});
+
 test("POST: 종목코드 형식이 틀리면 400이고 아무것도 쓰지 않는다", async () => {
   for (const code of ["30 5050", "305050;", "가나다", "1234567890123"]) {
     db.reset();

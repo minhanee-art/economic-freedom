@@ -272,6 +272,20 @@ CREATE TABLE IF NOT EXISTS portfolio_value_snapshot_fx_rates (
 );
 
 -- ── 8. 기존 값 복사 (옛 INTEGER → 새 NUMERIC) ─────────────────────────
+-- 옛 스냅샷 컬럼은 자릿수 제한 없는 NUMERIC 이다. 새 컬럼 NUMERIC(20,4)에 담기지 않는 값(소수 5자리 이상,
+-- 10^16 이상)이 있으면 조용히 반올림하지 않고 멈춘다. (코드는 원 단위로 반올림해 저장해 왔으므로 없어야 한다)
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM portfolio_value_snapshots
+    WHERE total_value_dec IS NULL
+      AND (total_value <> ROUND(total_value, 4) OR total_cost <> ROUND(total_cost, 4)
+           OR ABS(total_value) >= 1e16 OR ABS(total_cost) >= 1e16)
+  ) THEN
+    RAISE EXCEPTION 'portfolio_value_snapshots 에 NUMERIC(20,4)로 옮길 수 없는 값이 있습니다. 값을 확인한 뒤 다시 실행하세요.';
+  END IF;
+END $$;
+
 -- 값이 비어 있는 행만 채운다. 같은 값을 정밀한 타입으로 옮길 뿐 새 값을 만들지 않는다.
 -- updated_at 트리거가 있는 표는 복사하는 동안 그 트리거를 끈다(복사 때문에 updated_at 이 바뀌지 않게).
 -- 이 파일은 한 트랜잭션 안에서 실행되므로 중간에 실패하면 트리거 상태도 함께 되돌아간다.

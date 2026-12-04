@@ -11,10 +11,17 @@
 #   (나) 테이블별 행 수·옛 컬럼 전체 체크섬·계좌별 집계를 기록한다(읽기 전용).
 #   (다) scripts/migrate.mjs 로 dry-run 후 적용한다.
 #   (라) 행 수·체크섬·집계가 같은지, 새 컬럼 = 옛 값인지, 지어낸 값이 없는지 확인한다(읽기 전용).
-#   (마) 옛 방식 INSERT/UPDATE 뒤 트리거가 새 컬럼을 맞추는지 확인한다(트랜잭션 안, ROLLBACK).
+#   (마) 옛 방식 INSERT/UPDATE 뒤 트리거가 새 컬럼을 맞추는지 확인한다(트랜잭션 안, ROLLBACK). 그리고 적용된 DB 의
+#        사본에서 실제 API 라우트(보유 중복 409·배당 같은 날 덮어쓰기·매수·평균원가 매도·매수 기록 삭제·가져오기·
+#        danger 초기화·자녀 보유·계좌 삭제 CASCADE·회원 탈퇴)를 호출한 뒤 새 컬럼 = 옛 컬럼인지 본다.
 #   (바) 다시 적용해도 안전한지: 도구는 건너뛰고, SQL 을 직접 한 번 더 돌려도 (라)가 그대로 통과한다.
 #        새 neon-schema.sql 로 만든 빈 DB 와 스키마(pg_dump)가 같은지도 본다.
-#   (사) down 적용 후 옛 컬럼 값·스키마가 마이그레이션 전과 같은지 확인하고, 다시 up 이 되는지 본다.
+#   (사) down 안전 검사(새 표에 행·새 컬럼에만 있는 값이 있으면 멈춤, --force-discard-new-data 로만 진행)를 확인하고,
+#        down 적용 후 옛 컬럼 값·스키마가 마이그레이션 전과 같은지, 다시 up 이 되는지 본다.
+#   + 출발 스키마 사전 검사: 필요한 표가 없는 DB·새 컬럼 타입이 다른 DB 는 아무것도 바꾸지 않고 멈추고,
+#     런타임 표(스냅샷)가 없는 옛 neon-schema.sql DB 는 적용된다.
+#   + 잠금: 운영 요청이 표 잠금을 쥐고 있으면 lock_timeout 뒤 아무것도 바꾸지 않고 종료 코드 3, 다른 실행이
+#     advisory lock 을 쥐고 있으면 기다리지 않고 종료 코드 3.
 #   + 드라이버(pg, Neon)가 NUMERIC/BIGINT 를 문자열로 돌려주는지 확인한다.
 #
 # 읽기 전용 모드 (운영 복제본 — Neon 브랜치·pg_dump 복원본 — 에 사용자가 직접 실행):
@@ -102,6 +109,10 @@ node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --
 step "(마) 옛 방식 INSERT/UPDATE 뒤 트리거 (ROLLBACK)"
 node "$CHECK" trigger-test --database-url "$LEGACY_URL"
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect applied | tail -1
+echo "-- 적용된 DB 의 사본(routes)에서 실제 API 라우트 호출"
+docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes
+(cd "$ROOT" && TEST_DATABASE_URL="$(url routes)" node --import tsx --test --experimental-test-module-mocks \
+  --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
 
 step "(바) 두 번 적용"
 node "$MIGRATE" up --database-url "$LEGACY_URL"
@@ -125,6 +136,38 @@ step "드라이버 반환 타입 (NUMERIC/BIGINT)"
 (cd "$ROOT" && node scripts/verify-migration/driver-types.mjs --database-url "$LEGACY_URL")
 
 step "(사) down"
+expect_exit() { # 기대 종료 코드, 설명, 명령...
+  local want="$1" label="$2"; shift 2
+  local out code=0
+  out="$("$@" 2>&1)" || code=$?
+  if [ "$code" = "$want" ]; then
+    echo "  OK   $label (종료 코드 $code): $(echo "$out" | grep -E '실패|중단|잠금|멈춤' | head -1 | awk '{print substr($0, 1, 200)}')"
+  else
+    echo "  FAIL $label: 종료 코드 $code (기대 $want)" >&2; echo "$out" >&2; exit 1
+  fi
+}
+echo "-- 새 표에 행이 있으면 down 이 멈춘다"
+psql_db legacy -c "INSERT INTO fx_rates (base_currency, quote_currency, rate, rate_kind, source, rate_date) VALUES ('USD', 'KRW', 1324.4, 'base_rate', 'verify', '2026-12-04')"
+expect_exit 1 "fx_rates 행이 있을 때 down 거부" node "$MIGRATE" down 0001 --database-url "$LEGACY_URL"
+psql_db legacy -c "DELETE FROM fx_rates"
+echo "-- 새 컬럼에만 있는 값(실제 결제액·소수 수량)이 있으면 down 이 멈춘다"
+psql_db legacy -c "UPDATE purchase_items SET settled_krw = cost + 15 WHERE id = 'f0000000-0000-4000-8000-000000000001'"
+expect_exit 1 "settled_krw 가 있을 때 down 거부" node "$MIGRATE" down 0001 --database-url "$LEGACY_URL"
+psql_db legacy -c "UPDATE purchase_items SET settled_krw = NULL WHERE id = 'f0000000-0000-4000-8000-000000000001'"
+echo "-- psql 로 down 파일을 직접 돌려도 같은 검사가 멈춘다"
+psql_db legacy -c "INSERT INTO cash_balance_checks (user_id, account_id, currency_code, as_of, balance, source) VALUES ('a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000011', 'USD', '2026-12-04T00:00:00Z', 0, 'user')"
+expect_exit 3 "확인된 0 잔액이 있을 때 psql 직접 down 거부" \
+  docker exec -i "$CONTAINER" psql -U "$DB_USER" -d legacy -v ON_ERROR_STOP=1 -q -1 -f - < "$ROOT/scripts/migrations/0001_multi_currency_foundation.down.sql"
+psql_db legacy -c "DELETE FROM cash_balance_checks"
+echo "-- 사본(routes)에서: 소수 수량·USD 보유가 있으면 거부, --force-discard-new-data 로만 지운다"
+echo "   (holdings UPDATE 는 기존 updated_at 트리거를 움직이므로 기준값을 지키려고 사본에서 한다)"
+psql_db routes -c "UPDATE holdings SET shares_dec = shares + 0.5 WHERE id = 'c0000000-0000-4000-8000-000000000101'"
+expect_exit 1 "소수 수량이 있을 때 down 거부" node "$MIGRATE" down 0001 --database-url "$(url routes)"
+psql_db routes -c "INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, currency_code, shares_dec, current_price_dec) VALUES ('a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000011', 'MSFT', 'Microsoft', '해외주식', '해외주식', 'USD', 0.25, 420.5)"
+expect_exit 1 "USD 보유가 있을 때 down 거부" node "$MIGRATE" down 0001 --database-url "$(url routes)"
+node "$MIGRATE" down 0001 --database-url "$(url routes)" --force-discard-new-data | tail -1
+docker exec "$CONTAINER" dropdb -U "$DB_USER" routes
+echo "-- 정상 down"
 node "$MIGRATE" down 0001 --database-url "$LEGACY_URL" --dry-run
 node "$MIGRATE" down 0001 --database-url "$LEGACY_URL"
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect reverted
@@ -138,6 +181,42 @@ fi
 echo "-- down 뒤 다시 up"
 node "$MIGRATE" up --database-url "$LEGACY_URL"
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect applied | tail -1
+
+step "출발 스키마 사전 검사와 잠금"
+echo "-- 런타임 표(portfolio_value_snapshots)가 없는 옛 neon-schema.sql DB: 적용되고 표를 만든다"
+docker exec "$CONTAINER" createdb -U "$DB_USER" noruntime
+git -C "$ROOT" show "$BASE_REF:neon-schema.sql" | psql_db noruntime 2>&1 | { grep -v NOTICE || true; }
+echo "-- 운영 요청이 holdings 를 잠그고 있으면: lock_timeout 뒤 종료 코드 3, 아무것도 안 바뀜"
+docker exec "$CONTAINER" psql -U "$DB_USER" -d noruntime -qc "BEGIN; LOCK TABLE holdings IN ACCESS SHARE MODE; SELECT pg_sleep(30);" >/dev/null 2>&1 &
+HOLDER=$!
+sleep 2
+expect_exit 3 "표 잠금 대기 시간 초과" node "$MIGRATE" up --database-url "$(url noruntime)" --lock-timeout 500ms
+psql_db noruntime -c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(30)%' AND pid <> pg_backend_pid()" >/dev/null
+wait "$HOLDER" 2>/dev/null || true
+[ "$(psql_db noruntime -tAc "SELECT to_regclass('public.schema_migrations') IS NULL AND to_regclass('public.currencies') IS NULL")" = "t" ] \
+  && echo "  OK   잠금 실패 뒤 이력 표·새 표 없음(아무것도 안 바뀜)" || { echo "  FAIL 잠금 실패 뒤 바뀐 것이 있다" >&2; exit 1; }
+echo "-- 다른 실행이 advisory lock 을 쥐고 있으면: 기다리지 않고 종료 코드 3"
+docker exec "$CONTAINER" psql -U "$DB_USER" -d noruntime -qc "SELECT pg_advisory_lock(728391001); SELECT pg_sleep(30);" >/dev/null 2>&1 &
+HOLDER=$!
+sleep 2
+expect_exit 3 "advisory lock 사용 중" node "$MIGRATE" up --database-url "$(url noruntime)"
+psql_db noruntime -c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(30)%' AND pid <> pg_backend_pid()" >/dev/null
+wait "$HOLDER" 2>/dev/null || true
+node "$MIGRATE" up --database-url "$(url noruntime)" | tail -1
+[ "$(psql_db noruntime -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'portfolio_value_snapshots' AND column_name = 'total_value_dec'")" = "1" ] \
+  && echo "  OK   스냅샷 표가 없던 DB 에 표와 새 컬럼이 생김" || { echo "  FAIL 스냅샷 표 생성" >&2; exit 1; }
+echo "-- 필요한 표가 없는 DB(users·holdings 만): 사전 검사에서 멈추고 아무것도 안 바뀜"
+docker exec "$CONTAINER" createdb -U "$DB_USER" bare
+psql_db bare -c "CREATE TABLE users (id UUID PRIMARY KEY DEFAULT gen_random_uuid()); CREATE TABLE holdings (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), shares INTEGER, current_price INTEGER)"
+node "$CHECK" capture --database-url "$(url bare)" 2>&1 | grep -E "사전 검사" | sed "s/^/   capture 출력(기대: 사전 검사 실패) /" | awk '{print substr($0, 1, 200)}' || true
+expect_exit 1 "필요한 표가 없는 DB" node "$MIGRATE" up --database-url "$(url bare)"
+[ "$(psql_db bare -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'")" = "2" ] \
+  && echo "  OK   사전 검사 실패 뒤 표 2개 그대로(이력 표도 없음)" || { echo "  FAIL 사전 검사 실패 뒤 바뀐 것이 있다" >&2; exit 1; }
+echo "-- 새 컬럼 이름이 다른 타입으로 이미 있는 DB: 사전 검사에서 멈춤"
+docker exec "$CONTAINER" createdb -U "$DB_USER" wrongtype
+git -C "$ROOT" show "$BASE_REF:neon-schema.sql" | psql_db wrongtype 2>&1 | { grep -v NOTICE || true; }
+psql_db wrongtype -c "ALTER TABLE holdings ADD COLUMN shares_dec INTEGER"
+expect_exit 1 "새 컬럼 타입이 다른 DB" node "$MIGRATE" up --database-url "$(url wrongtype)"
 
 echo
 echo "모든 검증 통과"

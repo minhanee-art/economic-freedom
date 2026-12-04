@@ -14,7 +14,23 @@
 // check(applied): 행 수·옛 컬럼 체크섬·집계가 같은지, 새 컬럼 = 옛 값인지, 지어낸 값이 없는지(NULL 이어야 할 컬럼),
 //                 새 표가 비어 있는지. check(reverted): 위 기준값이 같고 마이그레이션이 더한 것이 하나도 없는지.
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
+
+const UP_SQL_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations", "0001_multi_currency_foundation.up.sql");
+/** up 파일의 사전 검사 블록(표시 줄 사이) — capture 가 READ ONLY 로 그대로 실행한다 */
+function precheckSql() {
+  const text = readFileSync(UP_SQL_PATH, "utf8");
+  const begin = text.indexOf("-- >>> precheck\n");
+  const end = text.indexOf("-- <<< precheck\n");
+  if (begin < 0 || end < begin) throw new Error("up 파일에서 사전 검사 블록을 찾지 못했습니다.");
+  return text.slice(begin, end);
+}
+/** 마이그레이션이 ALTER(ACCESS EXCLUSIVE 잠금)·UPDATE·FK 검증으로 훑는 기존 표 */
+const LOCKED_TABLES = ["holdings", "cost_basis", "purchase_records", "purchase_items", "sell_items", "dividends", "child_holdings", "portfolio_value_snapshots", "users", "portfolio_accounts"];
+/** 런타임 ensure*Schema 가 만드는 표 — 마이그레이션에는 필요 없지만 없으면 알린다 */
+const RUNTIME_TABLES = ["portfolio_accounts", "sell_items", "portfolio_value_snapshots", "pension_contributions", "pension_income_sources", "telegram_link_codes", "mobile_auth_codes"];
 
 // ── 마이그레이션 0001 이 더한 것 ───────────────────────────────────────
 const NEW_TABLES = [
@@ -200,9 +216,14 @@ async function tableChecksum(client, table, columns) {
   return { rows: rows[0].n, checksum: rows[0].sum };
 }
 
-async function runAggregates(client, kind) {
+async function runAggregates(client, kind, only = null) {
   const out = {};
+  const tables = new Set(await listTables(client));
   for (const agg of AGGREGATES) {
+    // 표가 없는 집계(예: 스냅샷 표가 아직 없는 DB)는 건너뛴다. only 가 있으면 그 이름만.
+    const needed = [...agg.legacy.matchAll(/FROM (\w+)|JOIN (\w+)/g)].map((m) => m[1] ?? m[2]);
+    if (!needed.every((t) => tables.has(t))) continue;
+    if (only && !only.includes(agg.name)) continue;
     const { rows } = await client.query(`${agg[kind]} ORDER BY 1 NULLS FIRST`);
     out[agg.name] = rows.map((r) => [r.k, r.a, r.b, r.n]);
   }
@@ -253,18 +274,45 @@ async function capture(args) {
       const columns = await listColumns(client, table);
       perTable[table] = { columns, ...(await tableChecksum(client, table, columns)) };
     }
+    const sizes = Object.fromEntries(
+      (
+        await client.query(
+          "SELECT c.relname AS t, pg_total_relation_size(c.oid)::text AS bytes FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'"
+        )
+      ).rows.map((r) => [r.t, Number(r.bytes)])
+    );
+    await client.query("SAVEPOINT precheck");
+    let precheck = { ok: true, message: "" };
+    try {
+      await client.query(precheckSql());
+    } catch (error) {
+      precheck = { ok: false, message: error.message };
+      await client.query("ROLLBACK TO SAVEPOINT precheck");
+    }
     const objects = await migrationObjects(client);
     const migrations = tables.includes("schema_migrations")
       ? (await client.query("SELECT version FROM schema_migrations ORDER BY 1")).rows.map((r) => r.version)
       : [];
-    return { capturedAt: new Date().toISOString(), serverVersion: version, tables: perTable, aggregates: await runAggregates(client, "legacy"), objects, migrations };
+    const aggregates = precheck.ok ? await runAggregates(client, "legacy") : {};
+    return { capturedAt: new Date().toISOString(), serverVersion: version, tables: perTable, sizes, precheck, aggregates, objects, migrations };
   });
 
   console.log(`기준값 기록 (Postgres ${snapshot.serverVersion}, 테이블 ${Object.keys(snapshot.tables).length}개)`);
   for (const [table, info] of Object.entries(snapshot.tables)) {
     console.log(`  ${table.padEnd(34)} 행 ${String(info.rows).padStart(6)}  컬럼 ${String(info.columns.length).padStart(2)}  ${info.checksum}`);
   }
+  console.log("잠금·재작성 대상 표 (마이그레이션이 ALTER·UPDATE·FK 검증으로 훑는다 — 잠금 시간은 행 수·크기에 비례)");
+  for (const table of LOCKED_TABLES) {
+    const info = snapshot.tables[table];
+    if (!info) console.log(`  ${table.padEnd(34)} 없음`);
+    else console.log(`  ${table.padEnd(34)} 행 ${String(info.rows).padStart(8)}  크기 ${(snapshot.sizes[table] / 1024).toFixed(0).padStart(8)} KiB`);
+  }
   console.log("사전 점검");
+  if (snapshot.precheck.ok) ok("0001 사전 검사 통과(지원하는 출발 스키마)");
+  else fail(`0001 사전 검사 실패 — 이 DB 에 up 을 돌리면 아무것도 바꾸지 않고 멈춘다: ${snapshot.precheck.message}`);
+  for (const table of RUNTIME_TABLES) {
+    if (!snapshot.tables[table]) warn(`런타임 표 ${table} 없음 (${table === "portfolio_value_snapshots" ? "마이그레이션이 만든다" : "마이그레이션과 무관 — 런타임이 만든다"})`);
+  }
   const o = snapshot.objects;
   if (o.tables.length || o.columns.length || o.functions.length) {
     warn(`마이그레이션이 만들 객체가 이미 있음: ${JSON.stringify(o)}`);
@@ -314,7 +362,8 @@ async function check(args) {
     }
 
     // 2) 옛 컬럼 집계
-    const legacyNow = await runAggregates(client, "legacy");
+    const names = Object.keys(before.aggregates);
+    const legacyNow = await runAggregates(client, "legacy", names);
     expectEqual("계좌·자녀별 집계(옛 컬럼)가 마이그레이션 전과 같다", normAgg(legacyNow), normAgg(before.aggregates));
 
     const objects = await migrationObjects(client);
@@ -346,8 +395,8 @@ async function check(args) {
       else fail(`${table}: 새 컬럼이 옛 값과 다른 행 ${rows[0].n}개`);
     }
     // 집계(새 컬럼) = 집계(옛 컬럼, 마이그레이션 전)
-    const nextNow = await runAggregates(client, "next");
-    for (const agg of AGGREGATES) {
+    const nextNow = await runAggregates(client, "next", names);
+    for (const agg of AGGREGATES.filter((a) => names.includes(a.name))) {
       expectEqual(`집계 "${agg.name}" 새 컬럼 = 옛 컬럼`, normAgg(nextNow)[agg.name], normAgg(before.aggregates)[agg.name]);
     }
 

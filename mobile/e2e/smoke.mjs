@@ -619,6 +619,45 @@ await step("배당 기록 추가 → 목록 표시 → 삭제", async () => {
   await button("배당 수령 기록 추가").click();
   await expectText("이미 받은 배당을 기록합니다");
   await radio(/테스트배당ETF/).click();
+
+  // 분배금 자동 조회: 이력은 외부(네이버)에서 오므로 응답만 가짜로 바꾸고, 저장은 실제 서버(/api/dividends/batch)로 보낸다.
+  const shift = (days) => new Date(new Date(`${today}T00:00:00Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
+  const [past1, past2, future] = [shift(-30), shift(-60), shift(10)];
+  const distRoute = "**/api/market/etf-dividend**";
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,OPTIONS" };
+  await page.route(distRoute, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const distributions = [future, past1, past2].map((date) => ({ date, perShareAmount: 50 }));
+    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ distributions }) });
+  });
+  await button("테스트배당ETF 분배금 조회").click();
+  await expectText("고른 2건 저장");
+  const basis = await text(/보유 [\d,]+주 기준/).innerText();
+  const shares = Number(basis.match(/보유 ([\d,]+)주/)[1].replace(/,/g, ""));
+  const each = `${(shares * 50).toLocaleString("ko-KR")}원`;
+  assert((await visible(page.getByRole("checkbox")).count()) === 2, "기준일이 지나지 않은 분배금이 목록에 보임");
+  assert((await visible(page.getByText(future)).count()) === 0, `미래 기준일 ${future} 가 목록에 보임`);
+  await visible(page.getByRole("checkbox", { name: new RegExp(`^${past2} `) })).first().click();
+  const batch = waitApi("/api/dividends/batch", "POST");
+  await button("고른 1건 저장").click();
+  const batchRes = await batch;
+  assert(batchRes.ok(), `분배금 일괄 저장 응답 ${batchRes.status()}`);
+  assert(batchRes.request().headers()["x-portfolio-account-id"] === firstAccountId, "분배금 일괄 저장이 선택한 계좌 헤더를 쓰지 않음");
+  await expectText("분배금 1건을 저장했습니다");
+  await expectText(`${past1} · ${each}`);
+  assert((await visible(page.getByText(`${past2} · ${each}`)).count()) === 0, "고르지 않은 분배금이 저장됨");
+  await shot("dividend-auto-saved");
+  // 다시 조회하면 방금 저장한 날짜는 '이미 기록 있음'으로 표시되고 기본 선택에서 빠진다.
+  await button("테스트배당ETF 분배금 조회").click();
+  await expectText("이미 기록 있음");
+  await expectText("고른 1건 저장");
+  await shot("dividend-auto-recorded");
+  await page.unroute(distRoute);
+  const autoDel = waitApi("/api/dividends", "DELETE");
+  await visible(page.getByRole("button", { name: new RegExp(`^${past1} .* 배당 기록 삭제$`) })).first().click();
+  assert((await autoDel).ok(), "자동 조회로 저장한 배당 기록 삭제 실패");
+  await expectText("아직 기록이 없습니다.");
+
   await fillInputs(["4321", today]);
   const post = waitApi("/api/dividends", "POST");
   await button("기록 저장").click();

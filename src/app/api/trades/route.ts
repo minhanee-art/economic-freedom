@@ -6,6 +6,11 @@
 // FOR UPDATE로 잠그고, 잠근 뒤 최신 수량으로 검사한 결과(ok)가 참일 때만 INSERT/UPDATE가 실행되게 한다.
 // 수량이 모자라면 아무것도 바꾸지 않고 409를 돌려준다 (0에서 조용히 멈추지 않는다).
 //
+// 원가(cost_basis): 매도는 평균원가 비율로 원본 통화 원가(total_cost_dec)를 줄이고, 줄인 원가를 매도 행
+// removed_cost_dec 에 남긴다. 실제 원화 결제액 합(total_settled_krw)도 같은 비율로 줄이되, NULL(모름)이면 NULL 로 둔다.
+// 매도 행의 amount_dec 는 체결금액(수량 × 단가)이고 실제 결제액이 아니다 — settled_krw 는 NULL 로 남긴다.
+// 옛 INTEGER 컬럼과 새 NUMERIC 컬럼에는 같은 값을 직접 함께 쓴다(src/lib/dual-write.ts).
+//
 // 매수는 shares = shares + q, total_cost = total_cost + cost 처럼 현재 값에 더하는 갱신만 하므로
 // 동시 요청이 와도 서로를 덮어쓰지 않는다 (행 잠금으로 직렬화된다).
 import { NextResponse } from "next/server";
@@ -14,6 +19,7 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { checkRecordDate, INT_MAX, isUuid, todayKstDateKey, toPositiveInt } from "@/lib/record-validation";
+import { dual, dualProduct, type DualValue } from "@/lib/dual-write";
 
 type TradeAction = "buy" | "sell";
 
@@ -51,11 +57,12 @@ export async function POST(request: Request) {
   if (quantity === null || !Number.isFinite(price) || price < 0 || price > INT_MAX) {
     return NextResponse.json({ error: "수량과 가격이 올바르지 않습니다." }, { status: 400 });
   }
-  const totalAmount = Math.round(quantity * price);
-  if (totalAmount > INT_MAX) {
+  const totalAmount = dualProduct(quantity, price);
+  if (totalAmount.legacy > INT_MAX) {
     return NextResponse.json({ error: "거래 금액이 너무 큽니다." }, { status: 400 });
   }
-  const roundedPrice = Math.round(price);
+  const qty = dual(quantity);
+  const roundedPrice = dual(price);
 
   // 날짜는 없으면 오늘(KST), 있으면 YYYY-MM-DD·실제 날짜·오늘(KST) 이하만 허용
   const dateCheck = checkRecordDate(body?.date === undefined || body?.date === "" ? todayKstDateKey() : body.date);
@@ -63,7 +70,7 @@ export async function POST(request: Request) {
   const date = dateCheck.date;
 
   if (action === "sell") {
-    const sold = await sellAtomically({ userId: session.userId, accountId, holdingId, quantity, price: roundedPrice, date });
+    const sold = await sellAtomically({ userId: session.userId, accountId, holdingId, quantity: qty, price: roundedPrice, amount: totalAmount, date });
     if (!sold.ok) return sold.response;
   } else {
     const [holding] = await sql`
@@ -79,24 +86,33 @@ export async function POST(request: Request) {
     const recordId = randomUUID();
     const queries: ReturnType<typeof sql>[] = [];
     queries.push(sql`
-      INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after)
-      VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, ${totalAmount}, 0)
+      INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
+      VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, ${totalAmount.legacy}, 0, ${totalAmount.dec})
     `);
+    // 실제 원화 결제액(settled_krw)은 입력받지 않는다 → NULL. 원가의 결제액 합도 하나라도 모르면 NULL 이 된다.
     queries.push(sql`
-      INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost)
-      VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, ${quantity}, ${roundedPrice}, ${totalAmount})
+      INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
+                                  quantity_dec, price_dec, amount_dec)
+      VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, ${qty.legacy}, ${roundedPrice.legacy}, ${totalAmount.legacy},
+              ${qty.dec}, ${roundedPrice.dec}, ${totalAmount.dec})
     `);
     queries.push(sql`
       UPDATE holdings
-      SET shares = shares + ${quantity}, current_price = ${roundedPrice}
+      SET shares = shares + ${qty.legacy}, current_price = ${roundedPrice.legacy},
+          shares_dec = shares_dec + ${qty.dec}::numeric, current_price_dec = ${roundedPrice.dec}
       WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
     `);
     queries.push(sql`
-      INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares)
-      VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalAmount}, ${quantity})
+      INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
+                              total_cost_dec, total_shares_dec, total_settled_krw)
+      VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalAmount.legacy}, ${qty.legacy},
+              ${totalAmount.dec}, ${qty.dec}, NULL)
       ON CONFLICT (user_id, holding_id)
       DO UPDATE SET total_cost = cost_basis.total_cost + EXCLUDED.total_cost,
                     total_shares = cost_basis.total_shares + EXCLUDED.total_shares,
+                    total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
+                    total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
+                    total_settled_krw = NULL,
                     account_id = EXCLUDED.account_id
     `);
     queries.push(sql`
@@ -137,17 +153,28 @@ export async function POST(request: Request) {
   });
 }
 
-type SellInput = { userId: string; accountId: string; holdingId: string; quantity: number; price: number; date: string };
+type SellInput = {
+  userId: string;
+  accountId: string;
+  holdingId: string;
+  quantity: DualValue;
+  price: DualValue;
+  /** 체결금액(수량 × 단가) — 실제 결제액이 아니다 */
+  amount: DualValue;
+  date: string;
+};
 type SellResult = { ok: true } | { ok: false; response: NextResponse };
 
 /**
  * 보유 수량 검사와 매도 반영을 한 SQL 문으로 처리한다.
  * - held: 보유 행을 FOR UPDATE로 잠근다. 동시 매도는 여기서 기다렸다가, 앞 요청이 커밋한 뒤의 최신 수량을 읽는다.
  * - ok: 잠근 최신 수량이 매도 수량 이상일 때만 참 — 아래 INSERT/UPDATE는 모두 ok.ok 조건으로만 실행된다.
- * - 원가는 평균단가 비율로 차감하고, 수량이 0이 되면 원가도 0으로 맞춘다.
+ * - cb/plan: 원가 행도 FOR UPDATE로 잠그고(최신 값) 새 원가를 한 번 계산한다. 평균원가 비율로 줄이고
+ *   (C − C·q/S 를 원본 통화 자릿수로 반올림), 수량이 0이 되면 원가도 0으로 맞춘다. 원화 결제액 합 K 도 같은 비율로
+ *   원 단위까지 줄이고, K 가 NULL 이면 NULL 로 둔다. 옛 컬럼·새 컬럼·매도 행의 제거 원가가 모두 이 한 계산에서 나온다.
  */
 async function sellAtomically(input: SellInput): Promise<SellResult> {
-  const { userId, accountId, holdingId, quantity, price, date } = input;
+  const { userId, accountId, holdingId, quantity, price, amount, date } = input;
   let result: Record<string, unknown> | undefined;
   try {
     [result] = await sql`
@@ -158,34 +185,54 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
         FOR UPDATE
       ),
       ok AS (
-        SELECT EXISTS (SELECT 1 FROM held WHERE held.shares >= ${quantity}::int) AS ok
+        SELECT EXISTS (SELECT 1 FROM held WHERE held.shares >= ${quantity.legacy}::int) AS ok
+      ),
+      cb AS (
+        SELECT cost_basis.id, cost_basis.total_cost_dec AS c, cost_basis.total_shares_dec AS s,
+               cost_basis.total_settled_krw AS k, cur.minor_unit
+        FROM cost_basis JOIN currencies cur ON cur.code = cost_basis.currency_code
+        WHERE cost_basis.holding_id IN (SELECT id FROM held) AND cost_basis.user_id = ${userId}
+          AND cost_basis.total_shares > 0
+        FOR UPDATE OF cost_basis
+      ),
+      plan AS (
+        SELECT cb.id, cb.c, cb.k,
+               CASE WHEN cb.s <= ${quantity.dec}::numeric THEN 0
+                    ELSE GREATEST(0, ROUND(cb.c - cb.c * ${quantity.dec}::numeric / cb.s, cb.minor_unit)) END AS new_cost,
+               GREATEST(0, cb.s - ${quantity.dec}::numeric) AS new_shares,
+               CASE WHEN cb.k IS NULL THEN NULL
+                    WHEN cb.s <= ${quantity.dec}::numeric THEN 0
+                    ELSE GREATEST(0, ROUND(cb.k - cb.k * ${quantity.dec}::numeric / cb.s, 0)) END AS new_krw
+        FROM cb
       ),
       ins AS (
-        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date)
-        SELECT ${userId}, ${accountId}, held.id, held.code, held.name, ${quantity}::int, ${price}::int, ${date}::date
+        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date,
+                                quantity_dec, price_dec, amount_dec, settled_krw, removed_cost_dec, removed_cost_krw)
+        SELECT ${userId}, ${accountId}, held.id, held.code, held.name, ${quantity.legacy}::int, ${price.legacy}::int, ${date}::date,
+               ${quantity.dec}::numeric, ${price.dec}::numeric, ${amount.dec}::numeric, NULL,
+               (SELECT p.c - p.new_cost FROM plan p), (SELECT p.k - p.new_krw FROM plan p)
         FROM held, ok
         WHERE ok.ok
         RETURNING id
       ),
       upd_h AS (
         UPDATE holdings h
-        SET shares = h.shares - ${quantity}::int, current_price = ${price}::int, updated_at = NOW()
+        SET shares = h.shares - ${quantity.legacy}::int, current_price = ${price.legacy}::int,
+            shares_dec = h.shares_dec - ${quantity.dec}::numeric, current_price_dec = ${price.dec}::numeric,
+            updated_at = NOW()
         FROM ok
         WHERE ok.ok AND h.id = ${holdingId} AND h.user_id = ${userId} AND h.account_id = ${accountId}
         RETURNING h.id, h.shares
       ),
       upd_cb AS (
-        UPDATE cost_basis cb
-        SET total_cost = CASE
-                           WHEN cb.total_shares <= ${quantity}::int THEN 0
-                           ELSE GREATEST(0, ROUND(cb.total_cost - (cb.total_cost::numeric / cb.total_shares) * ${quantity}::int))
-                         END,
-            total_shares = GREATEST(0, cb.total_shares - ${quantity}::int),
+        UPDATE cost_basis
+        SET total_cost = p.new_cost, total_cost_dec = p.new_cost,
+            total_shares = p.new_shares, total_shares_dec = p.new_shares,
+            total_settled_krw = p.new_krw,
             updated_at = NOW()
-        FROM ok
-        WHERE ok.ok AND cb.holding_id IN (SELECT id FROM held) AND cb.user_id = ${userId}
-          AND cb.total_shares > 0
-        RETURNING cb.holding_id
+        FROM plan p, ok
+        WHERE ok.ok AND cost_basis.id = p.id
+        RETURNING cost_basis.holding_id
       )
       SELECT
         (SELECT COUNT(*) FROM held)::int AS found,

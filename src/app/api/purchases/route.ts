@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { checkRecordDate, INT_MAX, isUuid, MAX_PURCHASE_ITEMS, toPositiveInt } from "@/lib/record-validation";
+import { dual, dualSum } from "@/lib/dual-write";
 
 export async function GET(request: Request) {
   const session = await getRequestSession(request);
@@ -69,8 +70,8 @@ export async function POST(request: Request) {
     }
     items.push({ holdingId, quantity, price, cost });
   }
-  const totalSpent = items.reduce((sum, item) => sum + item.cost, 0);
-  if (totalSpent > INT_MAX) {
+  const totalSpent = dualSum(items.map((item) => item.cost));
+  if (totalSpent.legacy > INT_MAX) {
     return NextResponse.json({ error: "총 매수 금액이 너무 큽니다." }, { status: 400 });
   }
 
@@ -86,30 +87,43 @@ export async function POST(request: Request) {
 
   const queries: ReturnType<typeof sql>[] = [
     sql`
-      INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after)
-      VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, ${totalSpent}, 0)
+      INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
+      VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, ${totalSpent.legacy}, 0, ${totalSpent.dec})
     `,
   ];
+  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 함께 쓴다. 실제 원화 결제액(settled_krw)은 입력받지 않으므로 NULL.
   for (const item of items) {
     const holding = holdingById.get(item.holdingId)!;
+    const qty = dual(item.quantity);
+    const price = dual(item.price);
+    const cost = dual(item.cost);
     queries.push(sql`
-      INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost)
-      VALUES (${recordId}, ${item.holdingId}, ${holding.code}, ${holding.name}, ${item.quantity}, ${item.price}, ${item.cost})
+      INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
+                                  quantity_dec, price_dec, amount_dec)
+      VALUES (${recordId}, ${item.holdingId}, ${holding.code}, ${holding.name}, ${qty.legacy}, ${price.legacy}, ${cost.legacy},
+              ${qty.dec}, ${price.dec}, ${cost.dec})
     `);
     // 현재가를 모르는 종목(앱에서 종목명·코드만으로 추가한 0원 종목)은 기록 단가를 현재가로 채운다 — 평가금액이 0원(-100%)으로 보이지 않게.
     // 이미 현재가가 있으면 그대로 둔다(시세 갱신 값을 기록 단가로 덮지 않는다).
     queries.push(sql`
       UPDATE holdings
-      SET shares = shares + ${item.quantity},
-          current_price = CASE WHEN current_price > 0 THEN current_price ELSE ${item.price} END
+      SET shares = shares + ${qty.legacy},
+          current_price = CASE WHEN current_price > 0 THEN current_price ELSE ${price.legacy} END,
+          shares_dec = shares_dec + ${qty.dec}::numeric,
+          current_price_dec = CASE WHEN current_price > 0 THEN current_price_dec ELSE ${price.dec}::numeric END
       WHERE id = ${item.holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
     `);
+    // 결제액을 모르는 매수가 더해지므로 원가의 원화 결제액 합(total_settled_krw)은 NULL(모름)이 된다.
     queries.push(sql`
-      INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares)
-      VALUES (${session.userId}, ${accountId}, ${item.holdingId}, ${item.cost}, ${item.quantity})
+      INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
+                              total_cost_dec, total_shares_dec, total_settled_krw)
+      VALUES (${session.userId}, ${accountId}, ${item.holdingId}, ${cost.legacy}, ${qty.legacy}, ${cost.dec}, ${qty.dec}, NULL)
       ON CONFLICT (user_id, holding_id)
       DO UPDATE SET total_cost = cost_basis.total_cost + EXCLUDED.total_cost,
                     total_shares = cost_basis.total_shares + EXCLUDED.total_shares,
+                    total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
+                    total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
+                    total_settled_krw = NULL,
                     account_id = EXCLUDED.account_id
     `);
   }

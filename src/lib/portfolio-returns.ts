@@ -1,5 +1,6 @@
 // 계좌별 포트폴리오 기간 수익률 스냅샷/계산
 import { sql } from "@/lib/db";
+import { dual } from "@/lib/dual-write";
 import { ensureTelegramLinkSchema, toTelegramLinkStatus } from "@/lib/telegram-link";
 
 export type ReturnPeriodKey = "day" | "week" | "month";
@@ -197,12 +198,19 @@ async function upsertPortfolioSnapshot(
   totalValue: number,
   totalCost: number
 ): Promise<void> {
+  // 옛 컬럼(total_value·total_cost, 자릿수 없는 NUMERIC)과 새 컬럼(*_dec)에 같은 값을 함께 쓴다.
+  // 예전처럼 원 단위로 반올림한다(Math.round 와 같은 결과 — 평가액·원가는 0 이상).
+  const value = dual(totalValue);
+  const cost = dual(totalCost);
   await sql`
-    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost)
-    VALUES (${userId}, ${accountId}, ${snapshotDate}, ${Math.round(totalValue)}, ${Math.round(totalCost)})
+    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost,
+                                           total_value_dec, total_cost_dec)
+    VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.legacy}, ${cost.legacy}, ${value.dec}, ${cost.dec})
     ON CONFLICT (user_id, account_id, snapshot_date)
     DO UPDATE SET total_value = EXCLUDED.total_value,
                   total_cost = EXCLUDED.total_cost,
+                  total_value_dec = EXCLUDED.total_value_dec,
+                  total_cost_dec = EXCLUDED.total_cost_dec,
                   updated_at = NOW()
   `;
 }

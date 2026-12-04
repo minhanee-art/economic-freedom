@@ -1,6 +1,9 @@
-// 배당금 배치 upsert API — 자동조회에서 사용
+// 배당금 배치 저장 API — 분배금 자동 조회에서 사용. 같은 종목·같은 기준일의 자동 조회 결과는 한 건으로 유지한다
+// (다시 조회해 넣어도 중복이 생기지 않고 금액이 갱신된다 — src/lib/dividend-write.ts).
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { toDecimalString } from "@/lib/money";
+import { autoEtfDividendKey, DIVIDEND_SOURCE, dividendSourceKeysReady } from "@/lib/dividend-write";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 
@@ -41,27 +44,77 @@ export async function POST(request: Request) {
   const validItems = items.filter((i) => ownedSet.has(i.holdingId));
   if (validItems.length === 0) return NextResponse.json({ inserted: 0, updated: 0 });
 
-  // 기존 (holding_id, date)를 한 번에 조회해 신규/갱신 수를 정확히 집계
-  const existing = await sql`
-    SELECT holding_id, date::text AS date FROM dividends
-    WHERE user_id = ${session.userId} AND account_id = ${accountId} AND holding_id = ANY(${holdingIds}::uuid[])
-  `;
-  const existingSet = new Set(existing.map((e) => `${e.holding_id}|${e.date}`));
-  let inserted = 0;
-  let updated = 0;
-  for (const item of validItems) {
-    if (existingSet.has(`${item.holdingId}|${item.date}`)) updated++;
-    else inserted++;
+  // 금액은 옛 INTEGER 컬럼(amount)과 새 NUMERIC 컬럼(amount_dec)에 같은 값(문자열 하나)을 쓴다.
+  // 검증은 예전 그대로다 — 정수가 아닌 금액은 예전처럼 INTEGER 컬럼에서 거절된다.
+  const values = validItems.map((item) => toDecimalString(Number(item.amount)));
+
+  if (!(await dividendSourceKeysReady())) {
+    // 0002 적용 전: 예전 방식 — 같은 (종목, 날짜)는 UNIQUE 라 덮어쓴다.
+    const existing = await sql`
+      SELECT holding_id, date::text AS date FROM dividends
+      WHERE user_id = ${session.userId} AND account_id = ${accountId} AND holding_id = ANY(${holdingIds}::uuid[])
+    `;
+    const existingSet = new Set(existing.map((e) => `${e.holding_id}|${e.date}`));
+    let inserted = 0;
+    let updated = 0;
+    for (const item of validItems) {
+      if (existingSet.has(`${item.holdingId}|${item.date}`)) updated++;
+      else inserted++;
+    }
+    await sql.transaction(
+      validItems.map((item, index) => sql`
+        INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo)
+        VALUES (${session.userId}, ${accountId}, ${item.holdingId}, ${values[index]}, ${values[index]}, ${item.date}, ${item.memo})
+        ON CONFLICT (holding_id, date) DO UPDATE
+          SET amount = EXCLUDED.amount, amount_dec = EXCLUDED.amount_dec, memo = EXCLUDED.memo, account_id = EXCLUDED.account_id
+      `)
+    );
+    return NextResponse.json({ inserted, updated });
   }
 
-  // 모든 upsert를 하나의 트랜잭션으로 (원자성 + N+1 제거). (holding_id,date) UNIQUE 활용.
-  await sql.transaction(
-    validItems.map((item) => sql`
-      INSERT INTO dividends (user_id, account_id, holding_id, amount, date, memo)
-      VALUES (${session.userId}, ${accountId}, ${item.holdingId}, ${item.amount}, ${item.date}, ${item.memo})
-      ON CONFLICT (holding_id, date) DO UPDATE SET amount = EXCLUDED.amount, memo = EXCLUDED.memo, account_id = EXCLUDED.account_id
-    `)
-  );
-
+  // 0002 적용 후: 자동 조회 결과는 (종목, 출처 auto_etf, 키 = 기준일)로 한 건이다. 다시 넣으면 그 행을 갱신한다.
+  // 0002 이전 행(source NULL — 예전에는 같은 날 한 건만 있었다)이 같은 종목·같은 날에 있으면 예전처럼 그 행을 갱신하고
+  // 자동 조회 키를 붙인다. 그 밖의 행(같은 날의 단건 입력·가져오기)은 건드리지 않는다.
+  // 문장마다 갱신(updated)·새 행(inserted) 수를 돌려준다. 같은 키가 동시에 들어오면 유니크 인덱스가 한 건으로 합친다.
+  const results = (await sql.transaction(
+    validItems.map((item, index) => {
+      const key = autoEtfDividendKey(item.date);
+      return sql`
+        WITH target AS (
+          SELECT id FROM dividends
+          WHERE holding_id = ${item.holdingId} AND date = ${item.date}::date
+            AND ((source = ${DIVIDEND_SOURCE.autoEtf} AND source_key = ${key}) OR source IS NULL)
+          ORDER BY (source IS NULL), created_at, id
+          LIMIT 1
+          FOR UPDATE
+        ),
+        upd AS (
+          UPDATE dividends d
+          SET amount = ${values[index]}::int, amount_dec = ${values[index]}::numeric, memo = ${item.memo},
+              account_id = ${accountId}, source = ${DIVIDEND_SOURCE.autoEtf}, source_key = ${key}
+          FROM target WHERE d.id = target.id
+          RETURNING d.id
+        ),
+        ins AS (
+          INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source, source_key)
+          SELECT ${session.userId}, ${accountId}, ${item.holdingId}, ${values[index]}::int, ${values[index]}::numeric,
+                 ${item.date}::date, ${item.memo}, ${DIVIDEND_SOURCE.autoEtf}, ${key}
+          WHERE NOT EXISTS (SELECT 1 FROM target)
+          ON CONFLICT (holding_id, source, source_key) WHERE source_key IS NOT NULL
+          DO UPDATE SET amount = EXCLUDED.amount, amount_dec = EXCLUDED.amount_dec, memo = EXCLUDED.memo,
+                        account_id = EXCLUDED.account_id
+          RETURNING (xmax = 0) AS fresh
+        )
+        SELECT (SELECT COUNT(*) FROM ins WHERE fresh)::int AS inserted,
+               ((SELECT COUNT(*) FROM upd) + (SELECT COUNT(*) FROM ins WHERE NOT fresh))::int AS updated
+      `;
+    })
+  )) as Record<string, unknown>[][];
+  let inserted = 0;
+  let updated = 0;
+  for (const rows of results) {
+    inserted += Number(rows[0]?.inserted ?? 0);
+    updated += Number(rows[0]?.updated ?? 0);
+  }
   return NextResponse.json({ inserted, updated });
 }

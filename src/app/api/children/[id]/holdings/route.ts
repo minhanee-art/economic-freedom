@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
+import { dual } from "@/lib/dual-write";
 
 const INT_MAX = 2_147_483_647;
 
@@ -46,11 +47,18 @@ export async function POST(
     }
   }
 
+  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 함께 쓴다(예전처럼 정수로 반올림 — 소수 입력 개방은 뒤 PR).
+  const qty = dual(shares);
+  const avg = dual(avgPrice);
+  const price = dual(currentPrice);
   const [row] = await sql`
-    INSERT INTO child_holdings (child_id, user_id, code, name, shares, avg_price, current_price)
-    VALUES (${childId}, ${session.userId}, ${code}, ${name}, ${Math.round(shares)}, ${Math.round(avgPrice)}, ${Math.round(currentPrice)})
+    INSERT INTO child_holdings (child_id, user_id, code, name, shares, avg_price, current_price,
+                                shares_dec, avg_price_dec, current_price_dec)
+    VALUES (${childId}, ${session.userId}, ${code}, ${name}, ${qty.legacy}, ${avg.legacy}, ${price.legacy},
+            ${qty.dec}, ${avg.dec}, ${price.dec})
     ON CONFLICT (child_id, code) DO UPDATE SET
-      name = EXCLUDED.name, shares = EXCLUDED.shares, avg_price = EXCLUDED.avg_price, current_price = EXCLUDED.current_price
+      name = EXCLUDED.name, shares = EXCLUDED.shares, avg_price = EXCLUDED.avg_price, current_price = EXCLUDED.current_price,
+      shares_dec = EXCLUDED.shares_dec, avg_price_dec = EXCLUDED.avg_price_dec, current_price_dec = EXCLUDED.current_price_dec
     RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text
   `;
   return NextResponse.json(row, { status: 201 });

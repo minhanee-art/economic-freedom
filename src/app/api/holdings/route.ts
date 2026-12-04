@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { inferHoldingClassification, normalizePortfolioCategory } from "@/lib/holding-classification";
+import { dual, dualProduct } from "@/lib/dual-write";
 
 const INT_MAX = 2_147_483_647;
 
@@ -59,13 +60,17 @@ export async function POST(request: Request) {
   }
 
   const holdingId = randomUUID();
-  const roundedCurrentPrice = Math.round(currentPrice);
-  const roundedAvgPrice = Math.round(avgPrice);
-  const totalCost = shares * roundedAvgPrice;
+  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 함께 쓴다(src/lib/dual-write.ts).
+  const price = dual(currentPrice);
+  const qty = dual(shares);
+  const avg = dual(avgPrice);
+  const totalCost = dualProduct(qty.dec, avg.dec);
   const queries: ReturnType<typeof sql>[] = [
     sql`
-      INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct)
-      VALUES (${holdingId}, ${session.userId}, ${accountId}, ${code}, ${name}, ${category}, ${subCategory}, ${roundedCurrentPrice}, ${shares}, ${targetPct})
+      INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct,
+                            current_price_dec, shares_dec)
+      VALUES (${holdingId}, ${session.userId}, ${accountId}, ${code}, ${name}, ${category}, ${subCategory}, ${price.legacy}, ${qty.legacy}, ${targetPct},
+              ${price.dec}, ${qty.dec})
     `,
   ];
 
@@ -73,21 +78,29 @@ export async function POST(request: Request) {
   if (shares > 0) {
     purchaseRecordId = randomUUID();
     const today = new Date().toISOString().split("T")[0];
+    // 실제 원화 결제액(total_settled_krw·settled_krw)은 입력받지 않으므로 NULL(모름)로 둔다.
     queries.push(sql`
-      INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares)
-      VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalCost}, ${shares})
+      INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
+                              total_cost_dec, total_shares_dec, total_settled_krw)
+      VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalCost.legacy}, ${qty.legacy},
+              ${totalCost.dec}, ${qty.dec}, NULL)
       ON CONFLICT (user_id, holding_id)
       DO UPDATE SET total_cost = EXCLUDED.total_cost,
                     total_shares = EXCLUDED.total_shares,
+                    total_cost_dec = EXCLUDED.total_cost_dec,
+                    total_shares_dec = EXCLUDED.total_shares_dec,
+                    total_settled_krw = NULL,
                     account_id = EXCLUDED.account_id
     `);
     queries.push(sql`
-      INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after)
-      VALUES (${purchaseRecordId}, ${session.userId}, ${accountId}, ${today}, ${totalCost}, 0)
+      INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
+      VALUES (${purchaseRecordId}, ${session.userId}, ${accountId}, ${today}, ${totalCost.legacy}, 0, ${totalCost.dec})
     `);
     queries.push(sql`
-      INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost)
-      VALUES (${purchaseRecordId}, ${holdingId}, ${code}, ${name}, ${shares}, ${roundedAvgPrice}, ${totalCost})
+      INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
+                                  quantity_dec, price_dec, amount_dec)
+      VALUES (${purchaseRecordId}, ${holdingId}, ${code}, ${name}, ${qty.legacy}, ${avg.legacy}, ${totalCost.legacy},
+              ${qty.dec}, ${avg.dec}, ${totalCost.dec})
     `);
     queries.push(sql`
       UPDATE purchase_records
@@ -140,7 +153,8 @@ export async function PATCH(request: Request) {
   if (current_price !== undefined) {
     const p = Number(current_price);
     if (!Number.isFinite(p) || p < 0) return NextResponse.json({ error: "current_price는 0 이상이어야 합니다." }, { status: 400 });
-    queries.push(sql`UPDATE holdings SET current_price = ${Math.round(p)} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}`);
+    const price = dual(p);
+    queries.push(sql`UPDATE holdings SET current_price = ${price.legacy}, current_price_dec = ${price.dec} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}`);
   }
   if (target_pct !== undefined) {
     const t = Number(target_pct);
@@ -181,19 +195,25 @@ export async function PATCH(request: Request) {
     if (!Number.isFinite(nextAvgPrice) || nextAvgPrice < 0 || nextAvgPrice > INT_MAX || (nextShares > 0 && nextAvgPrice <= 0)) {
       return NextResponse.json({ error: "보유수량이 있으면 평균단가는 0보다 커야 합니다." }, { status: 400 });
     }
-    const totalCost = nextShares * Math.round(nextAvgPrice);
-    if (totalCost > INT_MAX) return NextResponse.json({ error: "수량 × 평균단가가 너무 큽니다." }, { status: 400 });
+    const qty = dual(nextShares);
+    const totalCost = dualProduct(qty.dec, dual(nextAvgPrice).dec);
+    if (totalCost.legacy > INT_MAX) return NextResponse.json({ error: "수량 × 평균단가가 너무 큽니다." }, { status: 400 });
     existsIndex = queries.length;
-    queries.push(sql`UPDATE holdings SET shares = ${nextShares} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId} RETURNING id`);
+    queries.push(sql`UPDATE holdings SET shares = ${qty.legacy}, shares_dec = ${qty.dec} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId} RETURNING id`);
     if (nextShares > 0) {
       // 종목이 없으면 아무 것도 넣지 않도록 holdings 에서 골라 넣는다 (FK 오류 대신 아래 404).
+      // 사용자가 직접 맞춘 원가라 실제 원화 결제액 합은 알 수 없다 → total_settled_krw NULL.
       queries.push(sql`
-        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares)
-        SELECT ${session.userId}, ${accountId}, h.id, ${totalCost}, ${nextShares}
+        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
+                                total_cost_dec, total_shares_dec, total_settled_krw)
+        SELECT ${session.userId}, ${accountId}, h.id, ${totalCost.legacy}, ${qty.legacy}, ${totalCost.dec}, ${qty.dec}, NULL
         FROM holdings h WHERE h.id = ${id} AND h.user_id = ${session.userId} AND h.account_id = ${accountId}
         ON CONFLICT (user_id, holding_id)
         DO UPDATE SET total_cost = EXCLUDED.total_cost,
                       total_shares = EXCLUDED.total_shares,
+                      total_cost_dec = EXCLUDED.total_cost_dec,
+                      total_shares_dec = EXCLUDED.total_shares_dec,
+                      total_settled_krw = NULL,
                       account_id = EXCLUDED.account_id
       `);
     } else {
@@ -206,7 +226,8 @@ export async function PATCH(request: Request) {
     if (!Number.isFinite(nextAvgPrice) || nextAvgPrice < 0 || nextAvgPrice > INT_MAX) {
       return NextResponse.json({ error: "보유수량이 있으면 평균단가는 0보다 커야 합니다." }, { status: 400 });
     }
-    if (Math.round(nextAvgPrice) <= 0) {
+    const avg = dual(nextAvgPrice);
+    if (avg.legacy <= 0) {
       // 평균단가 0 은 수량이 0일 때만 허용된다. 쓰기 전에 읽기만 해서 거른다 (이 값을 다시 쓰지는 않는다).
       const [current] = await sql`SELECT shares FROM holdings WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}`;
       if (current && Number(current.shares) > 0) {
@@ -215,19 +236,27 @@ export async function PATCH(request: Request) {
     }
     avgOnly = true;
     existsIndex = queries.length;
+    // 원가 = 잠근 최신 수량 × 평단. 원본 통화 자릿수(currencies.minor_unit)로 반올림한 한 값을 옛·새 컬럼에 함께 쓴다.
+    // 직접 맞춘 원가라 실제 원화 결제액 합은 모른다 → total_settled_krw NULL.
     queries.push(sql`
       WITH h AS (
-        SELECT id, shares FROM holdings
-        WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}
-        FOR UPDATE
+        SELECT holdings.id, holdings.shares, holdings.shares_dec,
+               ROUND(holdings.shares_dec * ${avg.dec}::numeric, cur.minor_unit) AS cost
+        FROM holdings JOIN currencies cur ON cur.code = holdings.currency_code
+        WHERE holdings.id = ${id} AND holdings.user_id = ${session.userId} AND holdings.account_id = ${accountId}
+        FOR UPDATE OF holdings
       ),
       costed AS (
-        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares)
-        SELECT ${session.userId}, ${accountId}, h.id, h.shares::bigint * ${Math.round(nextAvgPrice)}::int, h.shares
-        FROM h WHERE h.shares > 0 AND ${Math.round(nextAvgPrice)}::int > 0
+        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
+                                total_cost_dec, total_shares_dec, total_settled_krw)
+        SELECT ${session.userId}, ${accountId}, h.id, h.cost, h.shares, h.cost, h.shares_dec, NULL
+        FROM h WHERE h.shares > 0 AND ${avg.legacy}::int > 0
         ON CONFLICT (user_id, holding_id)
         DO UPDATE SET total_cost = EXCLUDED.total_cost,
                       total_shares = EXCLUDED.total_shares,
+                      total_cost_dec = EXCLUDED.total_cost_dec,
+                      total_shares_dec = EXCLUDED.total_shares_dec,
+                      total_settled_krw = NULL,
                       account_id = EXCLUDED.account_id
         RETURNING id
       ),

@@ -13,6 +13,10 @@
 //   - shares_short: 현재 보유 수량이 되돌릴 수량보다 적음 (직접 편집·매도로 줄어든 경우)
 //   - cost_basis_mismatch: 원가 기록이 없거나 되돌릴 수량·금액보다 작음
 //
+// 옛 INTEGER 컬럼과 새 NUMERIC 컬럼(*_dec)을 같은 값으로 함께 되돌린다. 되돌릴 양은 이 기록 항목에 저장된 값의 합이다
+// (매수 항목은 만든 뒤 바뀌지 않는다). 원가의 실제 원화 결제액 합(total_settled_krw)은 NULL(모름)이면 NULL 로 두고,
+// 값이 있어도 이 기록 항목 중 결제액을 모르는 것이 있으면 정확히 뺄 수 없으므로 NULL(모름)로 바꾼다 — 값을 지어내지 않는다.
+//
 // 기록 삭제·보유 수량·원가 갱신은 하나의 SQL 문(데이터 변경 CTE)으로 처리해 원자적이다.
 // Neon HTTP 트랜잭션은 앞 쿼리 결과로 분기할 수 없으므로, 검사와 변경을 한 문장에 넣고 행을 FOR UPDATE로 잠근다.
 import { NextResponse } from "next/server";
@@ -58,7 +62,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
              MAX(pi.code) AS code,
              MAX(pi.name) AS name,
              SUM(pi.quantity)::bigint AS quantity,
-             SUM(pi.cost)::bigint AS cost
+             SUM(pi.cost)::bigint AS cost,
+             SUM(pi.quantity_dec) AS quantity_dec,
+             SUM(pi.amount_dec) AS cost_dec,
+             CASE WHEN COUNT(*) = COUNT(pi.settled_krw) THEN SUM(pi.settled_krw) END AS settled_krw
       FROM purchase_items pi
       JOIN rec ON pi.record_id = rec.id
       GROUP BY pi.holding_id
@@ -70,13 +77,19 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       FOR UPDATE
     ),
     locked_cb AS (
-      SELECT cb.holding_id, cb.total_cost, cb.total_shares
+      SELECT cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw
       FROM cost_basis cb
       WHERE cb.holding_id IN (SELECT holding_id FROM items) AND cb.user_id = ${userId}
       FOR UPDATE
     ),
     plan AS (
-      SELECT i.holding_id, i.code, i.name, i.quantity, i.cost,
+      SELECT i.holding_id, i.code, i.name, i.quantity, i.cost, i.quantity_dec,
+             cb.total_shares_dec - i.quantity_dec AS new_shares,
+             CASE WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0 ELSE cb.total_cost_dec - i.cost_dec END AS new_cost,
+             CASE WHEN cb.total_settled_krw IS NULL OR i.settled_krw IS NULL THEN NULL
+                  WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0
+                  WHEN cb.total_settled_krw - i.settled_krw < 0 THEN NULL
+                  ELSE cb.total_settled_krw - i.settled_krw END AS new_krw,
              CASE
                WHEN EXISTS (
                  SELECT 1 FROM sell_items s, rec
@@ -99,15 +112,16 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     ),
     upd_h AS (
       UPDATE holdings h
-      SET shares = h.shares - p.quantity, updated_at = NOW()
+      SET shares = h.shares - p.quantity, shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
       FROM plan p, ok
       WHERE ok.ok AND h.id = p.holding_id AND h.user_id = ${userId} AND h.account_id = ${accountId}
       RETURNING h.id, h.shares
     ),
     upd_cb AS (
       UPDATE cost_basis cb
-      SET total_shares = cb.total_shares - p.quantity,
-          total_cost = CASE WHEN cb.total_shares - p.quantity = 0 THEN 0 ELSE cb.total_cost - p.cost END,
+      SET total_shares = p.new_shares, total_shares_dec = p.new_shares,
+          total_cost = p.new_cost, total_cost_dec = p.new_cost,
+          total_settled_krw = p.new_krw,
           updated_at = NOW()
       FROM plan p, ok
       WHERE ok.ok AND cb.holding_id = p.holding_id AND cb.user_id = ${userId}

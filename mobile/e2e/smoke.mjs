@@ -373,8 +373,9 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
   await expectText("검색에 없으면 이름과 종목코드 직접 입력");
   await shot("add-holding");
 
-  // ETF 검색: 결과를 고르면 종목명·종목코드 칸이 채워진다. 실제 목록은 외부(네이버)에서 오므로 응답만 가짜로 바꿔 화면 동작을 본다.
-  const searchRoute = "**/api/market/search**";
+  // 종목 검색(/api/market/search-stocks — 국내 ETF·개별 주식): 결과를 고르면 종목명·종목코드 칸이 채워진다.
+  // 실제 목록은 외부(네이버)에서 오므로 응답만 가짜로 바꿔 화면 동작을 본다. 해외 종목 거르기는 서버 단위 테스트(market.test.ts)가 맡는다.
+  const searchRoute = "**/api/market/search-stocks**";
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,OPTIONS" };
   let searchAuth = null;
   await page.route(searchRoute, async (route) => {
@@ -382,22 +383,57 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
     searchAuth = req.headers()["authorization"] ?? "";
     const q = new URL(req.url()).searchParams.get("q");
-    const etfs = q === "없는종목" ? [] : [{ code: "999001", name: "검색된배당ETF", price: 12345 }];
-    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ etfs }) });
+    const items =
+      q === "없는종목"
+        ? []
+        : [
+            { code: "999001", name: "검색된배당ETF", market: "KOSPI", kind: "etf", price: 12345, category: "배당" },
+            // 개별 주식 — 시세를 못 받은 경우(price: null)도 목록이 깨지지 않아야 한다
+            { code: "005930", name: "삼성전자", market: "KOSPI", kind: "stock", price: null, category: "코스피" },
+          ];
+    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ items }) });
   });
   await fillInputs(["없는종목"]);
   await expectText("'없는종목' 검색 결과가 없습니다");
   await fillInputs(["검색된"]);
-  await button("검색된배당ETF, 999001 선택").click();
+  // ETF·주식 구분이 보이고, 가격이 없는 주식 결과는 코드만 보인다
+  await expectText("ETF · 999001 · 12,345원");
+  await expectText("주식 · 005930");
+  await shot("add-holding-search-results");
+  await button("검색된배당ETF, ETF, 999001 선택").click();
   assert(searchAuth?.startsWith("Bearer "), "검색 요청에 Bearer 토큰이 없음");
   const filled = await visible(page.locator("input")).evaluateAll((els) => els.map((el) => el.value));
   assert(JSON.stringify(filled) === JSON.stringify(["", "검색된배당ETF", "999001"]), `검색 결과 선택 뒤 입력란 ${JSON.stringify(filled)}`);
   assert((await visible(page.getByRole("button", { name: /999001 선택$/ })).count()) === 0, "결과를 고른 뒤에도 검색 목록이 남음");
   await shot("add-holding-search-picked");
+
+  // 국내 개별 주식을 고르면 칸이 채워지고, 추가 요청에 kind: "stock" 이 실린다(서버가 이름 키워드로 채권·원자재로 오분류하지 않게).
+  // 저장까지 하면 뒤 단계의 종목 수가 달라지므로 이 한 번의 추가 요청만 가짜 201로 받는다(id 가 없으면 앱은 시세 조회를 건너뛴다).
+  await fillInputs(["삼성"]);
+  await button("삼성전자, 주식, 005930 선택").click();
+  const stockFilled = await visible(page.locator("input")).evaluateAll((els) => els.map((el) => el.value));
+  assert(JSON.stringify(stockFilled) === JSON.stringify(["", "삼성전자", "005930"]), `주식 선택 뒤 입력란 ${JSON.stringify(stockFilled)}`);
+  const holdingsRoute = "**/api/holdings**";
+  let stockPostBody = null;
+  await page.route(holdingsRoute, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET,POST,OPTIONS" } });
+    if (req.method() !== "POST") return route.fallback();
+    stockPostBody = req.postDataJSON();
+    return route.fulfill({ status: 201, headers: cors, contentType: "application/json", body: JSON.stringify({ holding: {} }) });
+  });
+  await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
+  await expectText("삼성전자(005930)을(를) 0주로 추가했습니다.");
+  assert(
+    JSON.stringify(stockPostBody) === JSON.stringify({ code: "005930", name: "삼성전자", kind: "stock" }),
+    `주식 추가 요청 본문 ${JSON.stringify(stockPostBody)}`
+  );
+  await page.unroute(holdingsRoute);
   await page.unroute(searchRoute);
+  s.notes.push("종목 검색: ETF·국내 주식 구분 표시, 가격 없는 주식 결과 표시, 주식 선택 시 kind: stock 전송");
 
   // 형식이 틀린 종목코드는 요청 전에 막는다
-  // 입력란 순서: ETF 검색, 종목명, 종목코드 — 검색은 외부 시세 목록에 의존하므로 여기서는 직접 입력만 쓴다.
+  // 입력란 순서: 종목 검색, 종목명, 종목코드 — 검색은 외부 시세 목록에 의존하므로 여기서는 직접 입력만 쓴다.
   await fillInputs([null, "테스트", "30-50"]);
   await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
   await expectText("종목코드는 숫자와 영문 12자 이하로 입력해주세요.");

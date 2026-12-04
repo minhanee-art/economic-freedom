@@ -18,10 +18,15 @@ export function normalizeHoldingInput(input: HoldingInput): { ok: true; value: H
 }
 
 /**
- * 현재 계좌에 종목을 0주로 추가한다(POST /api/holdings, Bearer). 분류는 서버가 종목명으로 추론한다.
+ * 현재 계좌에 종목을 0주로 추가한다(POST /api/holdings, Bearer). 분류는 서버가 종목명(과 kind)으로 추론한다.
  * 계좌는 헤더와 ?accountId= 쿼리에 같은 값으로 함께 보낸다(api/records.ts 와 같은 이유).
  */
-export async function createHolding(token: string, accountId: string, input: HoldingInput): Promise<{ id: string }> {
+export async function createHolding(
+  token: string,
+  accountId: string,
+  input: HoldingInput,
+  options: { kind?: "etf" | "stock" } = {}
+): Promise<{ id: string }> {
   const data = await apiRequest<{ id?: string; holding?: { id?: string } }>(
     `/api/holdings?accountId=${encodeURIComponent(accountId)}`,
     {
@@ -29,7 +34,8 @@ export async function createHolding(token: string, accountId: string, input: Hol
       token,
       accountId,
       fallbackError: "종목을 추가하지 못했습니다.",
-      body: { code: input.code, name: input.name },
+      // kind: "stock" — 검색에서 개별 주식으로 고른 종목. 서버가 이름 키워드로 채권·원자재로 잘못 분류하지 않게 한다.
+      body: options.kind === "stock" ? { code: input.code, name: input.name, kind: "stock" } : { code: input.code, name: input.name },
     }
   );
   return { id: String(data.holding?.id ?? data.id ?? "") };

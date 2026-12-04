@@ -1,9 +1,10 @@
 import { router } from "expo-router";
-import { useRef, useState } from "react";
-import { View, type TextInput } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, View, type TextInput } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
 import { createHolding, normalizeHoldingInput } from "@/api/holdings";
+import { searchEtfs, type EtfSearchResult } from "@/api/market";
 import { fetchAndSavePrice } from "@/api/prices";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
@@ -14,14 +15,23 @@ import { RecordAccountBanner } from "@/components/RecordParts";
 import { usePortfolioSummary } from "@/hooks/usePortfolioSummary";
 import { clearSelectedAccountId, notifyPortfolioChanged } from "@/storage/account";
 import { handleUnauthorized } from "@/storage/session";
-import { spacing, type } from "@/styles/theme";
+import { colors, radius, spacing, touchTarget, type } from "@/styles/theme";
 import { formatKRWFull } from "@/utils/format";
 
 type Errors = { name?: string; code?: string };
 
+const SEARCH_DELAY_MS = 300;
+
+type SearchState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "done"; query: string; results: EtfSearchResult[] }
+  | { status: "error"; message: string };
+
 /**
  * 종목 추가 — 종목명과 종목코드만 받아 현재 선택한 계좌에 0주로 넣는다.
- * 검색·목록 제안은 하지 않는다. 추가한 직후 웹과 같은 시세 API(/api/prices)로 현재가를 한 번 조회해 저장한다
+ * ETF 는 이름·코드로 검색해 고르면 두 칸이 채워진다(웹과 같은 /api/market/search — 국내 상장 ETF 목록만 있다).
+ * 검색에 없는 종목(개별 주식 등)은 두 칸에 직접 적는다. 추가한 직후 웹과 같은 시세 API(/api/prices)로 현재가를 한 번 조회해 저장한다
  * — 웹에서 추가한 종목(검색 시세를 현재가로 넣음)과 평가금액이 같게. 조회하지 못하면 첫 매수 기록 단가가 임시 현재가가 된다.
  * 수량과 단가는 이어서 매수 기록으로 남긴다.
  */
@@ -34,9 +44,64 @@ export default function AddHoldingScreen() {
   const [error, setError] = useState("");
   // price: 추가 직후 조회한 현재가(조회하지 못했으면 null)
   const [added, setAdded] = useState<{ id: string; name: string; code: string; price: number | null } | null>(null);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<SearchState>({ status: "idle" });
   const submitLock = useRef(false);
   const codeRef = useRef<TextInput>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 늦게 도착한 이전 검색 응답을 버리기 위한 번호
+  const searchSeq = useRef(0);
   const account = accounts.find((item) => item.id === selectedAccountId);
+  const heldCodes = new Set((summary?.holdings ?? []).map((h) => h.code));
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    []
+  );
+
+  const runSearch = async (text: string, seq: number) => {
+    if (!session) return;
+    try {
+      const results = await searchEtfs(session.token, text);
+      if (seq === searchSeq.current) setSearch({ status: "done", query: text, results });
+    } catch (err) {
+      if (seq !== searchSeq.current) return;
+      if (err instanceof ApiError && err.status === 401) {
+        if (await handleUnauthorized(session.token)) router.replace("/login");
+        return;
+      }
+      setSearch({ status: "error", message: err instanceof Error ? err.message : "종목을 검색하지 못했습니다." });
+    }
+  };
+
+  // 입력이 멈춘 뒤 한 번만 검색한다(글자마다 요청하지 않는다).
+  const changeQuery = (text: string) => {
+    setQuery(text);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    const seq = ++searchSeq.current;
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setSearch({ status: "idle" });
+      return;
+    }
+    setSearch({ status: "loading" });
+    searchTimer.current = setTimeout(() => void runSearch(trimmed, seq), SEARCH_DELAY_MS);
+  };
+
+  // 검색 결과를 고르면 아래 두 칸을 채우고 목록을 닫는다 — 추가는 '종목 추가' 버튼으로 한 번 더 확인한다.
+  const pickResult = (item: EtfSearchResult) => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchSeq.current++;
+    setName(item.name);
+    setCode(item.code);
+    setAdded(null);
+    setErrors({});
+    setError("");
+    setQuery("");
+    setSearch({ status: "idle" });
+  };
 
   // 새 입력을 시작하면 직전 추가 결과(성공 문구·'이 종목의 매수 기록 추가')를 지운다 — 새 오류와 한 화면에 섞이지 않게.
   const changeName = (text: string) => {
@@ -104,12 +169,26 @@ export default function AddHoldingScreen() {
   return (
     <AppShell refreshing={isLoading} onRefresh={refresh}>
       <EmojiList>
-        <EmojiLine emoji="🗂️" size="sm">가지고 있는 종목의 이름과 종목코드 입력</EmojiLine>
+        <EmojiLine emoji="🔎" size="sm">ETF는 검색해서 고르기</EmojiLine>
+        <EmojiLine emoji="🗂️" size="sm">검색에 없으면 이름과 종목코드 직접 입력</EmojiLine>
         <EmojiLine emoji="🛒" size="sm">수량·단가는 추가한 뒤 매수 기록으로</EmojiLine>
       </EmojiList>
 
       <RecordAccountBanner account={account} label="추가할 계좌" />
       {loadError && !summary ? <FormError>{loadError}</FormError> : null}
+
+      <TextField
+        label="ETF 검색"
+        info="국내 상장 ETF만 검색됩니다. 개별 주식 등은 아래 칸에 직접 적어주세요."
+        autoCorrect={false}
+        autoCapitalize="none"
+        maxLength={40}
+        onChangeText={changeQuery}
+        placeholder="ETF 이름 또는 종목코드"
+        value={query}
+        returnKeyType="search"
+      />
+      <SearchResults search={search} heldCodes={heldCodes} onPick={pickResult} />
 
       <TextField
         label="종목명"
@@ -162,3 +241,77 @@ export default function AddHoldingScreen() {
     </AppShell>
   );
 }
+
+/** 검색 결과 목록. 고르면 종목명·종목코드 칸이 채워진다. 이 계좌에 이미 있는 종목은 고를 수 없게 표시만 한다. */
+function SearchResults({
+  search,
+  heldCodes,
+  onPick,
+}: {
+  search: SearchState;
+  heldCodes: Set<string>;
+  onPick: (item: EtfSearchResult) => void;
+}) {
+  if (search.status === "idle") return null;
+  if (search.status === "loading") {
+    return (
+      <Text style={type.caption} accessibilityLiveRegion="polite" aria-live="polite">
+        검색 중
+      </Text>
+    );
+  }
+  if (search.status === "error") return <FormError>{search.message}</FormError>;
+  if (search.results.length === 0) {
+    return <Text style={type.caption}>{`'${search.query}' 검색 결과가 없습니다. 아래 칸에 종목명과 종목코드를 직접 적어주세요.`}</Text>;
+  }
+  return (
+    <View style={styles.results} accessibilityLabel="검색 결과">
+      {search.results.map((item, index) => {
+        const held = heldCodes.has(item.code);
+        return (
+          <Pressable
+            key={item.code}
+            accessibilityRole="button"
+            accessibilityLabel={held ? `${item.name}, ${item.code}, 이미 추가됨` : `${item.name}, ${item.code} 선택`}
+            accessibilityState={{ disabled: held }}
+            disabled={held}
+            onPress={() => onPick(item)}
+            android_ripple={{ color: colors.ripple }}
+            style={({ pressed }) => [styles.result, index > 0 && styles.resultDivider, pressed && styles.resultPressed]}
+          >
+            <View style={styles.resultMain}>
+              <Text style={[type.body, held && styles.resultHeld]}>{item.name}</Text>
+              <Text style={[type.caption, styles.tabular]}>
+                {item.price > 0 ? `${item.code} · ${formatKRWFull(item.price)}` : item.code}
+              </Text>
+            </View>
+            {held ? <Text style={type.caption}>이미 추가됨</Text> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  results: {
+    overflow: "hidden",
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  result: {
+    minHeight: touchTarget + 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  resultDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  resultPressed: { backgroundColor: colors.surfaceMuted },
+  resultMain: { flex: 1, gap: 2 },
+  resultHeld: { color: colors.inkMuted },
+  tabular: { fontVariant: ["tabular-nums"] },
+});

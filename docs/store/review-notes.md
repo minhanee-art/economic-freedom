@@ -31,7 +31,7 @@
 비밀번호: (Console 입력란에 기재)
 심사용 계정은 이메일/비밀번호로 로그인합니다. Android 앱에는 'Google로 로그인' 버튼도 있지만 심사에는 필요하지 않습니다. iOS 앱에는 외부 로그인이 없습니다. 2단계 인증은 없습니다.
 홈·자산·배당·연금 탭에서 요약을 보고, 자산 탭의 '종목 추가'로 종목(종목명·종목코드)을 만들고, 자산·배당 탭의 버튼으로 매수·배당 수령 기록을 입력할 수 있습니다(이미 한 거래를 적는 것이며 주문은 실행되지 않습니다).
-연금 탭은 읽기 전용이며 은퇴 목표 등 일부 입력은 웹 서비스(주소: https://family-pension-plan.vercel.app)에서 합니다.
+연금 탭에서 은퇴 목표·연금 소득원·계좌 세제 유형·연간 납입액을 입력할 수 있습니다(2026-12-04부터). 보유 종목 편집 등 일부 기능은 웹 서비스(주소: https://family-pension-plan.vercel.app)에서 합니다.
 비밀번호 변경·계정 삭제: 설정 탭.
 ```
 
@@ -96,7 +96,7 @@ iOS 앱에는 외부 로그인이 없으므로 App Store 4.8(Sign in with Apple 
 
 | 예상 질문 | 준비한 답 |
 |---|---|
-| 앱이 웹뷰/링크 모음 아닌가(Apple 4.2)? | 네이티브 화면(RN) 5개 탭(홈·자산·배당·연금·설정) + 로그인·가입·기록 입력·비밀번호 변경·계정 삭제. 조회 전용이던 이전보다 앱다운 기능이 늘었으나, 은퇴 목표·연금 소득원 입력은 웹에만 있음(`retirement.tsx`는 읽기 전용). 원문: "If your app is not particularly useful, unique, or 'app-like,' it doesn't belong on the App Store." → `checklist.md` 위험 항목 |
+| 앱이 웹뷰/링크 모음 아닌가(Apple 4.2)? | 네이티브 화면(RN) 5개 탭(홈·자산·배당·연금·설정) + 로그인·가입·기록 입력·비밀번호 변경·계정 삭제. 연금 입력(은퇴 목표·소득원·계좌 유형·납입액)도 앱 화면(`pension-goal.tsx`·`pension-source.tsx`·`pension-accounts.tsx`)에서 함. 원문: "If your app is not particularly useful, unique, or 'app-like,' it doesn't belong on the App Store." → `checklist.md` 위험 항목 |
 | 입력 없이 내용이 비어 있다? | 데모 계정에 가상 데이터를 미리 입력(1절 3번) |
 | 시세는 어디서? | 공개 시세 조회. 실시간·정확성을 보장하지 않음. 앱 화면 문구는 보장 표현을 쓰지 않음 |
 | 개인정보 | 방침 `/privacy`, 삭제 `/account-deletion` |

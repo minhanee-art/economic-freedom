@@ -1,9 +1,11 @@
+import { router } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/AppText";
 import { AppShell } from "@/components/AppShell";
+import { Button } from "@/components/Button";
 import { Card, Rows, ValueRow } from "@/components/Card";
 import { EmojiLine, EmojiList, InfoTip } from "@/components/InfoTip";
-import { Notice, ProgressBar, RETIREMENT_WEB_PATH, ScreenTitle, WebLinkButton } from "@/components/Parts";
+import { Notice, ProgressBar, ScreenTitle } from "@/components/Parts";
 import { PortfolioStatus } from "@/components/PortfolioStatus";
 import { useRetirementPlan } from "@/hooks/useRetirementPlan";
 import { colors, spacing, type } from "@/styles/theme";
@@ -89,8 +91,7 @@ function PlanContent({
         {goal.targetMonthly === null ? (
           <>
             <Text style={type.numberLg}>목표 미설정</Text>
-            <EmojiLine emoji="🌴">목표는 웹의 연금 설계에서 입력합니다.</EmojiLine>
-            <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 목표 입력" />
+            <EmojiLine emoji="🌴">목표 생활비·은퇴 나이·출생연도를 입력하세요.</EmojiLine>
           </>
         ) : (
           <View style={styles.headline}>
@@ -98,6 +99,7 @@ function PlanContent({
             <Text style={type.numberLg}>{formatKRW(goal.targetMonthly)}</Text>
           </View>
         )}
+        <GoalButton label={goal.targetMonthly === null ? "은퇴 목표 입력" : "은퇴 목표 수정"} />
       </Card>
 
       <Card title={`${plan.year}년 연금계좌 납입`} aside={formatKRWFull(totalPaid)}>
@@ -109,20 +111,19 @@ function PlanContent({
             return <ValueRow key={account.id} label={account.name} sub={typeLabel} value={paid === undefined ? "기록 없음" : formatKRWFull(paid)} />;
           })}
         </Rows>
+        <AccountsButton label="계좌 유형·납입액 입력" />
       </Card>
 
       <Card title="연금 소득원">
         {plan.sources.length === 0 ? (
-          <>
-            <EmojiLine emoji="💰">국민연금·퇴직연금·연금보험 예상액은 웹에서 입력합니다.</EmojiLine>
-            <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 소득원 입력" />
-          </>
+          <EmojiLine emoji="💰">국민연금·퇴직연금·연금보험 예상액을 추가하세요.</EmojiLine>
         ) : null}
         <Rows>
           {plan.sources.map((source) => (
             <SourceRow key={source.id} source={source} />
           ))}
         </Rows>
+        <Button label="소득원 추가" variant="secondary" compact onPress={() => router.push("/pension-source")} />
       </Card>
     </>
   );
@@ -150,7 +151,7 @@ function SummaryCards({ summary }: { summary: PensionSummary }) {
         {taxCredit === null ? (
           <>
             <TaxCreditUnavailable reason={summary.taxCreditUnavailableReason} />
-            <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 연금 계좌 등록" />
+            <AccountsButton label="연금 계좌 등록" />
           </>
         ) : (
           <TaxCreditContent taxCredit={taxCredit} ownerLimit={summary.rules.taxCredit?.combinedLimit ?? null} />
@@ -169,13 +170,13 @@ function SummaryCards({ summary }: { summary: PensionSummary }) {
               {retirement.missingFields.length > 0 ? (
                 <EmojiLine
                   emoji="📝"
-                  trailing={<InfoTip label="입력 위치 설명">웹의 연금 설계 화면에서 입력합니다. 앱에서는 아직 입력할 수 없습니다.</InfoTip>}
+                  trailing={<InfoTip label="입력 위치 설명">{"아래 '은퇴 목표 입력'에서 적을 수 있습니다."}</InfoTip>}
                 >
                   입력이 필요한 항목: {retirement.missingFields.map((f) => MISSING_LABELS[f] ?? f).join(", ")}
                 </EmojiLine>
               ) : null}
             </EmojiList>
-            <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 은퇴 목표 입력" />
+            <GoalButton label="은퇴 목표 입력" />
           </>
         ) : (
           <>
@@ -204,8 +205,8 @@ function SummaryCards({ summary }: { summary: PensionSummary }) {
             ) : null}
             {cashflow.expectedReturnAssumed ? (
               <>
-                <Notice tone="caution">기대수익률이 저장되어 있지 않아 0%로 계산했습니다. 웹에서 입력하면 값이 달라질 수 있습니다.</Notice>
-                <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 기대수익률 입력" />
+                <Notice tone="caution">기대수익률이 저장되어 있지 않아 0%로 계산했습니다. 입력하면 값이 달라질 수 있습니다.</Notice>
+                <GoalButton label="기대수익률 입력" />
               </>
             ) : null}
           </>
@@ -241,7 +242,7 @@ function ruleNoteTexts(topics: string[]): { localTax: string | null; unverified:
   };
 }
 
-/** 세액공제를 계산하지 않은 이유 한 줄. 아래 '웹에서 연금 계좌 등록' 버튼이 다음 행동이라 문장에 되풀이하지 않는다. */
+/** 세액공제를 계산하지 않은 이유 한 줄. 아래 '연금 계좌 등록' 버튼이 다음 행동이라 문장에 되풀이하지 않는다. */
 function TaxCreditUnavailable({ reason }: { reason: string | null }) {
   if (reason === "only_excluded_owner_accounts") {
     return (
@@ -272,7 +273,7 @@ function TaxCreditContent({ taxCredit, ownerLimit }: { taxCredit: TaxCredit; own
   const onlySpouse = byOwner.length === 1 && byOwner[0].ownerType === "spouse";
   // 배우자 명의 공제 대상 계좌가 없으면 배우자를 언급하지 않는다
   const hasSpouseOwner = byOwner.some((owner) => owner.ownerType === "spouse");
-  const needsWebInput = taxCredit.salaryBracketAssumed || byOwner.some((o) => o.salaryBracketAssumed);
+  const needsBracketInput = taxCredit.salaryBracketAssumed || byOwner.some((o) => o.salaryBracketAssumed);
   return (
     <>
       <View style={styles.headline}>
@@ -324,7 +325,7 @@ function TaxCreditContent({ taxCredit, ownerLimit }: { taxCredit: TaxCredit; own
             label: "배우자 기준 계산 설명",
             text: byOwner[0].salaryBracketAssumed
               ? "배우자 소득 구간이 입력되지 않아 낮은 공제율로 가정했습니다."
-              : "웹에 저장된 배우자 소득 구간의 공제율을 썼습니다.",
+              : "저장된 배우자 소득 구간의 공제율을 썼습니다.",
           }}
         >
           배우자 명의 계좌만 있어 배우자 기준으로 계산했습니다.
@@ -356,8 +357,8 @@ function TaxCreditContent({ taxCredit, ownerLimit }: { taxCredit: TaxCredit; own
             label: "소득 구간 가정 설명",
             text:
               byOwner.length > 0
-                ? `${hasSpouseOwner ? "본인·배우자 " : ""}소득 구간은 웹의 연금 설계 화면에서 입력할 수 있습니다.`
-                : "웹에서 소득 구간을 저장하면 달라질 수 있습니다.",
+                ? `${hasSpouseOwner ? "본인·배우자 " : ""}소득 구간은 은퇴 목표 입력 화면에서 고를 수 있습니다.`
+                : "소득 구간을 저장하면 달라질 수 있습니다.",
           }}
         >
           {byOwner.length > 0
@@ -365,9 +366,19 @@ function TaxCreditContent({ taxCredit, ownerLimit }: { taxCredit: TaxCredit; own
             : "소득 구간이 저장되어 있지 않아 가장 높은 소득 구간(공제율이 낮은 쪽)을 가정해 계산했습니다."}
         </Notice>
       ) : null}
-      {needsWebInput ? <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 소득 구간 입력" /> : null}
+      {needsBracketInput ? <GoalButton label="소득 구간 입력" /> : null}
     </>
   );
+}
+
+/** 은퇴 목표 입력 화면(목표 생활비·은퇴 나이·출생연도·기대수익률·총급여 구간)으로 가는 보조 버튼. */
+function GoalButton({ label }: { label: string }) {
+  return <Button label={label} variant="secondary" compact onPress={() => router.push("/pension-goal")} />;
+}
+
+/** 연금 계좌 등록 화면(계좌 세제 유형·올해 납입액·새 계좌)으로 가는 보조 버튼. */
+function AccountsButton({ label }: { label: string }) {
+  return <Button label={label} variant="secondary" compact onPress={() => router.push("/pension-accounts")} />;
 }
 
 function OwnerLine({ label, value }: { label: string; value: string }) {
@@ -384,11 +395,22 @@ function SourceRow({ source }: { source: IncomeSource }) {
   const member = MEMBER_LABELS[source.member] ?? source.member;
   const period = source.endAge === null ? `${source.startAge}세부터` : `${source.startAge}~${source.endAge}세`;
   return (
-    <ValueRow
-      label={name}
-      sub={`${member} · ${SOURCE_LABELS[source.sourceType] ?? source.sourceType} · ${period}`}
-      value={`월 ${formatKRWFull(source.monthlyAmount)}`}
-    />
+    <View style={styles.sourceRow}>
+      <View style={styles.sourceMain}>
+        <ValueRow
+          label={name}
+          sub={`${member} · ${SOURCE_LABELS[source.sourceType] ?? source.sourceType} · ${period}`}
+          value={`월 ${formatKRWFull(source.monthlyAmount)}`}
+        />
+      </View>
+      <Button
+        label="수정"
+        variant="secondary"
+        compact
+        accessibilityLabel={`${name} 소득원 수정`}
+        onPress={() => router.push({ pathname: "/pension-source", params: { id: source.id } })}
+      />
+    </View>
   );
 }
 
@@ -403,5 +425,7 @@ const styles = StyleSheet.create({
   ownerName: { fontWeight: "600" },
   ownerLine: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", columnGap: spacing.md },
   ownerLineLabel: { flexShrink: 1 },
+  sourceRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  sourceMain: { flex: 1 },
   ownerLineValue: { color: colors.ink, fontWeight: "600", fontVariant: ["tabular-nums"] },
 });

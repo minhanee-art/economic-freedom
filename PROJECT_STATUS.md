@@ -28,7 +28,7 @@
 
 ### 모바일 앱 (`mobile/`)
 - Expo SDK 57, expo-router. 탭: 홈·자산·배당·연금·설정. 로그인·회원가입·계정 삭제 화면
-- 계좌 전환(본인·배우자·자녀), 연금 설계 요약(읽기 전용), 매수 기록·배당 수령 기록 입력(배당 기록은 삭제 가능), 설정 탭에서 비밀번호 변경
+- 계좌 전환(본인·배우자·자녀), 연금 설계 요약과 입력(은퇴 목표·연금 소득원·계좌 세제 유형·연간 납입액·새 계좌), 매수 기록·배당 수령 기록 입력(배당 기록은 삭제 가능), 설정 탭에서 비밀번호 변경
 - 앱의 매수 기록 개별 삭제 화면은 아직 없음(서버 API만 있음)
 - 모바일 전용 API: `/api/mobile/auth/{login,signup}`, `/api/mobile/portfolio-summary`. 그 외 `/api/accounts`, `/api/pension/*`, `/api/purchases`, `/api/dividends`, `/api/auth/password`, `DELETE /api/me`를 공용으로 호출
 - 토큰은 expo-secure-store에 저장, 서버 주소는 `EXPO_PUBLIC_API_BASE_URL`

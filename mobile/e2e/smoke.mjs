@@ -617,8 +617,106 @@ await step("연금 탭: 요약 표시와 입력 없음 안내", async () => {
   await expectText("연금저축·IRP·DC·ISA 계좌가 없어 계산하지 않았습니다");
   await expectText("은퇴 목표가 모두 입력되지 않아 계산하지 않았습니다");
   await expectText("입력이 필요한 항목");
-  await expectText("국민연금·퇴직연금·연금보험 예상액은 웹에서 입력합니다");
+  await expectText("국민연금·퇴직연금·연금보험 예상액을 추가하세요");
+  assert((await visible(page.getByRole("link", { name: /^웹에서/ })).count()) === 0, "연금 탭에 '웹에서 …' 버튼이 남아 있음");
   await shot("retirement");
+});
+
+await step("연금 탭: 앱에서 은퇴 목표 → 소득원 추가·수정·삭제 → 계좌 유형·납입액·새 계좌 입력", async (s) => {
+  // 은퇴 목표: 입력란 순서는 목표 월 생활비, 은퇴 나이, 출생연도, 기대수익률(배우자 계좌가 있어 배우자 출생연도가 뒤에 더 있다).
+  await button("은퇴 목표 입력").click();
+  await expectText("목표 생활비·은퇴 나이·출생연도를 넣으면");
+  await fillInputs(["abc", "60", "1980", "4"]);
+  await button("목표 저장").click();
+  await expectText("목표 월 생활비는 0 이상의 정수(원)로 입력해주세요.");
+  await fillInputs(["3000000"]);
+  await radio("본인 총급여 구간 5,500만원 이하").click();
+  const patchGoal = waitApi("/api/pension/goal", "PATCH");
+  await button("목표 저장").click();
+  const goalRes = await patchGoal;
+  assert(goalRes.ok(), `은퇴 목표 저장 응답 ${goalRes.status()}`);
+  assert(goalRes.request().headers()["authorization"]?.startsWith("Bearer "), "은퇴 목표 저장에 Bearer 토큰이 없음");
+  await expectText("은퇴 목표를 저장했습니다.");
+  await shot("pension-goal-saved");
+  const savedGoal = (await apiDirect("/api/pension/goal", { token })).data.goal;
+  assert(
+    savedGoal.targetMonthly === 3_000_000 && savedGoal.retirementAge === 60 && savedGoal.birthYear === 1980 && savedGoal.expectedReturnPct === 4 && savedGoal.salaryBracket === "low",
+    `서버에 저장된 은퇴 목표 ${JSON.stringify(savedGoal)}`
+  );
+  await page.goBack();
+  // 저장하면 연금 탭이 다시 불러와 목표와 현금흐름이 보인다(새로고침 없이).
+  await expectText("60세 은퇴");
+  await expectText("은퇴 목표 수정");
+  await expectText("목표 대비 충족률");
+
+  // 소득원: 입력란 순서는 이름(선택), 예상 월 수령액, 수령 개시 나이, 수령 종료 나이(선택).
+  await button("소득원 추가").click();
+  await expectText("예상 수령액을 옮겨 적습니다");
+  await button("소득원 추가").click();
+  await expectText("예상 월 수령액을 입력해주세요.");
+  await fillInputs([null, "1200000", "65"]);
+  const postSource = waitApi("/api/pension/income-sources", "POST");
+  await button("소득원 추가").click();
+  assert((await postSource).status() === 201, "소득원 추가 실패");
+  await expectText("월 1,200,000원");
+  await expectText("본인 · 국민연금 · 65세부터");
+  await button("국민연금 소득원 수정").click();
+  await expectText("연금 소득원 수정");
+  // 제목은 바로 보이지만 입력란은 저장된 값을 불러온 뒤에 그려진다.
+  await button("수정 저장").waitFor({ state: "visible", timeout: 30000 });
+  const prefilled = await visible(page.locator("input")).evaluateAll((els) => els.map((el) => el.value));
+  assert(JSON.stringify(prefilled) === JSON.stringify(["", "1200000", "65", ""]), `수정 화면 입력란 ${JSON.stringify(prefilled)}`);
+  await fillInputs([null, "1300000", null, "90"]);
+  const patchSource = waitApi("/api/pension/income-sources/", "PATCH");
+  await button("수정 저장").click();
+  assert((await patchSource).ok(), "소득원 수정 실패");
+  await expectText("월 1,300,000원");
+  await expectText("본인 · 국민연금 · 65~90세");
+  await shot("pension-source-edited");
+  await button("국민연금 소득원 수정").click();
+  await button("이 소득원 삭제").waitFor({ state: "visible", timeout: 30000 });
+  const delSource = waitApi("/api/pension/income-sources/", "DELETE");
+  await button("이 소득원 삭제").click();
+  assert((await delSource).ok(), "소득원 삭제 실패");
+  await expectText("국민연금·퇴직연금·연금보험 예상액을 추가하세요");
+
+  // 계좌 유형·납입액·새 계좌
+  await button("연금 계좌 등록").click();
+  await expectText("새 계좌 추가");
+  const patchType = waitApi("/api/accounts/", "PATCH");
+  await radio("내 계좌 세제 유형 연금저축").click();
+  assert((await patchType).ok(), "계좌 유형 저장 실패");
+  await expectText("내 계좌 계좌의 세제 유형을 연금저축(으)로 저장했습니다.");
+  const paidInput = visible(page.getByLabel(/^내 계좌 \d{4}년 납입액\(원\)$/)).first();
+  await paidInput.fill("1000000");
+  const putPaid = waitApi("/api/pension/contributions", "PUT");
+  await button("내 계좌 납입액 저장").click();
+  assert((await putPaid).ok(), "납입액 저장 실패");
+  await expectText("납입액 1,000,000원을 저장했습니다.");
+  await visible(page.getByLabel("새 계좌 이름", { exact: true })).first().fill("내 계좌");
+  await button("계좌 추가").click();
+  await expectText("같은 이름의 계좌가 이미 있습니다.");
+  await visible(page.getByLabel("새 계좌 이름", { exact: true })).first().fill("앱에서 만든 IRP");
+  await radio("새 계좌 세제 유형 IRP").click();
+  const postAccount = waitApi("/api/accounts", "POST");
+  await button("계좌 추가").click();
+  assert((await postAccount).status() === 201, "계좌 추가 실패");
+  await expectText("앱에서 만든 IRP 계좌를 추가했습니다.");
+  await shot("pension-accounts-saved");
+  const list = (await apiDirect("/api/accounts", { token })).data.accounts;
+  const made = list.find((a) => a.name === "앱에서 만든 IRP");
+  assert(made && made.account_type === "irp" && made.owner_type === "self", `서버의 새 계좌 ${JSON.stringify(made)}`);
+  assert(list.find((a) => a.name === "내 계좌")?.account_type === "pension_savings", "내 계좌 유형이 서버에 저장되지 않음");
+  await page.goBack();
+  // 연금 탭: 세액공제가 계산되고 납입액과 새 계좌가 보인다.
+  await expectText("남은 공제 한도");
+  await expectText("1,000,000원");
+  await expectText("앱에서 만든 IRP");
+  // 다른 탭의 계좌 선택 칩에도 새 계좌가 보인다.
+  await openTab("홈");
+  await radio("앱에서 만든 IRP").waitFor({ state: "visible", timeout: 30000 });
+  s.notes.push("은퇴 목표·소득원·계좌 유형·납입액·새 계좌를 앱에서 입력하고 서버 값과 대조");
+  await shot("pension-input-home");
 });
 
 await step("연금 탭: 명의자별 세액공제 블록과 '제외된 계좌' 안내(서버 요약 API 와 대조)", async (s) => {

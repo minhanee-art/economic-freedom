@@ -27,10 +27,10 @@ Playwright 는 저장소 의존성에 넣지 않고 `$TMPDIR/pension-mobile-e2e-
 | `scripts/mobile-e2e/neon-pg-shim.mjs` | 서버는 Neon HTTP 드라이버(`neon()`)라 로컬 Postgres 에 직접 붙지 못한다. `NODE_OPTIONS=--import` 로 주입해 드라이버의 HTTP 요청(`https://api.<host>/sql`)을 `pg` 로 실행한다. 앱 코드는 바꾸지 않는다 |
 | `scripts/mobile-e2e/cors-proxy.mjs` | 서버가 CORS 헤더를 보내지 않으므로 브라우저(웹 타깃)에서만 필요한 프록시. 네이티브 앱은 CORS 를 적용하지 않는다 |
 | `mobile/e2e/screenshots.mjs` | 스토어(Play) 휴대전화 스크린샷 8장 촬영 + 캡션 합성. `E2E_SCRIPT=screenshots.mjs E2E_SCREENSHOT_DIR=<폴더> ./scripts/mobile-e2e/run.sh` — 자세한 내용은 `docs/store/screenshots.md` |
-| `mobile/e2e/smoke.mjs` | 회원가입 → **탭바 레이아웃** → **신규 계정(빈 계정 → 앱에서 종목 추가 → 매수 기록)** → 로그인 → 다섯 탭 → 계좌 전환(헤더·유지) → 매수 추가/삭제 → 배당 추가/삭제 → 연금 요약 → **명의자별 세액공제** → 비밀번호 변경 → 로그아웃 → 재로그인 → 계정 삭제 (총 26단계) |
+| `mobile/e2e/smoke.mjs` | 회원가입 → **탭바 레이아웃** → **신규 계정(빈 계정 → 앱에서 종목 추가 → 매수 기록)** → 로그인 → 다섯 탭 → 계좌 전환(헤더·유지) → 매수 추가/삭제 → 배당 추가/삭제 → 연금 요약 → **앱에서 연금 입력(은퇴 목표·소득원·계좌 유형·납입액·새 계좌)** → **명의자별 세액공제** → 비밀번호 변경 → 로그아웃 → 재로그인 → 계정 삭제 (총 27단계) |
 
 서버 환경변수는 모두 더미 값이며 `env -i` 로 띄워 `.env.local` 이나 운영 값을 읽지 않습니다(`TZ=UTC` 로 Vercel 과 같은 시간대).
-`smoke.mjs` 는 localhost 이외의 주소를 거부합니다. 두 번째 계좌는 모바일에서 만들 수 없어 API 로 준비합니다. 신규 계정 단계의 종목은 앱의 종목 추가 화면으로 만들고, 그 뒤 계좌별 예시 종목은 API 로 넣습니다.
+`smoke.mjs` 는 localhost 이외의 주소를 거부합니다. 두 번째 계좌는 계좌 전환 단계를 위해 API 로 준비합니다(연금 입력 단계에서는 앱의 연금 계좌 등록 화면으로 계좌를 만든다). 신규 계정 단계의 종목은 앱의 종목 추가 화면으로 만들고, 그 뒤 계좌별 예시 종목은 API 로 넣습니다.
 
 ## 추가된 점검 (PR #46 에서 19/19 통과하고도 놓친 것)
 

@@ -41,10 +41,21 @@ beforeEach(() => {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input.toString();
     fetchUrls.push(url);
-    if (url.includes("/api/market/search")) {
+    if (url.includes("/api/market/search-stocks")) {
+      if (url.includes("q=%EC%A0%90%EA%B2%80")) {
+        // '점검' — 네이버 검색이 실패한 경우
+        return new Response(JSON.stringify({ items: [], error: "종목 검색 서버가 응답하지 않았습니다." }), {
+          status: 502,
+          headers: { "content-type": "application/json" },
+        });
+      }
       return new Response(
         JSON.stringify({
-          etfs: [{ code: "360750", name: "TIGER 미국S&P500", price: 20_000, category: "미국" }],
+          items: [
+            { code: "360750", name: "TIGER 미국S&P500", market: "KOSPI", kind: "etf", price: 20_000, category: "미국" },
+            { code: "005930", name: "삼성전자", market: "KOSPI", kind: "stock", price: 190_000, category: "코스피" },
+            { code: "0011T0", name: "채비", market: "KOSDAQ", kind: "stock", price: null, category: "코스닥" },
+          ],
         }),
         { status: 200, headers: { "content-type": "application/json" } }
       );
@@ -332,7 +343,7 @@ test("RebalanceAlert: 검색으로 종목을 찾아 추가한다", async () => {
   fireEvent.click(screen.getByRole("button", { name: "+ 신규 추가" }));
   assert.ok(await screen.findByText("종목 검색 후 추가"));
 
-  fireEvent.change(screen.getByPlaceholderText("예: TIGER 미국S&P500, 360750, 나스닥"), {
+  fireEvent.change(screen.getByPlaceholderText("예: 삼성전자, TIGER 미국S&P500, 005930"), {
     target: { value: "TIGER" },
   });
 
@@ -358,7 +369,92 @@ test("RebalanceAlert: 검색으로 종목을 찾아 추가한다", async () => {
     shares: 10,
     avg_price: 19_000,
   });
-  assert.ok(fetchUrls.some((url) => url.includes("/api/market/search")));
+  assert.ok(fetchUrls.some((url) => url.includes("/api/market/search-stocks?q=TIGER")));
+  // ETF 비교용 기존 검색은 종목 추가에서 부르지 않는다
+  assert.ok(!fetchUrls.some((url) => url.includes("/api/market/search?")));
+});
+
+test("RebalanceAlert: 종목 추가 검색에 ETF와 개별 주식이 구분되어 나오고 개별 주식을 추가한다", async () => {
+  const added: unknown[] = [];
+  render(
+    <RebalanceAlert
+      holdings={twoHoldings}
+      categoryData={categoryData}
+      onAddHolding={async (payload) => {
+        added.push(payload);
+      }}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "+ 신규 추가" }));
+  fireEvent.change(screen.getByPlaceholderText("예: 삼성전자, TIGER 미국S&P500, 005930"), {
+    target: { value: "삼성" },
+  });
+
+  const stock = await screen.findByText("삼성전자", undefined, { timeout: 2000 });
+  const stockRow = stock.closest("button") as HTMLElement;
+  assert.ok(within(stockRow).getByText("주식"));
+  const etfRow = screen.getByText("TIGER 미국S&P500").closest("button") as HTMLElement;
+  assert.ok(within(etfRow).getByText("ETF"));
+  // 현재가가 없는 결과도 깨지지 않고 표시된다
+  const noPriceRow = screen.getByText("채비").closest("button") as HTMLElement;
+  assert.ok(within(noPriceRow).getByText("현재가 없음"));
+
+  fireEvent.click(stock);
+  assert.ok(await screen.findByText("자동 테마 분류"));
+  fireEvent.change(screen.getByLabelText("목표 비중 (%)"), { target: { value: "5" } });
+  fireEvent.click(screen.getByRole("button", { name: "종목 추가" }));
+
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(added[0], {
+    code: "005930",
+    name: "삼성전자",
+    category: "주식",
+    sub_category: "국장",
+    current_price: 190_000,
+    target_pct: 5,
+    shares: 0,
+    avg_price: 0,
+  });
+});
+
+test("RebalanceAlert: 현재가가 없는 개별 주식은 0원으로, 이름 키워드와 무관하게 주식으로 추가한다", async () => {
+  const added: unknown[] = [];
+  render(
+    <RebalanceAlert
+      holdings={twoHoldings}
+      categoryData={categoryData}
+      onAddHolding={async (payload) => {
+        added.push(payload);
+      }}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "+ 신규 추가" }));
+  fireEvent.change(screen.getByPlaceholderText("예: 삼성전자, TIGER 미국S&P500, 005930"), {
+    target: { value: "채비" },
+  });
+  fireEvent.click(await screen.findByText("채비", { selector: "button span" }, { timeout: 2000 }));
+  assert.ok(await screen.findByText("주식 · 국장"));
+  assert.ok(screen.getByText("현재가 없음"));
+  fireEvent.change(screen.getByLabelText("목표 비중 (%)"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "종목 추가" }));
+
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal((added[0] as { current_price: number }).current_price, 0);
+  assert.equal((added[0] as { category: string }).category, "주식");
+});
+
+test("RebalanceAlert: 종목 검색이 실패하면 결과 없음 대신 오류를 알린다", async () => {
+  render(<RebalanceAlert holdings={twoHoldings} categoryData={categoryData} onAddHolding={async () => {}} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "+ 신규 추가" }));
+  fireEvent.change(screen.getByPlaceholderText("예: 삼성전자, TIGER 미국S&P500, 005930"), {
+    target: { value: "점검" },
+  });
+  const alert = await screen.findByText("종목 검색 서버가 응답하지 않았습니다.", undefined, { timeout: 2000 });
+  assert.ok(alert);
+  assert.equal(screen.queryByText("검색 결과가 없습니다."), null);
 });
 
 test("RebalanceAlert: 다른 화면의 '종목 추가'(#holdings)로 들어오면 접힌 섹션을 펼친다", async () => {

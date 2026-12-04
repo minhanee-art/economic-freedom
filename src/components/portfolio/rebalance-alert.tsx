@@ -31,12 +31,37 @@ type NewHoldingPayload = {
   avg_price: number;
 };
 
-type AddHoldingSearchETF = {
+// GET /api/market/search-stocks 의 한 줄 — 국내 ETF와 개별 주식. 가격을 조회하지 못하면 price 가 null 이다.
+type AddHoldingSearchItem = {
   code: string;
   name: string;
-  price: number;
+  price: number | null;
   category: string;
+  kind: "etf" | "stock";
+  market: string;
 };
+
+function toSearchItems(data: unknown): AddHoldingSearchItem[] {
+  const rows = (data as { items?: unknown } | null)?.items;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((row: Record<string, unknown>) => {
+      const price = Number(row?.price);
+      return {
+        code: String(row?.code ?? ""),
+        name: String(row?.name ?? ""),
+        price: row?.price != null && Number.isFinite(price) && price > 0 ? price : null,
+        category: String(row?.category ?? ""),
+        kind: row?.kind === "etf" ? ("etf" as const) : ("stock" as const),
+        market: String(row?.market ?? ""),
+      };
+    })
+    .filter((row) => row.code && row.name);
+}
+
+function formatSearchPrice(price: number | null): string {
+  return price === null ? "현재가 없음" : formatKRWFull(price);
+}
 
 type HoldingDetailsPatch = {
   code?: string;
@@ -1306,9 +1331,10 @@ function AddHoldingForm({
   onClose?: () => void;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<AddHoldingSearchETF[]>([]);
-  const [selectedEtf, setSelectedEtf] = useState<AddHoldingSearchETF | null>(null);
+  const [searchResults, setSearchResults] = useState<AddHoldingSearchItem[]>([]);
+  const [selectedEtf, setSelectedEtf] = useState<AddHoldingSearchItem | null>(null);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [targetPct, setTargetPct] = useState("");
   const [shares, setShares] = useState("");
   const [avgPrice, setAvgPrice] = useState("");
@@ -1320,7 +1346,7 @@ function AddHoldingForm({
   const parsedAvgPrice = Number(avgPrice.replace(/[^0-9]/g, "")) || 0;
   const totalCost = parsedShares * parsedAvgPrice;
   const selectedClassification = selectedEtf
-    ? inferHoldingClassification(selectedEtf.name, selectedEtf.category)
+    ? inferHoldingClassification(selectedEtf.name, selectedEtf.category, { kind: selectedEtf.kind })
     : { category: "주식" as (typeof CATEGORIES)[number], subCategory: "기타" };
   const selectedCategory = selectedClassification.category;
   const canSubmit =
@@ -1337,18 +1363,25 @@ function AddHoldingForm({
     const query = searchQuery.trim();
     if (query.length < 1) {
       setSearchResults([]);
+      setSearchError("");
       return;
     }
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setIsSearching(true);
-      const params = new URLSearchParams({ q: query, sort: "volume" });
-      fetch(`/api/market/search?${params}`, { signal: controller.signal })
-        .then((res) => res.json())
-        .then((data) => setSearchResults((data.etfs ?? []).slice(0, 8)))
+      const params = new URLSearchParams({ q: query });
+      fetch(`/api/market/search-stocks?${params}`, { signal: controller.signal })
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          setSearchResults(toSearchItems(data).slice(0, 8));
+          setSearchError(res.ok ? "" : String(data?.error ?? "종목을 검색하지 못했습니다."));
+        })
         .catch((err) => {
-          if ((err as Error).name !== "AbortError") setSearchResults([]);
+          if ((err as Error).name !== "AbortError") {
+            setSearchResults([]);
+            setSearchError("종목을 검색하지 못했습니다.");
+          }
         })
         .finally(() => setIsSearching(false));
     }, 250);
@@ -1379,7 +1412,7 @@ function AddHoldingForm({
         name: selectedEtf.name,
         category: selectedCategory,
         sub_category: selectedClassification.subCategory,
-        current_price: Math.max(0, Math.round(selectedEtf.price)),
+        current_price: Math.max(0, Math.round(selectedEtf.price ?? 0)),
         target_pct: parsedTargetPct,
         shares: parsedShares,
         avg_price: parsedAvgPrice,
@@ -1405,7 +1438,7 @@ function AddHoldingForm({
         <p className="text-sm font-semibold text-ink">
           종목 검색 후 추가
           <InfoTip label="종목 추가 설명" align="start">
-            종목코드·종목명·현재가는 검색 결과에서 가져옵니다. 직접 넣는 값은 보유수량, 평균단가, 목표 비중뿐입니다.
+            국내 상장 ETF와 개별 주식을 검색합니다(해외 종목은 아직 지원하지 않습니다). 종목코드·종목명·현재가는 검색 결과에서 가져옵니다. 직접 넣는 값은 보유수량, 평균단가, 목표 비중뿐입니다.
           </InfoTip>
         </p>
       </div>
@@ -1419,7 +1452,7 @@ function AddHoldingForm({
               setSearchQuery(e.target.value);
               setSelectedEtf(null);
             }}
-            placeholder="예: TIGER 미국S&P500, 360750, 나스닥"
+            placeholder="예: 삼성전자, TIGER 미국S&P500, 005930"
             className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm font-semibold focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </Field>
@@ -1428,6 +1461,8 @@ function AddHoldingForm({
           <div className="max-h-56 overflow-y-auto border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
             {isSearching ? (
               <p className="p-3 text-xs font-semibold text-zinc-500 dark:text-zinc-400">검색 중...</p>
+            ) : searchError ? (
+              <StatusLine className="m-2" ok={false} message={searchError} />
             ) : searchResults.length === 0 ? (
               <p className="p-3 text-xs font-semibold text-zinc-500 dark:text-zinc-400">검색 결과가 없습니다.</p>
             ) : (
@@ -1445,10 +1480,12 @@ function AddHoldingForm({
                   <span className="min-w-0">
                     <span className="block text-xs font-semibold tabular-nums text-indigo-600 dark:text-indigo-300">{etf.code}</span>
                     <span className="mt-0.5 block text-sm font-bold text-zinc-900 dark:text-zinc-100">{etf.name}</span>
-                    <span className="mt-0.5 block text-xs font-semibold text-zinc-500 dark:text-zinc-400">{etf.category || "기타"}</span>
+                    <span className="mt-0.5 block text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                      <KindBadge kind={etf.kind} /> {etf.category || "기타"}
+                    </span>
                   </span>
                   <span className="shrink-0 text-right text-xs font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">
-                    {formatKRWFull(etf.price)}
+                    {formatSearchPrice(etf.price)}
                   </span>
                 </button>
               ))
@@ -1464,11 +1501,13 @@ function AddHoldingForm({
             </div>
             <div>
               <p className="font-bold text-zinc-500 dark:text-zinc-400">종목명</p>
-              <p className="mt-1 font-semibold text-zinc-900 dark:text-zinc-100">{selectedEtf.name}</p>
+              <p className="mt-1 font-semibold text-zinc-900 dark:text-zinc-100">
+                <KindBadge kind={selectedEtf.kind} /> {selectedEtf.name}
+              </p>
             </div>
             <div>
               <p className="font-bold text-zinc-500 dark:text-zinc-400">현재가</p>
-              <p className="mt-1 font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatKRWFull(selectedEtf.price)}</p>
+              <p className="mt-1 font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatSearchPrice(selectedEtf.price)}</p>
             </div>
             <div className="sm:col-span-3">
               <p className="font-bold text-zinc-500 dark:text-zinc-400">자동 테마 분류</p>
@@ -1546,6 +1585,14 @@ function AddHoldingForm({
         <StatusLine className="mt-2" ok={status.includes("추가했습니다")} message={status} />
       )}
     </div>
+  );
+}
+
+function KindBadge({ kind }: { kind: "etf" | "stock" }) {
+  return (
+    <span className="inline-block border border-zinc-300 px-1 text-xs font-bold leading-4 text-zinc-600 dark:border-zinc-600 dark:text-zinc-300">
+      {kind === "etf" ? "ETF" : "주식"}
+    </span>
   );
 }
 

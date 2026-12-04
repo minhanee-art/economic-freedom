@@ -54,7 +54,7 @@ const DOWN_0002 = readFileSync("scripts/migrations/0002_dividends_multiple_per_d
 before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
-  mock.module("@/lib/db", { namedExports: { sql: db.sql } });
+  mock.module("@/lib/db", { namedExports: { sql: hookedSql(db.sql) } });
   await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
@@ -72,6 +72,35 @@ before(async () => {
   childHoldingRoute = await import("@/app/api/children/[id]/holdings/[hid]/route");
   await setSyncTriggers(false);
 });
+
+/**
+ * 라우트가 쓰는 sql — db.sql 그대로이되, afterQuery 훅이 걸려 있으면 그 문장이 끝난 직후(라우트가 결과를 받기 전)
+ * 훅을 한 번 실행한다. 경합 테스트가 "스키마 확인 → (다른 연결에서 0002 적용·되돌림) → 쓰기" 순서를 강제하는 데 쓴다.
+ */
+let afterQuery: { match: string; run: () => Promise<void> } | null = null;
+function hookedSql(base: PgTestDb["sql"]): PgTestDb["sql"] {
+  const wrapped = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const query = base(strings, ...values) as unknown as PromiseLike<Record<string, unknown>[]> & Record<string, unknown>;
+    const hook = afterQuery;
+    if (!hook || !strings.join("?").includes(hook.match)) return query;
+    let started: Promise<Record<string, unknown>[]> | null = null;
+    const run = () => (started ??= Promise.resolve(query).then(async (rows) => {
+      if (afterQuery === hook) {
+        afterQuery = null;
+        await hook.run();
+      }
+      return rows;
+    }));
+    return {
+      runOn: query.runOn,
+      then: (onFulfilled: never, onRejected: never) => run().then(onFulfilled, onRejected),
+      catch: (onRejected: never) => run().catch(onRejected),
+      finally: (onFinally: never) => run().finally(onFinally),
+    };
+  }) as unknown as PgTestDb["sql"];
+  wrapped.transaction = base.transaction;
+  return wrapped;
+}
 
 const SYNC_TRIGGERS: [string, string][] = [
   ["holdings", "trg_mc_sync_holdings"], ["cost_basis", "trg_mc_sync_cost_basis"],
@@ -541,6 +570,142 @@ test("0002 적용 전(예전 스키마)에도 새 코드가 예전 방식으로 
     await db.pool.query("DELETE FROM dividends");
     await db.pool.query(UP_0002);
   }
+});
+
+// ── 배당 쓰기 경합: 테스트가 연결 하나를 따로 잡아 잠금을 쥔 채, 라우트가 그 잠금을 기다리는 것을 확인한 뒤 풀어 순서를 강제한다
+type HeldClient = { query: (text: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; release: () => void };
+
+async function openHeld(): Promise<HeldClient> {
+  const client = await (db.pool as unknown as { connect: () => Promise<HeldClient> }).connect();
+  await client.query("BEGIN");
+  return client;
+}
+
+/** 잠금을 기다리는 연결이 n 개가 될 때까지 기다린다 */
+async function waitForLockWaiters(n: number) {
+  for (let i = 0; i < 500; i++) {
+    const { waiting } = await one(
+      "SELECT COUNT(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    );
+    if (Number(waiting) >= n) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`잠금 대기 ${n}개가 생기지 않았다`);
+}
+
+test("경합: mode add 는 0002 전에는 저장하지 않고 409 — 0002 뒤 같은 키 재전송이 중복을 만들지 않는다, 확인·쓰기 사이 0002 적용·되돌림에도 키 없는 add 행이 없다", { skip }, async () => {
+  const holdingId = await createHolding("RACE1", 1, 100, 100);
+  const add = { holdingId, amount: 700, date: "2026-11-02", mode: "add", requestKey: "race-add-1" };
+  const count = async () => Number((await one("SELECT COUNT(*)::int AS n FROM dividends WHERE holding_id = $1", [holdingId])).n);
+  await db.pool.query("DELETE FROM dividends");
+  await db.pool.query(DOWN_0002);
+  let held: HeldClient | null = null;
+  try {
+    // 0002 전: 같은 날 행이 없어도 저장하지 않는다
+    const refused = await call("0002 전 add", dividendsRoute.POST(post("/dividends", add)), 409);
+    assert.match(String(refused.error), /아직 같은 날 추가를 지원하지 않습니다/);
+    assert.equal(await count(), 0);
+
+    // 스키마 확인(0002 전) 직후, 라우트가 다음 문장을 보내기 전에 다른 연결이 0002 를 적용한다(계좌 선택이 매 요청
+    // dividends 를 UPDATE 하므로 DDL 잠금을 쥐고 기다리게 하면 확인보다 앞에서 막힌다 — 그래서 확인 쿼리 직후 훅으로 끼운다)
+    afterQuery = { match: "attname = 'source_key'", run: async () => { await db.pool.query(UP_0002); } };
+    await call("확인 직후 0002 적용", dividendsRoute.POST(post("/dividends", add)), 409);
+    assert.equal(afterQuery, null, "훅이 실행돼야 한다");
+    assert.equal(await count(), 0, "키 없는 add 행이 생기면 안 된다");
+
+    // 0002 뒤: 처음 저장 201, 같은 키 재전송은 같은 행 200(중복 없음)
+    const created = await call("0002 뒤 add", dividendsRoute.POST(post("/dividends", add)), 201);
+    const replay = await call("0002 뒤 재전송", dividendsRoute.POST(post("/dividends", add)), 200);
+    assert.equal(replay.id, created.id);
+    assert.equal(await count(), 1);
+
+    // 스키마 확인(0002 후) 직후 다른 연결이 0002 를 되돌리는 경우: source_key 를 명시한 INSERT 가 컬럼 없음으로 실패하고,
+    // 다시 확인해 409 — 쓰기 없음. 되돌림은 다른 연결이 DDL 잠금을 쥔 채 라우트의 INSERT 가 기다리게 한 뒤 커밋한다.
+    await db.pool.query("DELETE FROM dividends");
+    held = await openHeld();
+    const heldNow = held;
+    afterQuery = {
+      match: "attname = 'source_key'",
+      run: async () => { await heldNow.query(DOWN_0002); },
+    };
+    const racing = dividendsRoute.POST(post("/dividends", { ...add, requestKey: "race-add-2" }));
+    await waitForLockWaiters(1);
+    await held.query("COMMIT");
+    held.release();
+    held = null;
+    await call("확인 직후 0002 되돌림", racing, 409);
+    assert.equal(afterQuery, null, "훅이 실행돼야 한다");
+    assert.equal(await count(), 0, "키 없는 add 행이 생기면 안 된다");
+  } finally {
+    afterQuery = null;
+    if (held) {
+      await held.query("ROLLBACK");
+      held.release();
+    }
+    await db.pool.query("DELETE FROM dividends");
+    await db.pool.query(UP_0002);
+  }
+});
+
+test("경합: 자동 조회 행을 PATCH 로 수동 전환하는 중에 일괄 입력이 돌면 새 자동 행을 만들지 않고 skipped 로 알린다", { skip }, async () => {
+  const holdingId = await createHolding("RACE2", 1, 100, 100);
+  const item = { holdingId, amount: 300, date: "2026-10-01", memo: "자동조회" };
+  await call("자동 조회", batchRoute.POST(post("/dividends/batch", { items: [item] })), 200);
+  const { id } = await one("SELECT id FROM dividends WHERE holding_id = $1", [holdingId]);
+  // 테스트 연결이 그 행을 잠근 채 PATCH(먼저) → 일괄 입력(나중) 순서로 기다리게 한 뒤 푼다
+  const held = await openHeld();
+  let released = false;
+  try {
+    await held.query("SELECT id FROM dividends WHERE id = $1 FOR UPDATE", [id]);
+    const patching = dividendsRoute.PATCH(patch("/dividends", { id, amount: 320 }));
+    await waitForLockWaiters(1);
+    const batching = batchRoute.POST(post("/dividends/batch", { items: [{ ...item, amount: 310 }] }));
+    await waitForLockWaiters(2);
+    await held.query("COMMIT");
+    released = true;
+    const patched = await call("PATCH", patching, 200);
+    assert.equal(patched.amount, 320);
+    assert.deepEqual(await call("일괄 입력", batching, 200), { inserted: 0, updated: 0, skipped: 1 });
+  } finally {
+    if (!released) await held.query("ROLLBACK");
+    held.release();
+  }
+  assert.deepEqual(
+    await rowsOf("SELECT date::text, amount, source, source_key FROM dividends WHERE holding_id = $1", [holdingId]),
+    [{ date: "2026-10-01", amount: 320, source: "manual", source_key: null }]
+  );
+  await assertLegacyEqualsDecimal("PATCH·일괄 경합");
+});
+
+test("경합: 같은 requestKey 요청이 겹치면 뒤 요청은 앞 요청이 커밋한 행을 200 으로 돌려준다(처리 중 409 아님)", { skip }, async () => {
+  const holdingId = await createHolding("RACE3", 1, 100, 100);
+  const add = { holdingId, amount: 700, date: "2026-11-02", memo: "특별", mode: "add", requestKey: "race-key-1" };
+  // 앞 요청: 같은 키 행을 넣고 아직 커밋하지 않았다
+  const held = await openHeld();
+  let released = false;
+  let firstId: unknown;
+  try {
+    ({ id: firstId } = (await held.query(
+      `INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source, source_key)
+       VALUES ($1, $2, $3, 700, 700, '2026-11-02', '특별', 'manual', 'race-key-1') RETURNING id`,
+      [U1, ACC, holdingId]
+    )).rows[0]);
+    const second = dividendsRoute.POST(post("/dividends", add));
+    await waitForLockWaiters(1);
+    await held.query("COMMIT");
+    released = true;
+    const replay = await call("뒤 요청", second, 200);
+    assert.equal(replay.id, firstId);
+    assert.deepEqual(
+      Object.keys(replay),
+      ["id", "user_id", "account_id", "holding_id", "amount", "date", "memo", "created_at", "holding_name", "holding_code"]
+    );
+  } finally {
+    if (!released) await held.query("ROLLBACK");
+    held.release();
+  }
+  const { n } = await one("SELECT COUNT(*)::int AS n FROM dividends WHERE holding_id = $1", [holdingId]);
+  assert.equal(n, 1);
 });
 
 test("0002 down 은 같은 종목·같은 날 배당이 여러 건이면 아무것도 바꾸지 않고 멈춘다", { skip }, async () => {

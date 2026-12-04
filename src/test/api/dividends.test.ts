@@ -121,10 +121,13 @@ test("POST mode add: requestKey 가 없거나 형식이 틀리면 400, mode 가 
   assert.equal(db.find("INSERT INTO dividends").length, 0);
 });
 
-test("POST mode add: 새 행은 201, 같은 requestKey 재전송은 새 행 없이 200", async () => {
+test("POST mode add: 새 행은 201, 같은 requestKey 재전송은 새 행 없이(별도 문장으로 다시 읽어) 200", async () => {
   const row = { id: "d3", amount: 500, date: "2026-01-15", holding_name: "ACE 코스피" };
-  let created = 1;
-  readyHandler({ "INSERT INTO dividends": () => [{ created, ...row }] });
+  let created = true;
+  readyHandler({
+    "INSERT INTO dividends": () => (created ? [row] : []),
+    "FROM dividends d LEFT JOIN holdings": () => [row],
+  });
   const body = { holdingId: H1, amount: 500, date: "2026-01-15", mode: "add", requestKey: "req-123" };
   let response = await dividends.POST(jsonRequest("POST", body));
   assert.equal(response.status, 201);
@@ -132,10 +135,23 @@ test("POST mode add: 새 행은 201, 같은 requestKey 재전송은 새 행 없�
   const [insert] = db.find("INSERT INTO dividends");
   assert.match(insert.query, /ON CONFLICT \(holding_id, source, source_key\) WHERE source_key IS NOT NULL DO NOTHING/);
   assert.ok(insert.values.includes("req-123"));
-  created = 0;
+  assert.equal(db.find("FROM dividends d LEFT JOIN holdings").length, 0, "새로 만들었으면 다시 읽지 않는다");
+  created = false;
   response = await dividends.POST(jsonRequest("POST", body));
   assert.equal(response.status, 200);
   assert.deepEqual(await readJson(response), row);
+  const [reread] = db.find("FROM dividends d LEFT JOIN holdings");
+  assert.ok(reread.values.includes("req-123"));
+});
+
+test("POST mode add: 0002 전(source_key 컬럼 없음)에는 아무것도 쓰지 않고 409", async () => {
+  db.setHandler((query) => (query.includes("SELECT id FROM holdings") ? [{ id: H1 }] : []));
+  const response = await dividends.POST(
+    jsonRequest("POST", { holdingId: H1, amount: 500, date: "2026-01-15", mode: "add", requestKey: "req-1" })
+  );
+  assert.equal(response.status, 409);
+  assert.match((await readJson<{ error: string }>(response)).error, /아직 같은 날 추가를 지원하지 않습니다/);
+  assert.equal(db.find("INSERT INTO dividends").length, 0);
 });
 
 test("POST: 확인 뒤 0002 가 적용돼 예전 방식 ON CONFLICT 가 '대상 제약 없음(42P10)'으로 실패하면 다시 확인해 새 방식으로 한 번 더 한다", async () => {

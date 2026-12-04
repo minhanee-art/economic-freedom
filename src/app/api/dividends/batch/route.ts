@@ -94,12 +94,20 @@ async function saveLegacy(
  * 그 행이 없고 같은 종목·같은 날에 다른 출처 행(출처 모름·수동·가져오기)이 있으면 그 행을 덮어쓰지도, 자동 조회 행으로
  * 바꾸지도 않고 건너뛴다(skipped) — 출처가 다른 같은 날 배당은 사람이 확인한다.
  * 같은 키가 동시에 들어오면 유니크 인덱스가 한 건으로 합친다.
+ * 항목마다 먼저 자동 조회 행을 잠그는 문장을 따로 실행하고, 판단·쓰기 문장은 그 뒤 새 스냅샷에서 한다. 한 문장으로 하면
+ * 그 행을 수동으로 바꾸는 PATCH 가 커밋되기를 기다리는 동안 문장 시작 시점 스냅샷(아직 자동 조회 행)으로 "다른 출처 행"을
+ * 찾게 되어 target·other 가 모두 비고 새 자동 조회 행이 하나 더 생긴다(skipped 0).
  */
 async function saveKeyed(userId: string, accountId: string, validItems: BatchItem[], values: string[]): Promise<BatchResult> {
   const results = (await sql.transaction(
-    validItems.map((item, index) => {
+    validItems.flatMap((item, index) => {
       const key = autoEtfDividendKey(item.date);
-      return sql`
+      const lock = sql`
+        SELECT id FROM dividends
+        WHERE holding_id = ${item.holdingId} AND source = ${DIVIDEND_SOURCE.autoEtf} AND source_key = ${key}
+        FOR UPDATE
+      `;
+      return [lock, sql`
         WITH target AS (
           SELECT id FROM dividends
           WHERE holding_id = ${item.holdingId} AND source = ${DIVIDEND_SOURCE.autoEtf} AND source_key = ${key}
@@ -130,11 +138,12 @@ async function saveKeyed(userId: string, accountId: string, validItems: BatchIte
         SELECT (SELECT COUNT(*) FROM ins WHERE fresh)::int AS inserted,
                ((SELECT COUNT(*) FROM upd) + (SELECT COUNT(*) FROM ins WHERE NOT fresh))::int AS updated,
                (NOT EXISTS (SELECT 1 FROM target) AND EXISTS (SELECT 1 FROM other))::int AS skipped
-      `;
+      `];
     })
   )) as Record<string, unknown>[][];
   const total: BatchResult = { inserted: 0, updated: 0, skipped: 0 };
-  for (const rows of results) {
+  // 결과는 항목마다 [잠금, 쓰기] 두 개 — 쓰기 문장(홀수 번째) 결과만 센다
+  for (const rows of results.filter((_, i) => i % 2 === 1)) {
     total.inserted += Number(rows[0]?.inserted ?? 0);
     total.updated += Number(rows[0]?.updated ?? 0);
     total.skipped += Number(rows[0]?.skipped ?? 0);

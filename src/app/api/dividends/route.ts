@@ -6,8 +6,8 @@
 //   자동 조회·가져오기로 생긴 같은 날 행은 덮어쓰지 않는다(출처가 다른 배당은 합치지 않는다).
 // - mode "add" + requestKey: 같은 날이어도 새 행을 만든다. 같은 requestKey 를 다시 보내면 새 행 없이 처음 만든 행을
 //   돌려준다(200). 화면은 아직 이 옵션을 보내지 않는다.
-// - 0002 적용 전(source 컬럼 없음): 예전처럼 ON CONFLICT (holding_id, date) 로 덮어쓰고, mode "add" 는 같은 날 행이
-//   있으면 409(src/lib/dividend-write.ts).
+// - 0002 적용 전(source 컬럼 없음): 예전처럼 ON CONFLICT (holding_id, date) 로 덮어쓰고, mode "add" 는 요청 키를
+//   남길 수 없으므로 저장하지 않고 409(src/lib/dividend-write.ts).
 // - PATCH 는 id 로 지정한 행만 고친다. 자동 조회 행의 날짜·금액을 바꾸면 수동 행(키 없음)으로 바꾼다.
 // - 금액은 옛 INTEGER 컬럼(amount)과 새 NUMERIC 컬럼(amount_dec)에 같은 값을 함께 쓴다. 세전·세후 구분(amount_basis)은
 //   입력받지 않으므로 기본값 unknown 그대로 둔다.
@@ -172,28 +172,16 @@ async function saveDividend(input: WriteInput, ready: boolean): Promise<WriteOut
   return { kind: "created", row };
 }
 
-/** mode "add" — 같은 날이어도 새 행. 같은 requestKey 재전송은 처음 만든 행을 돌려준다. */
+/**
+ * mode "add" — 같은 날이어도 새 행. 같은 requestKey 재전송은 처음 만든 행을 돌려준다.
+ * 0002 적용 전(source_key 컬럼 없음)에는 키를 남길 수 없어, 저장하면 0002 뒤 같은 요청 재전송이 중복 행을 만든다 —
+ * 그래서 아무것도 쓰지 않고 409. 쓰기는 source_key 를 명시한 SQL 하나로만 하므로, 스키마 확인 뒤 0002 가 되돌려지면
+ * 컬럼 없음(42703)으로 실패하고 withDividendSchema 가 다시 확인해 이 409 로 바뀐다 — 키 없는 add 행은 생기지 않는다.
+ */
 async function addDividend(input: WriteInput, ready: boolean, requestKey: string): Promise<WriteOutcome> {
   const { userId, accountId, holdingId, value, date, memo } = input;
   if (!ready) {
-    try {
-      const [row] = await sql`
-        WITH ins AS (
-          INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo)
-          VALUES (${userId}, ${accountId}, ${holdingId}, ${value.legacy}, ${value.dec}, ${date}, ${memo})
-          RETURNING *
-        )
-        SELECT ins.id, ins.user_id, ins.account_id, ins.holding_id, ins.amount, ins.date::text AS date, ins.memo, ins.created_at,
-               h.name AS holding_name, h.code AS holding_code
-        FROM ins LEFT JOIN holdings h ON h.id = ins.holding_id
-      `;
-      return { kind: "created", row };
-    } catch (err) {
-      if ((err as { code?: string })?.code === "23505") {
-        return { kind: "conflict", message: "같은 종목·같은 날짜의 배당 기록이 이미 있습니다(같은 날 추가는 아직 지원하지 않습니다)." };
-      }
-      throw err;
-    }
+    return { kind: "conflict", message: "아직 같은 날 추가를 지원하지 않습니다." };
   }
   const [result] = await sql`
     WITH ins AS (
@@ -202,27 +190,26 @@ async function addDividend(input: WriteInput, ready: boolean, requestKey: string
               ${DIVIDEND_SOURCE.manual}, ${requestKey})
       ON CONFLICT (holding_id, source, source_key) WHERE source_key IS NOT NULL DO NOTHING
       RETURNING id, user_id, account_id, holding_id, amount, date, memo, created_at
-    ),
-    saved AS (
-      SELECT * FROM ins
-      UNION ALL
-      SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount, d.date, d.memo, d.created_at
-      FROM dividends d
-      WHERE d.holding_id = ${holdingId} AND d.source = ${DIVIDEND_SOURCE.manual} AND d.source_key = ${requestKey}
-        AND d.user_id = ${userId} AND NOT EXISTS (SELECT 1 FROM ins)
     )
-    SELECT (SELECT COUNT(*) FROM ins)::int AS created,
-           s.id, s.user_id, s.account_id, s.holding_id, s.amount, s.date::text AS date, s.memo, s.created_at,
+    SELECT ins.id, ins.user_id, ins.account_id, ins.holding_id, ins.amount, ins.date::text AS date, ins.memo, ins.created_at,
            h.name AS holding_name, h.code AS holding_code
-    FROM saved s LEFT JOIN holdings h ON h.id = s.holding_id
+    FROM ins LEFT JOIN holdings h ON h.id = ins.holding_id
   `;
-  if (!result) {
-    // 같은 요청 키가 다른 요청에서 아직 처리 중이다(그 요청이 끝나면 다시 보내면 처음 행이 돌아온다)
+  if (result) return { kind: "created", row: result };
+  // 충돌로 INSERT 가 생략됐다. 같은 키의 행은 이 문장 시작 뒤에 다른 요청이 커밋했을 수 있어(문장 스냅샷에 안 보임)
+  // 별도 문장(새 스냅샷)으로 다시 읽는다. ON CONFLICT 는 상대 트랜잭션이 끝날 때까지 기다리므로 그 행은 이미 커밋됐다.
+  const [existing] = await sql`
+    SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount, d.date::text AS date, d.memo, d.created_at,
+           h.name AS holding_name, h.code AS holding_code
+    FROM dividends d LEFT JOIN holdings h ON h.id = d.holding_id
+    WHERE d.holding_id = ${holdingId} AND d.source = ${DIVIDEND_SOURCE.manual} AND d.source_key = ${requestKey}
+      AND d.user_id = ${userId}
+  `;
+  if (!existing) {
+    // 충돌한 행이 그 사이 지워졌다 — 다시 보내면 새로 만든다
     return { kind: "conflict", message: "같은 요청이 처리 중입니다. 잠시 후 다시 시도해 주세요." };
   }
-  const row = { ...result };
-  delete row.created;
-  return { kind: Number(result.created) > 0 ? "created" : "replayed", row };
+  return { kind: "replayed", row: existing };
 }
 
 /**

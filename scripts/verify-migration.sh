@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 마이그레이션 0001(다중 통화 기반) 전후 비교 검증.
+# 마이그레이션 0001(다중 통화 기반)·0002(배당 같은 날 여러 건) 전후 비교 검증.
 #
 #   ./scripts/verify-migration.sh                  # 일회용 Docker Postgres 로 전 과정 (기본)
 #   ./scripts/verify-migration.sh --readonly-capture <URL> <before.json>
@@ -23,6 +23,12 @@
 #   + 잠금: 운영 요청이 표 잠금을 쥐고 있으면 lock_timeout 뒤 아무것도 바꾸지 않고 종료 코드 3, 다른 실행이
 #     advisory lock 을 쥐고 있으면 기다리지 않고 종료 코드 3.
 #   + 드라이버(pg, Neon)가 NUMERIC/BIGINT 를 문자열로 돌려주는지 확인한다.
+#   (아) 0002: 0001 까지 적용된 DB 의 기준값을 기록하고 0002 를 적용한 뒤 행 수·기존 컬럼 체크섬·집계가 같은지,
+#        UNIQUE (holding_id, date) 가 없어지고 새 컬럼·인덱스가 생겼는지, 기존 배당의 source 가 NULL(지어낸 값 없음)인지,
+#        새 neon-schema.sql 로 만든 빈 DB 와 스키마가 같은지 본다. 같은 날 배당이 2건이면 down 이 멈추고(아무것도
+#        안 바뀜), 정리하면 down 뒤 스키마가 0002 전과 같고 다시 up 이 되는지 본다.
+#
+# BASE_REF 는 0001 이전 스키마가 있는 커밋이다(0001 이 main 에 병합되었으므로 기본값을 그 직전 커밋으로 고정한다).
 #
 # 읽기 전용 모드 (운영 복제본 — Neon 브랜치·pg_dump 복원본 — 에 사용자가 직접 실행):
 #   마이그레이션 전에 --readonly-capture 로 기준값을 저장하고, 복제본에 마이그레이션을 적용한 뒤
@@ -49,7 +55,8 @@ esac
 
 CONTAINER="${CONTAINER:-pension-verify-migration}"
 PORT="${PORT:-55441}"
-BASE_REF="${BASE_REF:-origin/main}"
+# 0001 병합(#97) 직전 main — neon-schema.sql 에 다중 통화 절이 없는 마지막 커밋
+BASE_REF="${BASE_REF:-8a1809867d7bfb9c6af073ac5b8e69e4d9df51ea}"
 DB_USER="postgres"
 DB_PASS="$(openssl rand -hex 12)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/verify-migration.XXXXXX")"
@@ -99,8 +106,8 @@ node "$CHECK" capture --database-url "$LEGACY_URL" --out "$WORK/before.json"
 
 step "(다) 마이그레이션 적용"
 node "$MIGRATE" status --database-url "$LEGACY_URL"
-node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run
-node "$MIGRATE" up --database-url "$LEGACY_URL"
+node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run --to 0001
+node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0001
 node "$MIGRATE" status --database-url "$LEGACY_URL"
 
 step "(라) 적용 후 비교(읽기 전용)"
@@ -115,22 +122,11 @@ docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes
   --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
 
 step "(바) 두 번 적용"
-node "$MIGRATE" up --database-url "$LEGACY_URL"
+node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0001
 echo "-- up SQL 을 도구 없이 한 트랜잭션으로 한 번 더 실행(neon-schema.sql 재적용과 같은 상황)"
 { echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP_SQL"; echo "COMMIT;"; } | psql_db legacy
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect applied | tail -1
-echo "-- 새 neon-schema.sql 로 만든 빈 DB 와 스키마 비교(pg_dump)"
-docker exec "$CONTAINER" createdb -U "$DB_USER" fresh
-psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
-psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
-dump_schema legacy > "$WORK/schema-migrated.sql"
-dump_schema fresh > "$WORK/schema-fresh.sql"
-if diff -u "$WORK/schema-migrated.sql" "$WORK/schema-fresh.sql"; then
-  echo "  OK   옛 스키마+마이그레이션 = 새 neon-schema.sql (pg_dump $(wc -l < "$WORK/schema-fresh.sql")줄 동일)"
-else
-  echo "  FAIL 옛 스키마+마이그레이션과 새 neon-schema.sql 의 스키마가 다르다" >&2
-  exit 1
-fi
+echo "-- (새 neon-schema.sql 과의 스키마 비교는 0002 까지 적용한 뒤 (아)에서 한다)"
 
 step "드라이버 반환 타입 (NUMERIC/BIGINT)"
 (cd "$ROOT" && node scripts/verify-migration/driver-types.mjs --database-url "$LEGACY_URL")
@@ -179,7 +175,7 @@ else
   exit 1
 fi
 echo "-- down 뒤 다시 up"
-node "$MIGRATE" up --database-url "$LEGACY_URL"
+node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0001
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect applied | tail -1
 
 step "출발 스키마 사전 검사와 잠금"
@@ -217,6 +213,71 @@ docker exec "$CONTAINER" createdb -U "$DB_USER" wrongtype
 git -C "$ROOT" show "$BASE_REF:neon-schema.sql" | psql_db wrongtype 2>&1 | { grep -v NOTICE || true; }
 psql_db wrongtype -c "ALTER TABLE holdings ADD COLUMN shares_dec INTEGER"
 expect_exit 1 "새 컬럼 타입이 다른 DB" node "$MIGRATE" up --database-url "$(url wrongtype)"
+
+step "(아) 0002 — 배당 같은 종목·같은 날 여러 건"
+UP2_SQL="$ROOT/scripts/migrations/0002_dividends_multiple_per_day.up.sql"
+q() { psql_db legacy -tAc "$1"; }
+check_eq() { # 설명, 실제, 기대
+  if [ "$2" = "$3" ]; then echo "  OK   $1"; else echo "  FAIL $1: $2 (기대 $3)" >&2; exit 1; fi
+}
+dump_schema legacy > "$WORK/schema-before-0002.sql"
+node "$CHECK" capture --database-url "$LEGACY_URL" --out "$WORK/before-0002.json" | tail -1
+DIV_SUM_BEFORE="$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")"
+node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run
+node "$MIGRATE" up --database-url "$LEGACY_URL"
+node "$MIGRATE" status --database-url "$LEGACY_URL"
+node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before-0002.json" --expect applied | grep -E "FAIL|행 수와|집계\(옛" || true
+node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before-0002.json" --expect applied >/dev/null \
+  && echo "  OK   0002 뒤에도 모든 표의 행 수·0002 전 컬럼 전체 체크섬·집계·새 컬럼 = 옛 값이 같다" \
+  || { echo "  FAIL 0002 전후 비교" >&2; exit 1; }
+check_eq "배당 행·금액·날짜·메모 체크섬이 0002 전과 같다" "$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")" "$DIV_SUM_BEFORE"
+check_eq "기존 배당의 source·source_key 는 모두 NULL(지어낸 출처 없음)" "$(q "SELECT COUNT(*) FROM dividends WHERE source IS NOT NULL OR source_key IS NOT NULL")" "0"
+check_eq "UNIQUE (holding_id, date) 제약이 없다" "$(q "SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'dividends'::regclass AND contype = 'u'")" "0"
+check_eq "중복 방지 유니크 인덱스·조회 인덱스가 있다" "$(q "SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'dividends' AND indexname IN ('idx_dividends_source_key', 'idx_dividends_holding_date')")" "2"
+echo "-- 0002 up SQL 을 도구 없이 한 번 더 실행(재실행 안전)"
+{ echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP2_SQL"; echo "COMMIT;"; } | psql_db legacy
+check_eq "재실행 뒤에도 배당 체크섬 같음" "$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")" "$DIV_SUM_BEFORE"
+echo "-- 새 neon-schema.sql 로 만든 빈 DB 와 스키마 비교(pg_dump, 0001+0002)"
+docker exec "$CONTAINER" createdb -U "$DB_USER" fresh
+psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
+psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
+dump_schema legacy > "$WORK/schema-migrated.sql"
+dump_schema fresh > "$WORK/schema-fresh.sql"
+if diff -u "$WORK/schema-migrated.sql" "$WORK/schema-fresh.sql"; then
+  echo "  OK   옛 스키마+마이그레이션(0001·0002) = 새 neon-schema.sql (pg_dump $(wc -l < "$WORK/schema-fresh.sql")줄 동일)"
+else
+  echo "  FAIL 옛 스키마+마이그레이션과 새 neon-schema.sql 의 스키마가 다르다" >&2
+  exit 1
+fi
+echo "-- 0002 를 적용한 DB 의 사본(routes2)에서 실제 API 라우트 호출(새 코드의 0002 뒤 경로)"
+docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes2
+(cd "$ROOT" && TEST_DATABASE_URL="$(url routes2)" node --import tsx --test --experimental-test-module-mocks \
+  --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
+docker exec "$CONTAINER" dropdb -U "$DB_USER" routes2
+echo "-- 같은 종목·같은 날 배당이 2건이면 down 이 멈춘다(도구·psql 직접 모두, 아무것도 안 바뀜)"
+DUP_ID="$(q "INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source)
+  SELECT user_id, account_id, holding_id, 1, 1, date, '같은 날 두 번째', 'manual' FROM dividends ORDER BY id LIMIT 1 RETURNING id" | head -1)"
+[ -n "$DUP_ID" ] || { echo "  FAIL 시드에 배당이 없다" >&2; exit 1; }
+expect_exit 1 "같은 날 배당 2건일 때 down 0002 거부" node "$MIGRATE" down 0002 --database-url "$LEGACY_URL"
+expect_exit 3 "같은 날 배당 2건일 때 psql 직접 down 거부" \
+  docker exec -i "$CONTAINER" psql -U "$DB_USER" -d legacy -v ON_ERROR_STOP=1 -q -1 -f - < "$ROOT/scripts/migrations/0002_dividends_multiple_per_day.down.sql"
+check_eq "거부 뒤 컬럼·이력 그대로" "$(q "SELECT (SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'dividends' AND column_name IN ('source', 'source_key')) || '/' || (SELECT COUNT(*) FROM schema_migrations WHERE version = '0002')")" "2/1"
+q "DELETE FROM dividends WHERE id = '$DUP_ID'" >/dev/null
+echo "-- 정상 down 0002"
+node "$MIGRATE" down 0002 --database-url "$LEGACY_URL" --dry-run
+node "$MIGRATE" down 0002 --database-url "$LEGACY_URL"
+dump_schema legacy > "$WORK/schema-after-down-0002.sql"
+if diff -u "$WORK/schema-before-0002.sql" "$WORK/schema-after-down-0002.sql"; then
+  echo "  OK   down 0002 뒤 스키마 = 0002 전 스키마 (pg_dump 동일)"
+else
+  echo "  FAIL down 0002 뒤 스키마가 0002 전과 다르다" >&2
+  exit 1
+fi
+check_eq "down 0002 뒤 배당 체크섬 같음" "$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")" "$DIV_SUM_BEFORE"
+node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before-0002.json" --expect applied | tail -1
+echo "-- down 뒤 다시 up"
+node "$MIGRATE" up --database-url "$LEGACY_URL" | tail -1
+check_eq "다시 up 뒤 UNIQUE 없음·새 컬럼 있음" "$(q "SELECT (SELECT COUNT(*) FROM pg_constraint WHERE conrelid = 'dividends'::regclass AND contype = 'u') || '/' || (SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'dividends' AND column_name = 'source_key')")" "0/1"
 
 echo
 echo "모든 검증 통과"

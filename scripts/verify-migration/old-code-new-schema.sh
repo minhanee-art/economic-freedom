@@ -49,7 +49,7 @@ for test_file in $(cd "$WT" && ls src/test/*.db.test.ts); do
       node --import tsx --test --experimental-test-module-mocks "$test_file" >"$log" 2>&1); then
     passed+=("$test_file $(grep -E '^# pass' "$log" | awk '{print $3}')개")
   else
-    failed+=("$test_file")
+    failed+=("$test_file (pass $(grep -E '^# pass' "$log" | awk '{print $3}'), fail $(grep -E '^# fail' "$log" | awk '{print $3}'))")
     echo "✗ $test_file"
     grep -E '^not ok|^\s+(error|expected|actual):' "$log" | head -12 | sed 's/^/    /'
   fi

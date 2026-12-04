@@ -262,9 +262,13 @@ test("import: 매도는 원가를 SQL에서 차감하고 sell_items에 남긴다
   assert.equal(body.sellCount, 1);
   const [sell] = db.find("INSERT INTO sell_items");
   // 한 문장 안에서 INSERT 가 반영된 경우에만 수량·원가를 줄인다 (GREATEST(0, …) 설계는 그대로)
-  assert.match(sell.query, /UPDATE holdings SET shares = GREATEST\(0, shares - \?::int\) WHERE id IN \(SELECT holding_id FROM ins\)/);
-  assert.match(sell.query, /total_shares - \?/);
-  assert.match(sell.query, /holding_id IN \(SELECT holding_id FROM ins\) AND total_shares > 0/);
+  // 옛·새 수량 컬럼을 함께 줄이고, 원가는 잠근 원가 행으로 세운 계획(plan) 값을 옛·새 컬럼·매도 행 제거 원가에 함께 쓴다.
+  assert.match(sell.query, /SET shares = GREATEST\(0, shares - \?::int\), shares_dec = GREATEST\(0, shares_dec - \?::numeric\)\s+WHERE id IN \(SELECT holding_id FROM ins\)/);
+  assert.match(sell.query, /GREATEST\(0, cb\.s - \?::numeric\) AS new_shares/);
+  assert.match(sell.query, /WHERE cost_basis\.holding_id IN \(SELECT id FROM h\) AND cost_basis\.total_shares > 0/);
+  assert.match(sell.query, /WHERE cost_basis\.id = p\.id AND EXISTS \(SELECT 1 FROM ins\)/);
+  // 체결금액 4 × 55,000 = 220,000 (Decimal 문자열), 실제 결제액은 NULL
+  assert.ok(sell.values.includes("220000"));
 });
 
 test("import: 이미 있는 매도는 건수에 넣지 않고 중복으로 센다", async () => {
@@ -295,6 +299,36 @@ test("import: 같은 파일의 같은 종목·날짜 배당은 1건으로 줄인
   assert.equal(body.dividendCount, 1);
   assert.equal(body.dupSkipped, 1);
   assert.match(db.find("INSERT INTO dividends")[0].query, /ON CONFLICT \(holding_id, date\) DO NOTHING/);
+});
+
+test("import: 0002 적용 후에는 같은 날 배당 여러 줄을 각각 넣고, 줄마다 다시 가져와도 안전한 키를 붙인다", async () => {
+  const base = importHandler({ held: ["305050"] });
+  db.setHandler((query, values) => (query.includes("attname = 'source_key'") ? [{ ready: true }] : base(query, values)));
+
+  const body = await readJson<ImportBody>(
+    await importRoute.POST(
+      jsonRequest("POST", {
+        items: [
+          buy({ type: "배당", qty: 1, price: 0, amount: 15_000 }),
+          buy({ type: "배당", qty: 1, price: 0, amount: 15_000 }),
+          buy({ type: "배당", qty: 1, price: 0, amount: 3_000 }),
+        ],
+      })
+    )
+  );
+
+  assert.equal(body.dividendCount, 3);
+  assert.equal(body.dupSkipped, 0);
+  const inserts = db.find("INSERT INTO dividends");
+  assert.equal(inserts.length, 3);
+  for (const insert of inserts) {
+    assert.match(insert.query, /ON CONFLICT \(holding_id, source, source_key\) WHERE source_key IS NOT NULL DO NOTHING/);
+    assert.match(insert.query, /d\.source IS NULL/, "0002 이전 행이 같은 날 있으면 건너뛴다");
+    assert.ok(insert.values.includes("import"));
+  }
+  const date = buy({}).date;
+  const keys = inserts.map((insert) => insert.values.find((v) => typeof v === "string" && v.startsWith(`${date}|`)));
+  assert.deepEqual(keys, [`${date}|15000|0`, `${date}|15000|1`, `${date}|3000|0`]);
 });
 
 test("import: 이미 있는 배당(종목·날짜)은 건너뛴다", async () => {

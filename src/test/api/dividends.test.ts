@@ -69,8 +69,49 @@ test("POST: 보유 종목이면 등록하고 201을 돌려준다", async () => {
   assert.equal(response.status, 201);
   assert.deepEqual(await readJson(response), row);
 
+  // 마이그레이션 0002 전(source_key 컬럼 없음 — 가짜 DB 의 확인 쿼리가 빈 결과): 예전처럼 같은 날 행을 덮어쓴다.
+  // 금액은 옛 컬럼(amount)과 새 컬럼(amount_dec)에 같은 값을 쓴다.
   const [insert] = db.find("INSERT INTO dividends");
-  assert.deepEqual(insert.values, ["user-1", "acc-1", H1, 10_000, "2026-01-15", "1분기"]);
+  assert.deepEqual(insert.values, ["user-1", "acc-1", H1, 10_000, "10000", "2026-01-15", "1분기"]);
+  assert.match(insert.query, /ON CONFLICT \(holding_id, date\) DO UPDATE/);
+  assert.match(insert.query, /amount_dec = EXCLUDED\.amount_dec/);
+});
+
+test("POST: 0002 적용 후에는 같은 날이어도 항상 새 행(출처 manual, 키 없음)", async () => {
+  const row = { id: "d2", amount: 10_000, date: "2026-01-15", holding_name: "ACE 코스피" };
+  db.setHandler((query) => {
+    if (query.includes("attname = 'source_key'")) return [{ ready: true }];
+    if (query.includes("SELECT id FROM holdings")) return [{ id: H1 }];
+    if (query.includes("INSERT INTO dividends")) return [row];
+    return [];
+  });
+  const response = await dividends.POST(jsonRequest("POST", { holdingId: H1, amount: 10_000, date: "2026-01-15" }));
+  assert.equal(response.status, 201);
+  assert.deepEqual(await readJson(response), row);
+  const [insert] = db.find("INSERT INTO dividends");
+  assert.doesNotMatch(insert.query, /ON CONFLICT/);
+  assert.deepEqual(insert.values, ["user-1", "acc-1", H1, 10_000, "10000", "2026-01-15", null, "manual"]);
+});
+
+test("PATCH: id 로 지정한 행의 보낸 값만 고친다(금액은 옛·새 컬럼 함께)", async () => {
+  const D1 = "22222222-2222-4222-8222-222222222222";
+  const row = { id: D1, amount: 12_000, date: "2026-01-15", holding_name: "ACE 코스피" };
+  db.setHandler((query) => (query.includes("UPDATE dividends") ? [row] : []));
+  const response = await dividends.PATCH(jsonRequest("PATCH", { id: D1, amount: 12_000 }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await readJson(response), row);
+  const [update] = db.find("UPDATE dividends");
+  assert.deepEqual(update.values, [12_000, "12000", null, false, null, D1, "user-1", "acc-1"]);
+});
+
+test("PATCH: 잘못된 id 404, 바꿀 값이 없거나 잘못되면 400, 없는 행 404", async () => {
+  const D1 = "22222222-2222-4222-8222-222222222222";
+  assert.equal((await dividends.PATCH(jsonRequest("PATCH", { id: "x", amount: 1 }))).status, 404);
+  assert.equal((await dividends.PATCH(jsonRequest("PATCH", { id: D1 }))).status, 400);
+  assert.equal((await dividends.PATCH(jsonRequest("PATCH", { id: D1, amount: 10.5 }))).status, 400);
+  assert.equal((await dividends.PATCH(jsonRequest("PATCH", { id: D1, date: "2026-02-30" }))).status, 400);
+  db.setHandler(() => []);
+  assert.equal((await dividends.PATCH(jsonRequest("PATCH", { id: D1, memo: null }))).status, 404);
 });
 
 test("POST: 메모를 생략하면 NULL로 저장한다", async () => {
@@ -81,7 +122,7 @@ test("POST: 메모를 생략하면 NULL로 저장한다", async () => {
 
   await dividends.POST(jsonRequest("POST", { holdingId: H1, amount: 1_000, date: "2026-02-01" }));
   const [insert] = db.find("INSERT INTO dividends");
-  assert.equal(insert.values[5], null);
+  assert.equal(insert.values[6], null);
 });
 
 test("POST: 배당금이 0·음수·소수·범위 초과·숫자가 아니면 400", async () => {

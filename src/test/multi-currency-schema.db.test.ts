@@ -142,8 +142,10 @@ test("옛 API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼
   assert.deepEqual(sell, {
     quantity_dec: "3.00000000",
     price_dec: "1300.000000",
-    amount_dec: null,
-    removed_cost_dec: null,
+    // 이중 기록(PR2)부터 새 매도 행은 체결금액(3 × 1300)과 줄인 원가(15,500 × 3/15 = 3,100)를 남긴다.
+    // 실제 원화 결제액 합을 모르므로(NULL) 줄인 결제액도 NULL 이다.
+    amount_dec: "3900.0000",
+    removed_cost_dec: "3100.0000",
     removed_cost_krw: null,
     tax: null,
     currency_code: legacyCurrency,
@@ -182,7 +184,7 @@ test("API 응답 형식은 그대로다(새 컬럼이 섞이지 않는다)", { s
   assert.equal(purchases.records[0].purchase_items[0].cost, 60000);
 });
 
-test("배당: 옛 API 저장·같은 날 덮어쓰기 → amount_dec 동기화, 세전·세후는 모름", { skip }, async () => {
+test("배당: API 저장 → amount_dec 같은 값, 세전·세후는 모름, 같은 날 두 번 저장하면 두 건(0002)", { skip }, async () => {
   const holdingId = await createHoldingViaApi("SCHD", 1, 100, 100);
   for (const amount of [1500, 1700]) {
     const response = await dividendsRoute.POST(
@@ -192,20 +194,15 @@ test("배당: 옛 API 저장·같은 날 덮어쓰기 → amount_dec 동기화, 
     const body = (await response.json()) as Record<string, unknown>;
     assert.ok(!("amount_dec" in body) && !("currency_code" in body), "응답에 새 컬럼이 없어야 한다");
   }
-  const d = await one(
-    "SELECT amount, amount_dec::text, amount_basis, gross_amount, withholding_tax, net_amount, pay_fx_rate, received_krw FROM dividends WHERE holding_id = $1",
+  const { rows } = await db.pool.query(
+    "SELECT amount, amount_dec::text, amount_basis, gross_amount, withholding_tax, net_amount, pay_fx_rate, received_krw FROM dividends WHERE holding_id = $1 ORDER BY amount",
     [holdingId]
   );
-  assert.deepEqual(d, {
-    amount: 1700,
-    amount_dec: "1700.0000",
-    amount_basis: "unknown",
-    gross_amount: null,
-    withholding_tax: null,
-    net_amount: null,
-    pay_fx_rate: null,
-    received_krw: null,
-  });
+  const unknownTax = { amount_basis: "unknown", gross_amount: null, withholding_tax: null, net_amount: null, pay_fx_rate: null, received_krw: null };
+  assert.deepEqual(rows, [
+    { amount: 1500, amount_dec: "1500.0000", ...unknownTax },
+    { amount: 1700, amount_dec: "1700.0000", ...unknownTax },
+  ]);
 });
 
 test("트리거: 새 컬럼을 함께 지정하면 덮어쓰지 않고, 다른 통화 행은 건드리지 않는다", { skip }, async () => {

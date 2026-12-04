@@ -124,6 +124,41 @@ export async function deleteDividend(token: string, accountId: string, id: strin
   });
 }
 
+/** ETF 분배금 이력 한 건: 기준일(YYYY-MM-DD)과 주당 분배금(원). */
+export type Distribution = { date: string; perShareAmount: number };
+
+/**
+ * 종목코드의 분배금 이력(GET /api/market/etf-dividend). 서버가 네이버 ETF 분배금 이력을 대신 읽어 준다 —
+ * 국내 상장 ETF만 있고, 없거나 읽지 못하면 빈 배열이 온다. 계좌와 무관한 조회라 계좌 헤더를 보내지 않는다.
+ */
+export async function fetchDistributions(token: string, code: string): Promise<Distribution[]> {
+  const data = await apiRequest<{ distributions?: Array<{ date?: unknown; perShareAmount?: unknown }> }>(
+    `/api/market/etf-dividend?code=${encodeURIComponent(code)}`,
+    { token, fallbackError: "분배금 이력을 불러오지 못했습니다." }
+  );
+  return (Array.isArray(data.distributions) ? data.distributions : [])
+    .map((row) => ({ date: String(row.date ?? "").slice(0, 10), perShareAmount: Number(row.perShareAmount) || 0 }))
+    .filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.date) && row.perShareAmount > 0);
+}
+
+export type DividendBatchItem = { holdingId: string; amount: number; date: string; memo: string };
+
+/** 여러 배당 기록을 한 번에 저장한다(POST /api/dividends/batch). 같은 종목·날짜는 덮어쓴다. */
+export async function saveDividendBatch(
+  token: string,
+  accountId: string,
+  items: DividendBatchItem[]
+): Promise<{ inserted: number; updated: number }> {
+  const data = await apiRequest<{ inserted?: number; updated?: number }>(scoped("/api/dividends/batch", accountId), {
+    method: "POST",
+    token,
+    accountId,
+    fallbackError: "분배금 기록을 저장하지 못했습니다.",
+    body: { items },
+  });
+  return { inserted: Number(data.inserted) || 0, updated: Number(data.updated) || 0 };
+}
+
 /** 삭제하려는 매수 기록이 서버에 없음(404). 계좌 없음(404)과 구분하기 위한 별도 오류. */
 export class PurchaseNotFoundError extends Error {
   constructor(message: string) {

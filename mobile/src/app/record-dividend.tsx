@@ -7,8 +7,9 @@ import { createDividend, deleteDividend, listDividends } from "@/api/records";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows } from "@/components/Card";
+import { DividendAutoFetch } from "@/components/DividendAutoFetch";
 import { DateField, TextField } from "@/components/Field";
-import { EmojiLine } from "@/components/InfoTip";
+import { EmojiLine, EmojiList } from "@/components/InfoTip";
 import { FormError, Notice, StatusMessage } from "@/components/Parts";
 import { HoldingPicker, RecordAccountBanner } from "@/components/RecordParts";
 import { usePortfolioSummary } from "@/hooks/usePortfolioSummary";
@@ -21,6 +22,8 @@ import { formatKRWFull } from "@/utils/format";
 import { parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
 type Errors = { holding?: string; amount?: string; date?: string };
+
+const RECENT_LIMIT = 10;
 
 export default function RecordDividendScreen() {
   const { summary, session, accounts, selectedAccountId, isLoading, error: loadError, refresh } = usePortfolioSummary();
@@ -40,8 +43,13 @@ export default function RecordDividendScreen() {
   const holdings = useMemo(() => summary?.holdings ?? [], [summary]);
   const holding = holdings.find((item) => item.id === holdingId) ?? null;
   const noHoldings = summary != null && holdings.length === 0;
-  // 다른 계좌에서 불러온 목록은 보여주지 않는다.
-  const records = loaded && loaded.accountId === selectedAccountId ? loaded.list : [];
+  // 다른 계좌에서 불러온 목록은 보여주지 않는다. 화면에는 최근 10건만 보이고, 전체는 '이미 기록 있음' 판정에 쓴다.
+  const allRecords = useMemo(() => (loaded && loaded.accountId === selectedAccountId ? loaded.list : []), [loaded, selectedAccountId]);
+  const records = allRecords.slice(0, RECENT_LIMIT);
+  const recordedDates = useMemo(
+    () => new Set(allRecords.filter((r) => r.holdingId === holdingId).map((r) => r.date)),
+    [allRecords, holdingId]
+  );
   const account = accounts.find((item) => item.id === selectedAccountId);
 
   const clearError = (key: keyof Errors) => {
@@ -66,7 +74,7 @@ export default function RecordDividendScreen() {
   const loadRecords = useCallback(async () => {
     if (!session || !selectedAccountId) return;
     try {
-      setLoaded({ accountId: selectedAccountId, list: (await listDividends(session.token, selectedAccountId)).slice(0, 10) });
+      setLoaded({ accountId: selectedAccountId, list: await listDividends(session.token, selectedAccountId) });
       setRecordsError("");
     } catch (err) {
       if (await handleAuthErrors(err, session.token)) return;
@@ -141,11 +149,21 @@ export default function RecordDividendScreen() {
     });
   };
 
-  const hasSameDay = !!holding && records.some((r) => r.holdingId === holding.id && r.date === date.trim());
+  const hasSameDay = recordedDates.has(date.trim());
+
+  const handleAutoSaved = async (message: string) => {
+    setError("");
+    setDone(message);
+    notifyPortfolioChanged();
+    await loadRecords();
+  };
 
   return (
     <AppShell refreshing={isLoading} onRefresh={refresh}>
-      <EmojiLine emoji="💸" size="sm">이미 받은 배당을 기록합니다.</EmojiLine>
+      <EmojiList>
+        <EmojiLine emoji="💸" size="sm">이미 받은 배당을 기록합니다.</EmojiLine>
+        <EmojiLine emoji="🔎" size="sm">ETF는 종목을 고르면 분배금 조회 가능</EmojiLine>
+      </EmojiList>
 
       <RecordAccountBanner account={account} />
       {loadError && !summary ? <FormError>{loadError}</FormError> : null}
@@ -164,6 +182,15 @@ export default function RecordDividendScreen() {
       {/* 종목이 없는 계좌는 위의 빈 상태(종목 추가)만 보인다 — 고를 종목이 없는데 입력칸·저장 버튼을 두지 않는다. */}
       {noHoldings ? null : (
         <>
+          <DividendAutoFetch
+            holding={holding}
+            token={session?.token ?? null}
+            accountId={selectedAccountId}
+            recordedDates={recordedDates}
+            disabled={isSubmitting || deletingId !== null}
+            onSaved={handleAutoSaved}
+            onAuthError={handleAuthErrors}
+          />
           <TextField
             label="수령 금액(원)"
             info="세금을 뗀 뒤 계좌에 실제로 들어온 금액을 적습니다."

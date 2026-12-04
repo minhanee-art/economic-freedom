@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "family.pension.plan",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#1c1e54",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -34,7 +34,10 @@
               "pathPrefix": "/app-auth/google"
             }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ],
       "predictiveBackGestureEnabled": false,

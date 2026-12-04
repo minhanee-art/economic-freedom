@@ -221,7 +221,9 @@ check_eq() { # 설명, 실제, 기대
   if [ "$2" = "$3" ]; then echo "  OK   $1"; else echo "  FAIL $1: $2 (기대 $3)" >&2; exit 1; fi
 }
 dump_schema legacy > "$WORK/schema-before-0002.sql"
-node "$CHECK" capture --database-url "$LEGACY_URL" --out "$WORK/before-0002.json" | tail -1
+echo "-- 0002 기준값 기록(읽기 전용) — 0001 이 적용된 DB 라 0001 사전 점검은 건너뛰고 0002 사전 점검만 보인다"
+node "$CHECK" capture --database-url "$LEGACY_URL" --out "$WORK/before-0002.json" | sed -n '/^사전 점검/,$p'
+node "$CHECK" capture --database-url "$LEGACY_URL" | grep -qE "^ +(WARN|FAIL) " && { echo "  FAIL 0002 기준값 기록에 경고가 있다" >&2; exit 1; } || echo "  OK   0002 기준값 기록에 경고 없음"
 DIV_SUM_BEFORE="$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")"
 node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run
 node "$MIGRATE" up --database-url "$LEGACY_URL"

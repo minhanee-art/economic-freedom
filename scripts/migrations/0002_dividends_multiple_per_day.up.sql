@@ -23,6 +23,8 @@
 -- 되돌리기: 0002_dividends_multiple_per_day.down.sql (같은 종목·같은 날 배당이 2건 이상이면 멈춘다)
 
 -- ── 0. 출발 스키마 사전 검사 ───────────────────────────────────────────
+-- scripts/verify-migration/check.mjs capture 가 아래 표시 줄 사이 블록을 READ ONLY 로 그대로 실행해 미리 보여 준다.
+-- >>> precheck
 DO $$
 DECLARE
   problems TEXT[] := ARRAY[]::TEXT[];
@@ -51,6 +53,7 @@ BEGIN
     RAISE EXCEPTION '0002 사전 검사 실패: %', array_to_string(problems, '; ');
   END IF;
 END $$;
+-- <<< precheck
 
 -- ── 1. UNIQUE (holding_id, date) 제거 ─────────────────────────────────
 -- 이름에 기대지 않고 "dividends 의 (holding_id, date) 두 컬럼 유니크 제약"을 찾아 지운다

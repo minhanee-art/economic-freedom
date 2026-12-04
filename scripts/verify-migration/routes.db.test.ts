@@ -1,6 +1,6 @@
 // verify-migration.sh (마) 단계 — 마이그레이션을 적용한 "기존 데이터 복제본"에서 실제 API 라우트 핸들러를 호출해
 // 옛 코드가 옛 INTEGER 컬럼만 써도 새 NUMERIC 컬럼이 따라가는지 확인한다. 라우트의 SQL 을 그대로 실행한다.
-//   - 충돌을 일으키는 upsert: 보유 중복 코드(409), 배당 같은 날 두 번(0002 전 덮어쓰기·0002 뒤 두 건), 가져오기 재실행
+//   - 충돌을 일으키는 upsert: 보유 중복 코드(409), 배당 같은 날 두 번(덮어쓰기)·0002 뒤 mode add, 가져오기 재실행
 //   - 매수(일괄)·즉시 매수·평균원가 매도·평단 수정·현재가 수정·매수 기록 삭제·가져오기(import)
 //   - danger 초기화(매수 기록 전체·배당 전체), 자녀 보유 추가·수정
 //   - 계좌 삭제 CASCADE(계좌 삭제 라우트는 없어 DB 의 DELETE 로), 회원 탈퇴(DELETE /api/me) CASCADE
@@ -151,12 +151,18 @@ test("실제 라우트로 쓴 뒤에도 새 컬럼 = 옛 컬럼", { skip }, asyn
   await call("평단·수량 수정", holdings.PATCH(authRequest("PATCH", { url: "https://pension.test/api/holdings", body: { id: AAPL, shares: 5, avg_price: 231234 }, headers: withAccount(ACC_MAIN) })), 200);
   await call("현재가 수정", holdings.PATCH(authRequest("PATCH", { url: "https://pension.test/api/holdings", body: { id: vti, current_price: 312345 }, headers: withAccount(ACC_MAIN) })), 200);
 
-  // 배당 같은 날 두 번 — 0002 전에는 덮어쓰기(ON CONFLICT (holding_id, date) DO UPDATE), 0002 뒤에는 두 건
+  // 배당 같은 날 두 번(옵션 없는 POST — 배포된 앱 방식) — 0002 전후 모두 덮어쓰기. 0002 뒤에는 mode "add" 로만 같은 날 추가.
   const after0002 = (await count("SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_name = 'dividends' AND column_name = 'source_key'")) === 1;
   await call("배당 저장", dividends.POST(post("/api/dividends", { holdingId: KODEX, amount: 4000, date: "2026-11-30" })), 201);
-  await call("배당 같은 날 두 번째", dividends.POST(post("/api/dividends", { holdingId: KODEX, amount: 4100, date: "2026-11-30" })), 201);
+  await call("배당 같은 날 덮어쓰기", dividends.POST(post("/api/dividends", { holdingId: KODEX, amount: 4100, date: "2026-11-30" })), 201);
   assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE holding_id = $1 AND date = '2026-11-30' AND amount_dec = 4100", [KODEX]), 1);
-  assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE holding_id = $1 AND date = '2026-11-30'", [KODEX]), after0002 ? 2 : 1);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE holding_id = $1 AND date = '2026-11-30'", [KODEX]), 1);
+  if (after0002) {
+    const add = { holdingId: KODEX, amount: 900, date: "2026-11-30", mode: "add", requestKey: "verify-add-1" };
+    await call("같은 날 추가(mode add)", dividends.POST(post("/api/dividends", add)), 201);
+    await call("같은 요청 키 재전송", dividends.POST(post("/api/dividends", add)), 200);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE holding_id = $1 AND date = '2026-11-30'", [KODEX]), 2);
+  }
 
   // 정확히 되돌릴 수 없는 옛 기록(뒤에 매수·매도가 있음)은 409 로 거절하고 아무것도 바꾸지 않는다
   await call("매수 기록 삭제 거절", purchaseItem.DELETE(authRequest("DELETE", { url: `https://pension.test/api/purchases/${RECORD_2}`, headers: withAccount(ACC_MAIN) }), { params: Promise.resolve({ id: RECORD_2 }) }), 409);

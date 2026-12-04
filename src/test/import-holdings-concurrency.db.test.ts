@@ -215,7 +215,9 @@ test("가져오기: 한 번 더 가져오면 아무것도 바뀌지 않는다 (�
 
   const body = await (await importItems(items)).json();
   assert.equal(body.buyCount + body.sellCount + body.dividendCount, 0);
-  assert.equal(body.dupSkipped, 3);
+  // 매수·매도는 중복으로 건너뛴다. 거래 식별자 없는 배당은 조용히 건너뛰지 않고 '확인 필요'로 돌려준다(0002 뒤).
+  assert.equal(body.dupSkipped, 2);
+  assert.deepEqual(body.needsReview.map((r: { date: string; amount: number }) => [r.date, r.amount]), [["2026-03-01", 700]]);
   assert.deepEqual(await state(), first);
   assert.equal(first.shares, 8);
 });

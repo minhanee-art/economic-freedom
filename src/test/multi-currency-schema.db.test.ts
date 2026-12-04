@@ -184,7 +184,7 @@ test("API 응답 형식은 그대로다(새 컬럼이 섞이지 않는다)", { s
   assert.equal(purchases.records[0].purchase_items[0].cost, 60000);
 });
 
-test("배당: API 저장 → amount_dec 같은 값, 세전·세후는 모름, 같은 날 두 번 저장하면 두 건(0002)", { skip }, async () => {
+test("배당: API 저장 → amount_dec 같은 값, 세전·세후는 모름, 옵션 없이 같은 날 두 번 저장하면 덮어쓰기(배포된 앱 계약)", { skip }, async () => {
   const holdingId = await createHoldingViaApi("SCHD", 1, 100, 100);
   for (const amount of [1500, 1700]) {
     const response = await dividendsRoute.POST(
@@ -199,10 +199,7 @@ test("배당: API 저장 → amount_dec 같은 값, 세전·세후는 모름, �
     [holdingId]
   );
   const unknownTax = { amount_basis: "unknown", gross_amount: null, withholding_tax: null, net_amount: null, pay_fx_rate: null, received_krw: null };
-  assert.deepEqual(rows, [
-    { amount: 1500, amount_dec: "1500.0000", ...unknownTax },
-    { amount: 1700, amount_dec: "1700.0000", ...unknownTax },
-  ]);
+  assert.deepEqual(rows, [{ amount: 1700, amount_dec: "1700.0000", ...unknownTax }]);
 });
 
 test("트리거: 새 컬럼을 함께 지정하면 덮어쓰지 않고, 다른 통화 행은 건드리지 않는다", { skip }, async () => {

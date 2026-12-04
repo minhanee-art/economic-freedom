@@ -18,10 +18,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-const UP_SQL_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations", "0001_multi_currency_foundation.up.sql");
+const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
+const UP_SQL_PATH = join(MIGRATIONS_DIR, "0001_multi_currency_foundation.up.sql");
+const UP_0002_SQL_PATH = join(MIGRATIONS_DIR, "0002_dividends_multiple_per_day.up.sql");
 /** up 파일의 사전 검사 블록(표시 줄 사이) — capture 가 READ ONLY 로 그대로 실행한다 */
-function precheckSql() {
-  const text = readFileSync(UP_SQL_PATH, "utf8");
+function precheckSql(path = UP_SQL_PATH) {
+  const text = readFileSync(path, "utf8");
   const begin = text.indexOf("-- >>> precheck\n");
   const end = text.indexOf("-- <<< precheck\n");
   if (begin < 0 || end < begin) throw new Error("up 파일에서 사전 검사 블록을 찾지 못했습니다.");
@@ -68,7 +70,8 @@ const MUST_BE_NULL = {
   holdings: ["instrument_id"],
   cost_basis: ["total_settled_krw"],
   purchase_items: ["fx_rate", "fx_rate_id", "settled_krw", "fee", "fx_source"],
-  sell_items: ["amount_dec", "fx_rate", "fx_rate_id", "settled_krw", "fee", "fx_source", "removed_cost_dec", "removed_cost_krw", "tax"],
+  // amount_dec(체결금액)·removed_cost_dec(줄인 원가)는 이중 기록 코드(PR2)가 새 매도 행에 쓴다 — 아래 PR2_SELL_CHECKS 로 본다.
+  sell_items: ["fx_rate", "fx_rate_id", "settled_krw", "fee", "fx_source", "removed_cost_krw", "tax"],
   dividends: ["gross_amount", "withholding_tax", "net_amount", "pay_fx_rate", "pay_fx_rate_id", "received_krw"],
   child_holdings: ["instrument_id"],
 };
@@ -82,10 +85,16 @@ const OTHER_NEW_COLUMNS = {
   child_holdings: ["currency_code"],
   portfolio_value_snapshots: ["currency_code", "fx_missing"],
 };
+/** 이중 기록 코드가 쓰는 매도 행 컬럼 — 옛 행은 NULL, 새 행은 체결금액 = 수량 × 단가, 줄인 원가 ≥ 0 */
+const PR2_WRITTEN = { sell_items: ["amount_dec", "removed_cost_dec"] };
+const PR2_SELL_CHECKS = [
+  ["sell_items 체결금액(amount_dec) = 수량 × 단가 (값이 있는 행)", "SELECT COUNT(*)::int AS n FROM sell_items WHERE amount_dec IS NOT NULL AND amount_dec <> quantity::numeric * price"],
+  ["sell_items 줄인 원가(removed_cost_dec) ≥ 0, 체결금액 없이 생기지 않음", "SELECT COUNT(*)::int AS n FROM sell_items WHERE removed_cost_dec < 0 OR (removed_cost_dec IS NOT NULL AND amount_dec IS NULL)"],
+];
 const NEW_COLUMNS = Object.fromEntries(
   Object.keys(OTHER_NEW_COLUMNS).map((t) => [
     t,
-    [...OTHER_NEW_COLUMNS[t], ...(PAIRS[t] ?? []).map(([, n]) => n), ...(MUST_BE_NULL[t] ?? [])],
+    [...OTHER_NEW_COLUMNS[t], ...(PAIRS[t] ?? []).map(([, n]) => n), ...(MUST_BE_NULL[t] ?? []), ...(PR2_WRITTEN[t] ?? [])],
   ])
 );
 /** API 가 나열해 돌려주는 옛 컬럼(refactor 커밋) — 운영 DB 에 다른 컬럼이 더 있으면 응답에서 빠지므로 알린다 */
@@ -281,18 +290,22 @@ async function capture(args) {
         )
       ).rows.map((r) => [r.t, Number(r.bytes)])
     );
-    await client.query("SAVEPOINT precheck");
-    let precheck = { ok: true, message: "" };
-    try {
-      await client.query(precheckSql());
-    } catch (error) {
-      precheck = { ok: false, message: error.message };
-      await client.query("ROLLBACK TO SAVEPOINT precheck");
-    }
-    const objects = await migrationObjects(client);
     const migrations = tables.includes("schema_migrations")
       ? (await client.query("SELECT version FROM schema_migrations ORDER BY 1")).rows.map((r) => r.version)
       : [];
+    // 0001 이 이미 적용된 DB(0002 를 적용하기 전 기준값 기록)는 0001 사전 점검 대신 0002 사전 점검만 한다.
+    const precheckVersion = migrations.includes("0001") ? (migrations.includes("0002") ? null : "0002") : "0001";
+    await client.query("SAVEPOINT precheck");
+    let precheck = { ok: true, message: "", version: precheckVersion };
+    if (precheckVersion) {
+      try {
+        await client.query(precheckSql(precheckVersion === "0001" ? UP_SQL_PATH : UP_0002_SQL_PATH));
+      } catch (error) {
+        precheck = { ok: false, message: error.message, version: precheckVersion };
+        await client.query("ROLLBACK TO SAVEPOINT precheck");
+      }
+    }
+    const objects = await migrationObjects(client);
     const aggregates = precheck.ok ? await runAggregates(client, "legacy") : {};
     return { capturedAt: new Date().toISOString(), serverVersion: version, tables: perTable, sizes, precheck, aggregates, objects, migrations };
   });
@@ -308,6 +321,23 @@ async function capture(args) {
     else console.log(`  ${table.padEnd(34)} 행 ${String(info.rows).padStart(8)}  크기 ${(snapshot.sizes[table] / 1024).toFixed(0).padStart(8)} KiB`);
   }
   console.log("사전 점검");
+  const pv = snapshot.precheck.version;
+  if (pv !== "0001") {
+    // 0001 은 이미 적용됨 — 0001 출발 스키마 점검(새 객체가 아직 없는지, API 나열 컬럼)은 해당 없음
+    ok(`0001 은 이미 적용됨(schema_migrations) — 0001 사전 점검은 건너뛴다`);
+    if (pv === null) ok("0002 도 이미 적용됨 — 사전 점검 없음");
+    else if (snapshot.precheck.ok) ok("0002 사전 검사 통과(dividends 표·holding_id·date 컬럼, 새 컬럼 타입)");
+    else fail(`0002 사전 검사 실패 — 이 DB 에 0002 up 을 돌리면 아무것도 바꾸지 않고 멈춘다: ${snapshot.precheck.message}`);
+    const [{ n: sameDay }] = await withReadOnly(args.url, async (client) =>
+      (await client.query("SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM dividends GROUP BY holding_id, date HAVING COUNT(*) > 1) d")).rows
+    );
+    if (pv === "0002") ok(`같은 종목·같은 날 배당 여러 건: ${sameDay}곳(0002 전이면 0 이어야 한다)`);
+    if (args.out) {
+      writeFileSync(args.out, JSON.stringify(snapshot, null, 2));
+      console.log(`저장: ${args.out}`);
+    }
+    return;
+  }
   if (snapshot.precheck.ok) ok("0001 사전 검사 통과(지원하는 출발 스키마)");
   else fail(`0001 사전 검사 실패 — 이 DB 에 up 을 돌리면 아무것도 바꾸지 않고 멈춘다: ${snapshot.precheck.message}`);
   for (const table of RUNTIME_TABLES) {
@@ -407,6 +437,10 @@ async function check(args) {
       if (rows[0].n === 0) ok(`${table}: ${columns.join(", ")} 모두 NULL(지어낸 값 없음)`);
       else fail(`${table}: NULL 이어야 할 컬럼에 값이 있는 행 ${rows[0].n}개`);
     }
+    for (const [label, query] of PR2_SELL_CHECKS) {
+      const [{ n }] = (await client.query(query)).rows;
+      expectEqual(label, n, 0);
+    }
     const [{ legacy }] = (await client.query("SELECT mc_legacy_currency_code() AS legacy")).rows;
     for (const table of Object.keys(OTHER_NEW_COLUMNS)) {
       const { rows } = await client.query(`SELECT COUNT(*)::int AS n FROM ${quoteIdent(table)} WHERE currency_code IS DISTINCT FROM $1`, [legacy]);
@@ -426,6 +460,22 @@ async function check(args) {
     const { rows: applied } = await client.query("SELECT version FROM schema_migrations ORDER BY 1").catch(() => ({ rows: [] }));
     if (applied.some((r) => r.version === "0001")) ok("schema_migrations 에 0001 기록이 있다");
     else warn("schema_migrations 에 0001 기록이 없다(마이그레이션 도구 없이 적용했나?)");
+    if (applied.some((r) => r.version === "0002")) {
+      const [row] = (
+        await client.query(`
+          SELECT (SELECT COUNT(*)::int FROM pg_constraint WHERE conrelid = 'dividends'::regclass AND contype = 'u') AS uniques,
+                 (SELECT COUNT(*)::int FROM information_schema.columns WHERE table_name = 'dividends' AND column_name IN ('source', 'source_key')) AS cols,
+                 (SELECT COUNT(*)::int FROM pg_indexes WHERE tablename = 'dividends' AND indexname IN ('idx_dividends_source_key', 'idx_dividends_holding_date')) AS idx,
+                 (SELECT COUNT(*)::int FROM dividends WHERE source_key IS NOT NULL AND source IS NULL) AS orphan_keys
+        `)
+      ).rows;
+      expectEqual("0002: dividends UNIQUE (holding_id, date) 없음·source/source_key 컬럼·인덱스 있음·출처 없는 키 없음", row, { uniques: 0, cols: 2, idx: 2, orphan_keys: 0 });
+      if (before.migrations && !before.migrations.includes("0002")) {
+        const [{ n }] = (await client.query("SELECT COUNT(*)::int AS n FROM dividends WHERE source IS NOT NULL OR source_key IS NOT NULL")).rows;
+        if (n === 0) ok("0002: 기존 배당 행의 source·source_key 는 모두 NULL(지어낸 출처 없음)");
+        else warn(`0002: 출처가 있는 배당 ${n}행 — 0002 뒤에 새 코드가 저장한 행이면 정상(기준값 뒤 쓰기)`);
+      }
+    }
   });
 }
 

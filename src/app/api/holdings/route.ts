@@ -6,6 +6,7 @@ import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { inferHoldingClassification, normalizePortfolioCategory } from "@/lib/holding-classification";
 import { dual, dualProduct } from "@/lib/dual-write";
+import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 
 const INT_MAX = 2_147_483_647;
 
@@ -268,7 +269,15 @@ export async function PATCH(request: Request) {
   }
 
   if (queries.length > 0) {
-    const results = (await sql.transaction(queries)) as Record<string, unknown>[][];
+    // 잠금 순서는 보유(holdings) → 원가(cost_basis)다(수량 수정: UPDATE holdings 다음 원가, 평단만: h FOR UPDATE 다음 원가).
+    // 교착(40P01)이면 트랜잭션 전체가 되돌려지므로 다시 실행하고, 그래도 안 되면 409 로 다시 시도하라고 알린다.
+    let results: Record<string, unknown>[][];
+    try {
+      results = (await withDeadlockRetry(() => sql.transaction(queries))) as Record<string, unknown>[][];
+    } catch (err) {
+      if (isDeadlock(err)) return deadlockResponse();
+      throw err;
+    }
     if (existsIndex >= 0) {
       const head = results[existsIndex]?.[0];
       if (avgOnly) {

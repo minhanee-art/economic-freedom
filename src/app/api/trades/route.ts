@@ -20,6 +20,7 @@ import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { checkRecordDate, INT_MAX, isUuid, todayKstDateKey, toPositiveInt } from "@/lib/record-validation";
 import { dual, dualProduct, type DualValue } from "@/lib/dual-write";
+import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 
 type TradeAction = "buy" | "sell";
 
@@ -84,49 +85,56 @@ export async function POST(request: Request) {
     }
 
     const recordId = randomUUID();
-    const queries: ReturnType<typeof sql>[] = [];
-    queries.push(sql`
-      INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
-      VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, ${totalAmount.legacy}, 0, ${totalAmount.dec})
-    `);
-    // 실제 원화 결제액(settled_krw)은 입력받지 않는다 → NULL. 원가의 결제액 합도 하나라도 모르면 NULL 이 된다.
-    queries.push(sql`
-      INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
-                                  quantity_dec, price_dec, amount_dec)
-      VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, ${qty.legacy}, ${roundedPrice.legacy}, ${totalAmount.legacy},
-              ${qty.dec}, ${roundedPrice.dec}, ${totalAmount.dec})
-    `);
-    queries.push(sql`
-      UPDATE holdings
-      SET shares = shares + ${qty.legacy}, current_price = ${roundedPrice.legacy},
-          shares_dec = shares_dec + ${qty.dec}::numeric, current_price_dec = ${roundedPrice.dec}
-      WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
-    `);
-    queries.push(sql`
-      INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
-                              total_cost_dec, total_shares_dec, total_settled_krw)
-      VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalAmount.legacy}, ${qty.legacy},
-              ${totalAmount.dec}, ${qty.dec}, NULL)
-      ON CONFLICT (user_id, holding_id)
-      DO UPDATE SET total_cost = cost_basis.total_cost + EXCLUDED.total_cost,
-                    total_shares = cost_basis.total_shares + EXCLUDED.total_shares,
-                    total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
-                    total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
-                    total_settled_krw = NULL,
-                    account_id = EXCLUDED.account_id
-    `);
-    queries.push(sql`
-      UPDATE purchase_records
-      SET total_value_after = (
-        SELECT COALESCE(SUM(h.shares * h.current_price), 0)
-        FROM holdings h WHERE h.user_id = ${session.userId} AND h.account_id = ${accountId}
-      )
-      WHERE id = ${recordId}
-    `);
+    // 교착으로 다시 실행할 수 있도록 문장 목록을 함수로 만든다(실패한 트랜잭션은 아무것도 반영하지 않는다).
+    // 잠금 순서: 보유(holdings) → 원가(cost_basis).
+    const buildQueries = () => {
+      const queries: ReturnType<typeof sql>[] = [];
+      queries.push(sql`
+        INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
+        VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, ${totalAmount.legacy}, 0, ${totalAmount.dec})
+      `);
+      // 실제 원화 결제액(settled_krw)은 입력받지 않는다 → NULL. 원가의 결제액 합도 하나라도 모르면 NULL 이 된다.
+      queries.push(sql`
+        INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
+                                    quantity_dec, price_dec, amount_dec)
+        VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, ${qty.legacy}, ${roundedPrice.legacy}, ${totalAmount.legacy},
+                ${qty.dec}, ${roundedPrice.dec}, ${totalAmount.dec})
+      `);
+      queries.push(sql`
+        UPDATE holdings
+        SET shares = shares + ${qty.legacy}, current_price = ${roundedPrice.legacy},
+            shares_dec = shares_dec + ${qty.dec}::numeric, current_price_dec = ${roundedPrice.dec}
+        WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
+      `);
+      queries.push(sql`
+        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
+                                total_cost_dec, total_shares_dec, total_settled_krw)
+        VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalAmount.legacy}, ${qty.legacy},
+                ${totalAmount.dec}, ${qty.dec}, NULL)
+        ON CONFLICT (user_id, holding_id)
+        DO UPDATE SET total_cost = cost_basis.total_cost + EXCLUDED.total_cost,
+                      total_shares = cost_basis.total_shares + EXCLUDED.total_shares,
+                      total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
+                      total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
+                      total_settled_krw = NULL,
+                      account_id = EXCLUDED.account_id
+      `);
+      queries.push(sql`
+        UPDATE purchase_records
+        SET total_value_after = (
+          SELECT COALESCE(SUM(h.shares * h.current_price), 0)
+          FROM holdings h WHERE h.user_id = ${session.userId} AND h.account_id = ${accountId}
+        )
+        WHERE id = ${recordId}
+      `);
+
+      return queries;
+    };
 
     try {
-      await sql.transaction(queries);
+      await withDeadlockRetry(() => sql.transaction(buildQueries()));
     } catch (err) {
+      if (isDeadlock(err)) return deadlockResponse();
       return NextResponse.json({ error: (err as Error).message }, { status: 500 });
     }
   }
@@ -169,6 +177,8 @@ type SellResult = { ok: true } | { ok: false; response: NextResponse };
  * 보유 수량 검사와 매도 반영을 한 SQL 문으로 처리한다.
  * - held: 보유 행을 FOR UPDATE로 잠근다. 동시 매도는 여기서 기다렸다가, 앞 요청이 커밋한 뒤의 최신 수량을 읽는다.
  * - ok: 잠근 최신 수량이 매도 수량 이상일 때만 참 — 아래 INSERT/UPDATE는 모두 ok.ok 조건으로만 실행된다.
+ * - 잠금 순서는 보유 → 원가다(cb 가 held 를 참조하므로 held 가 먼저 실행된다). 다른 경로도 같은 순서를 쓴다.
+ *   교착(40P01)이 나면 문장 전체가 되돌려지므로 다시 실행하고, 그래도 안 되면 409 로 다시 시도하라고 알린다.
  * - cb/plan: 원가 행도 FOR UPDATE로 잠그고(최신 값) 새 원가를 한 번 계산한다. 평균원가 비율로 줄이고
  *   (C − C·q/S 를 원본 통화 자릿수로 반올림), 수량이 0이 되면 원가도 0으로 맞춘다. 원화 결제액 합 K 도 같은 비율로
  *   원 단위까지 줄이고, K 가 NULL 이면 NULL 로 둔다. 옛 컬럼·새 컬럼·매도 행의 제거 원가가 모두 이 한 계산에서 나온다.
@@ -177,7 +187,7 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
   const { userId, accountId, holdingId, quantity, price, amount, date } = input;
   let result: Record<string, unknown> | undefined;
   try {
-    [result] = await sql`
+    [result] = await withDeadlockRetry(() => sql`
       WITH held AS (
         SELECT id, code, name, shares
         FROM holdings
@@ -239,8 +249,9 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
         (SELECT shares FROM held) AS shares,
         (SELECT COUNT(*) FROM ins)::int AS sold,
         (SELECT COUNT(*) FROM upd_h)::int AS updated
-    `;
+    `);
   } catch (err) {
+    if (isDeadlock(err)) return { ok: false, response: deadlockResponse() };
     return { ok: false, response: NextResponse.json({ error: (err as Error).message }, { status: 500 }) };
   }
 

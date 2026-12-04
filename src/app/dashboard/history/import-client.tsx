@@ -113,11 +113,21 @@ export function ImportClient({ holdings, onClose }: Props) {
       if (data.autoAdded?.length > 0) {
         msg += ` (새 종목 자동 추가: ${data.autoAdded.join(", ")})`;
       }
+      // 확인 필요: 같은 날 겹칠 수 있는 배당이 이미 있어 넣지 않은 줄 — 사람이 보고 직접 추가할지 정한다
+      const review = (data.needsReview ?? []) as { date: string; name: string; code: string; amount: number; reason: string }[];
+      if (review.length > 0) {
+        msg += ` 확인 필요 ${review.length}건(넣지 않음): ` +
+          review.map((r) => `${r.date} ${r.name || r.code} ${r.amount.toLocaleString("ko-KR")}원 — ${r.reason}`).join("; ");
+      }
       setResult(msg);
-      setTimeout(() => {
+      if (review.length === 0) {
+        setTimeout(() => {
+          router.refresh();
+          onClose();
+        }, 2000);
+      } else {
         router.refresh();
-        onClose();
-      }, 2000);
+      }
     } catch (err) {
       setError(`가져오기 실패: ${(err as Error).message}`);
     } finally {

@@ -24,6 +24,7 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { isUuid } from "@/lib/record-validation";
+import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 
 type Conflict = {
   holdingId: string;
@@ -50,112 +51,122 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   // 다른 사용자·다른 계좌의 기록과 같은 응답(404) — 존재 여부를 드러내지 않는다
   if (!isUuid(id)) return NextResponse.json({ error: "매수 기록을 찾을 수 없습니다." }, { status: 404 });
 
-  const [result] = await sql`
-    WITH rec AS (
-      SELECT id, date, created_at
-      FROM purchase_records
-      WHERE id = ${id} AND user_id = ${userId} AND account_id = ${accountId}
-      FOR UPDATE
-    ),
-    items AS (
-      SELECT pi.holding_id,
-             MAX(pi.code) AS code,
-             MAX(pi.name) AS name,
-             SUM(pi.quantity)::bigint AS quantity,
-             SUM(pi.cost)::bigint AS cost,
-             SUM(pi.quantity_dec) AS quantity_dec,
-             SUM(pi.amount_dec) AS cost_dec,
-             CASE WHEN COUNT(*) = COUNT(pi.settled_krw) THEN SUM(pi.settled_krw) END AS settled_krw
-      FROM purchase_items pi
-      JOIN rec ON pi.record_id = rec.id
-      GROUP BY pi.holding_id
-    ),
-    locked_h AS (
-      SELECT h.id, h.shares
-      FROM holdings h
-      WHERE h.id IN (SELECT holding_id FROM items) AND h.user_id = ${userId} AND h.account_id = ${accountId}
-      FOR UPDATE
-    ),
-    locked_cb AS (
-      SELECT cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw
-      FROM cost_basis cb
-      WHERE cb.holding_id IN (SELECT holding_id FROM items) AND cb.user_id = ${userId}
-      FOR UPDATE
-    ),
-    plan AS (
-      SELECT i.holding_id, i.code, i.name, i.quantity, i.cost, i.quantity_dec,
-             cb.total_shares_dec - i.quantity_dec AS new_shares,
-             CASE WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0 ELSE cb.total_cost_dec - i.cost_dec END AS new_cost,
-             CASE WHEN cb.total_settled_krw IS NULL OR i.settled_krw IS NULL THEN NULL
-                  WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0
-                  WHEN cb.total_settled_krw - i.settled_krw < 0 THEN NULL
-                  ELSE cb.total_settled_krw - i.settled_krw END AS new_krw,
-             CASE
-               WHEN EXISTS (
-                 SELECT 1 FROM sell_items s, rec
-                 WHERE s.holding_id = i.holding_id AND s.user_id = ${userId}
-                   AND (s.date >= rec.date OR s.created_at >= rec.created_at)
-               ) THEN 'sold_after'
-               WHEN h.id IS NULL OR h.shares < i.quantity THEN 'shares_short'
-               WHEN cb.holding_id IS NULL
-                 OR cb.total_shares < i.quantity
-                 OR cb.total_cost < i.cost
-                 -- 수량이 남는데 원가가 0 이하가 되면 평단이 깨진다
-                 OR (cb.total_shares > i.quantity AND cb.total_cost <= i.cost) THEN 'cost_basis_mismatch'
-             END AS conflict
-      FROM items i
-      LEFT JOIN locked_h h ON h.id = i.holding_id
-      LEFT JOIN locked_cb cb ON cb.holding_id = i.holding_id
-    ),
-    ok AS (
-      SELECT EXISTS (SELECT 1 FROM rec) AND NOT EXISTS (SELECT 1 FROM plan WHERE conflict IS NOT NULL) AS ok
-    ),
-    upd_h AS (
-      UPDATE holdings h
-      SET shares = h.shares - p.quantity, shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
-      FROM plan p, ok
-      WHERE ok.ok AND h.id = p.holding_id AND h.user_id = ${userId} AND h.account_id = ${accountId}
-      RETURNING h.id, h.shares
-    ),
-    upd_cb AS (
-      UPDATE cost_basis cb
-      SET total_shares = p.new_shares, total_shares_dec = p.new_shares,
-          total_cost = p.new_cost, total_cost_dec = p.new_cost,
-          total_settled_krw = p.new_krw,
-          updated_at = NOW()
-      FROM plan p, ok
-      WHERE ok.ok AND cb.holding_id = p.holding_id AND cb.user_id = ${userId}
-      RETURNING cb.holding_id, cb.total_cost, cb.total_shares
-    ),
-    del AS (
-      DELETE FROM purchase_records pr
-      USING ok
-      WHERE ok.ok AND pr.id IN (SELECT id FROM rec)
-      RETURNING pr.id
-    )
-    SELECT
-      (SELECT COUNT(*) FROM rec)::int AS found,
-      (SELECT COUNT(*) FROM del)::int AS deleted,
-      COALESCE((
-        SELECT json_agg(json_build_object('holdingId', p.holding_id, 'code', p.code, 'name', p.name, 'reason', p.conflict) ORDER BY p.code)
-        FROM plan p WHERE p.conflict IS NOT NULL
-      ), '[]'::json) AS conflicts,
-      COALESCE((
-        SELECT json_agg(json_build_object(
-                 'holdingId', p.holding_id,
-                 'code', p.code,
-                 'name', p.name,
-                 'removedQuantity', p.quantity,
-                 'removedCost', p.cost,
-                 'shares', h.shares,
-                 'totalCost', cb.total_cost,
-                 'totalShares', cb.total_shares
-               ) ORDER BY p.code)
-        FROM plan p
-        JOIN upd_h h ON h.id = p.holding_id
-        LEFT JOIN upd_cb cb ON cb.holding_id = p.holding_id
-      ), '[]'::json) AS holdings
-  `;
+  let result: Record<string, unknown> | undefined;
+  try {
+    [result] = await withDeadlockRetry(() => sql`
+      WITH rec AS (
+        SELECT id, date, created_at
+        FROM purchase_records
+        WHERE id = ${id} AND user_id = ${userId} AND account_id = ${accountId}
+        FOR UPDATE
+      ),
+      items AS (
+        SELECT pi.holding_id,
+               MAX(pi.code) AS code,
+               MAX(pi.name) AS name,
+               SUM(pi.quantity)::bigint AS quantity,
+               SUM(pi.cost)::bigint AS cost,
+               SUM(pi.quantity_dec) AS quantity_dec,
+               SUM(pi.amount_dec) AS cost_dec,
+               CASE WHEN COUNT(*) = COUNT(pi.settled_krw) THEN SUM(pi.settled_krw) END AS settled_krw
+        FROM purchase_items pi
+        JOIN rec ON pi.record_id = rec.id
+        GROUP BY pi.holding_id
+      ),
+      locked_h AS (
+        SELECT h.id, h.shares
+        FROM holdings h
+        WHERE h.id IN (SELECT holding_id FROM items) AND h.user_id = ${userId} AND h.account_id = ${accountId}
+        ORDER BY h.id
+        FOR UPDATE
+      ),
+      locked_cb AS (
+        SELECT cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw
+        FROM cost_basis cb
+        -- locked_h 를 참조해 보유 → 원가 순서로 잠근다(다른 쓰기 경로와 같은 순서 — 교착 방지)
+        WHERE cb.holding_id IN (SELECT id FROM locked_h) AND cb.user_id = ${userId}
+        ORDER BY cb.holding_id
+        FOR UPDATE
+      ),
+      plan AS (
+        SELECT i.holding_id, i.code, i.name, i.quantity, i.cost, i.quantity_dec,
+               cb.total_shares_dec - i.quantity_dec AS new_shares,
+               CASE WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0 ELSE cb.total_cost_dec - i.cost_dec END AS new_cost,
+               CASE WHEN cb.total_settled_krw IS NULL OR i.settled_krw IS NULL THEN NULL
+                    WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0
+                    WHEN cb.total_settled_krw - i.settled_krw < 0 THEN NULL
+                    ELSE cb.total_settled_krw - i.settled_krw END AS new_krw,
+               CASE
+                 WHEN EXISTS (
+                   SELECT 1 FROM sell_items s, rec
+                   WHERE s.holding_id = i.holding_id AND s.user_id = ${userId}
+                     AND (s.date >= rec.date OR s.created_at >= rec.created_at)
+                 ) THEN 'sold_after'
+                 WHEN h.id IS NULL OR h.shares < i.quantity THEN 'shares_short'
+                 WHEN cb.holding_id IS NULL
+                   OR cb.total_shares < i.quantity
+                   OR cb.total_cost < i.cost
+                   -- 수량이 남는데 원가가 0 이하가 되면 평단이 깨진다
+                   OR (cb.total_shares > i.quantity AND cb.total_cost <= i.cost) THEN 'cost_basis_mismatch'
+               END AS conflict
+        FROM items i
+        LEFT JOIN locked_h h ON h.id = i.holding_id
+        LEFT JOIN locked_cb cb ON cb.holding_id = i.holding_id
+      ),
+      ok AS (
+        SELECT EXISTS (SELECT 1 FROM rec) AND NOT EXISTS (SELECT 1 FROM plan WHERE conflict IS NOT NULL) AS ok
+      ),
+      upd_h AS (
+        UPDATE holdings h
+        SET shares = h.shares - p.quantity, shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
+        FROM plan p, ok
+        WHERE ok.ok AND h.id = p.holding_id AND h.user_id = ${userId} AND h.account_id = ${accountId}
+        RETURNING h.id, h.shares
+      ),
+      upd_cb AS (
+        UPDATE cost_basis cb
+        SET total_shares = p.new_shares, total_shares_dec = p.new_shares,
+            total_cost = p.new_cost, total_cost_dec = p.new_cost,
+            total_settled_krw = p.new_krw,
+            updated_at = NOW()
+        FROM plan p, ok
+        WHERE ok.ok AND cb.holding_id = p.holding_id AND cb.user_id = ${userId}
+        RETURNING cb.holding_id, cb.total_cost, cb.total_shares
+      ),
+      del AS (
+        DELETE FROM purchase_records pr
+        USING ok
+        WHERE ok.ok AND pr.id IN (SELECT id FROM rec)
+        RETURNING pr.id
+      )
+      SELECT
+        (SELECT COUNT(*) FROM rec)::int AS found,
+        (SELECT COUNT(*) FROM del)::int AS deleted,
+        COALESCE((
+          SELECT json_agg(json_build_object('holdingId', p.holding_id, 'code', p.code, 'name', p.name, 'reason', p.conflict) ORDER BY p.code)
+          FROM plan p WHERE p.conflict IS NOT NULL
+        ), '[]'::json) AS conflicts,
+        COALESCE((
+          SELECT json_agg(json_build_object(
+                   'holdingId', p.holding_id,
+                   'code', p.code,
+                   'name', p.name,
+                   'removedQuantity', p.quantity,
+                   'removedCost', p.cost,
+                   'shares', h.shares,
+                   'totalCost', cb.total_cost,
+                   'totalShares', cb.total_shares
+                 ) ORDER BY p.code)
+          FROM plan p
+          JOIN upd_h h ON h.id = p.holding_id
+          LEFT JOIN upd_cb cb ON cb.holding_id = p.holding_id
+        ), '[]'::json) AS holdings
+    `);
+  } catch (err) {
+    // 교착은 문장 전체가 되돌려지므로 다시 실행했고, 그래도 안 되면 다시 시도하라고 알린다
+    if (isDeadlock(err)) return deadlockResponse();
+    throw err;
+  }
 
   if (!result || Number(result.found) === 0) {
     return NextResponse.json({ error: "매수 기록을 찾을 수 없습니다." }, { status: 404 });

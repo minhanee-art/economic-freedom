@@ -27,7 +27,12 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const code = String(body.code ?? "").trim();
   const name = String(body.name ?? "").trim();
-  const inferred = inferHoldingClassification(name, String(body.sub_category ?? body.category ?? ""));
+  // kind: "stock" — 종목 검색에서 개별 주식으로 확인된 종목(앱이 보낸다). 이름 키워드로 채권·원자재로 잘못 분류되지 않게 한다.
+  const inferred = inferHoldingClassification(
+    name,
+    String(body.sub_category ?? body.category ?? ""),
+    body.kind === "stock" ? { kind: "stock" } : {}
+  );
   const category = body.category !== undefined
     ? normalizePortfolioCategory(String(body.category).trim())
     : inferred.category;

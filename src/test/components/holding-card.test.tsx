@@ -277,3 +277,24 @@ test("HoldingCard: 리밸런싱 계산 수량을 계산해 보여준다", async 
   fireEvent.click(screen.getByRole("button", { name: "계산 13주 적용" }));
   assert.equal((screen.getByLabelText("KODEX 200 거래 수량") as HTMLInputElement).value, "13");
 });
+
+test("HoldingCard: 운용사 이름이 붙은 ETF/펀드 원문 이름만 줄이고 회사 이름은 그대로 둔다", async () => {
+  const { formatHoldingName } = await import("@/components/portfolio/holding-card");
+  // 기존 ETF 이름 축약 동작
+  assert.equal(formatHoldingName("미래에셋 TIGER 미국S&P500증권상장지수투자신탁(주식)"), "TIGER 미국S&P500");
+  assert.equal(formatHoldingName("삼성 KODEX 200 증권상장지수투자신탁(주식)"), "KODEX 200");
+  assert.equal(formatHoldingName("삼성KODEX200증권상장지수투자신탁(주식)"), "KODEX200");
+  assert.equal(formatHoldingName("한화ARIRANG고배당주증권상장지수투자신탁(주식)"), "ARIRANG고배당주");
+  assert.equal(formatHoldingName("KB자산운용 RISE 미국S&P500"), "RISE 미국S&P500");
+  assert.equal(formatHoldingName("TIGER 미국배당다우존스"), "TIGER 미국배당다우존스");
+  // 개별 주식(회사 이름)은 그대로
+  for (const name of ["삼성전자", "삼성SDI", "삼성증권", "KB금융", "키움증권", "한화에어로스페이스", "신한지주", "미래에셋증권", "NH투자증권", "한국투자증권"]) {
+    assert.equal(formatHoldingName(name), name, name);
+  }
+});
+
+test("HoldingCard: 개별 주식 '삼성전자'는 카드에 그대로 보인다", async () => {
+  render(<HoldingCard holding={makeHolding({ name: "삼성전자", code: "005930" })} />);
+  assert.ok(screen.getByText("삼성전자"));
+  assert.equal(screen.queryByText("전자"), null);
+});

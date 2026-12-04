@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View, type TextInput } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
 import { createHolding, normalizeHoldingInput } from "@/api/holdings";
-import { searchEtfs, type EtfSearchResult } from "@/api/market";
+import { searchStocks, type StockSearchResult } from "@/api/market";
 import { fetchAndSavePrice } from "@/api/prices";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
@@ -25,13 +25,13 @@ const SEARCH_DELAY_MS = 300;
 type SearchState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "done"; query: string; results: EtfSearchResult[] }
+  | { status: "done"; query: string; results: StockSearchResult[] }
   | { status: "error"; message: string };
 
 /**
  * 종목 추가 — 종목명과 종목코드만 받아 현재 선택한 계좌에 0주로 넣는다.
- * ETF 는 이름·코드로 검색해 고르면 두 칸이 채워진다(웹과 같은 /api/market/search — 국내 상장 ETF 목록만 있다).
- * 검색에 없는 종목(개별 주식 등)은 두 칸에 직접 적는다. 추가한 직후 웹과 같은 시세 API(/api/prices)로 현재가를 한 번 조회해 저장한다
+ * 국내 상장 ETF·개별 주식은 이름·코드로 검색해 고르면 두 칸이 채워진다(웹과 같은 /api/market/search-stocks — 해외 종목은 나오지 않는다).
+ * 검색에 없는 종목은 두 칸에 직접 적는다. 추가한 직후 웹과 같은 시세 API(/api/prices)로 현재가를 한 번 조회해 저장한다
  * — 웹에서 추가한 종목(검색 시세를 현재가로 넣음)과 평가금액이 같게. 조회하지 못하면 첫 매수 기록 단가가 임시 현재가가 된다.
  * 수량과 단가는 이어서 매수 기록으로 남긴다.
  */
@@ -46,6 +46,8 @@ export default function AddHoldingScreen() {
   const [added, setAdded] = useState<{ id: string; name: string; code: string; price: number | null } | null>(null);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<SearchState>({ status: "idle" });
+  // 검색에서 고른 종목 — 두 칸을 그대로 두고 추가하면 kind 를 함께 보낸다(개별 주식 분류용)
+  const [picked, setPicked] = useState<StockSearchResult | null>(null);
   const submitLock = useRef(false);
   const codeRef = useRef<TextInput>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -64,7 +66,7 @@ export default function AddHoldingScreen() {
   const runSearch = async (text: string, seq: number) => {
     if (!session) return;
     try {
-      const results = await searchEtfs(session.token, text);
+      const results = await searchStocks(session.token, text);
       if (seq === searchSeq.current) setSearch({ status: "done", query: text, results });
     } catch (err) {
       if (seq !== searchSeq.current) return;
@@ -91,11 +93,12 @@ export default function AddHoldingScreen() {
   };
 
   // 검색 결과를 고르면 아래 두 칸을 채우고 목록을 닫는다 — 추가는 '종목 추가' 버튼으로 한 번 더 확인한다.
-  const pickResult = (item: EtfSearchResult) => {
+  const pickResult = (item: StockSearchResult) => {
     if (searchTimer.current) clearTimeout(searchTimer.current);
     searchSeq.current++;
     setName(item.name);
     setCode(item.code);
+    setPicked(item);
     setAdded(null);
     setErrors({});
     setError("");
@@ -137,11 +140,14 @@ export default function AddHoldingScreen() {
     submitLock.current = true;
     setIsSubmitting(true);
     try {
-      const { id } = await createHolding(session.token, selectedAccountId, checked.value);
+      // 검색에서 개별 주식으로 확인된 종목만 kind 를 보낸다(구분 모름·ETF·직접 입력은 서버가 이름으로 분류)
+      const kind = picked?.kind === "stock" && picked.code === checked.value.code && picked.name === checked.value.name ? "stock" : undefined;
+      const { id } = await createHolding(session.token, selectedAccountId, checked.value, { kind });
       const price = id ? await fetchAndSavePrice(session.token, selectedAccountId, { id, code: checked.value.code, currentPrice: 0 }) : null;
       setAdded({ id, ...checked.value, price });
       setName("");
       setCode("");
+      setPicked(null);
       notifyPortfolioChanged();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -169,7 +175,7 @@ export default function AddHoldingScreen() {
   return (
     <AppShell refreshing={isLoading} onRefresh={refresh}>
       <EmojiList>
-        <EmojiLine emoji="🔎" size="sm">ETF는 검색해서 고르기</EmojiLine>
+        <EmojiLine emoji="🔎" size="sm">국내 ETF·주식은 검색해서 고르기</EmojiLine>
         <EmojiLine emoji="🗂️" size="sm">검색에 없으면 이름과 종목코드 직접 입력</EmojiLine>
         <EmojiLine emoji="🛒" size="sm">수량·단가는 추가한 뒤 매수 기록으로</EmojiLine>
       </EmojiList>
@@ -178,13 +184,13 @@ export default function AddHoldingScreen() {
       {loadError && !summary ? <FormError>{loadError}</FormError> : null}
 
       <TextField
-        label="ETF 검색"
-        info="국내 상장 ETF만 검색됩니다. 개별 주식 등은 아래 칸에 직접 적어주세요."
+        label="종목 검색"
+        info="국내 상장 ETF와 개별 주식이 검색됩니다. 해외 종목은 아직 지원하지 않습니다. 검색에 없으면 아래 칸에 직접 적어주세요."
         autoCorrect={false}
         autoCapitalize="none"
         maxLength={40}
         onChangeText={changeQuery}
-        placeholder="ETF 이름 또는 종목코드"
+        placeholder="종목명 또는 종목코드 (예: 삼성전자)"
         value={query}
         returnKeyType="search"
       />
@@ -250,7 +256,7 @@ function SearchResults({
 }: {
   search: SearchState;
   heldCodes: Set<string>;
-  onPick: (item: EtfSearchResult) => void;
+  onPick: (item: StockSearchResult) => void;
 }) {
   if (search.status === "idle") return null;
   if (search.status === "loading") {
@@ -272,7 +278,7 @@ function SearchResults({
           <Pressable
             key={item.code}
             accessibilityRole="button"
-            accessibilityLabel={held ? `${item.name}, ${item.code}, 이미 추가됨` : `${item.name}, ${item.code} 선택`}
+            accessibilityLabel={held ? `${item.name}, ${kindLabel(item.kind)}, ${item.code}, 이미 추가됨` : `${item.name}, ${kindLabel(item.kind)}, ${item.code} 선택`}
             accessibilityState={{ disabled: held }}
             disabled={held}
             onPress={() => onPick(item)}
@@ -282,7 +288,9 @@ function SearchResults({
             <View style={styles.resultMain}>
               <Text style={[type.body, held && styles.resultHeld]}>{item.name}</Text>
               <Text style={[type.caption, styles.tabular]}>
-                {item.price > 0 ? `${item.code} · ${formatKRWFull(item.price)}` : item.code}
+                {item.price !== null
+                  ? `${kindLabel(item.kind)} · ${item.code} · ${formatKRWFull(item.price)}`
+                  : `${kindLabel(item.kind)} · ${item.code}`}
               </Text>
             </View>
             {held ? <Text style={type.caption}>이미 추가됨</Text> : null}
@@ -291,6 +299,10 @@ function SearchResults({
       })}
     </View>
   );
+}
+
+function kindLabel(kind: StockSearchResult["kind"]): string {
+  return kind === "etf" ? "ETF" : kind === "stock" ? "주식" : "구분 모름";
 }
 
 const styles = StyleSheet.create({

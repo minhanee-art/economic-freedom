@@ -22,6 +22,103 @@
 --
 -- 되돌리기: 0001_multi_currency_foundation.down.sql
 
+-- ── 0. 출발 스키마 사전 검사 (아무것도 바꾸기 전에) ─────────────────────
+-- 지원하는 출발 스키마: 이 마이그레이션이 읽고·참조하고·컬럼을 더하는 표와 컬럼, update_updated_at() 함수가 있는 DB
+-- (origin/main 의 neon-schema.sql + 런타임 ensurePortfolioAccountSchema 결과와 같다). 연금·텔레그램 표처럼
+-- 이 마이그레이션이 건드리지 않는 표는 요구하지 않는다. portfolio_value_snapshots 는 없으면 만들고, 있으면 필요한 컬럼을 확인한다.
+-- 이미 있는 새 컬럼(이전 실행·neon-schema.sql 재적용)은 타입이 같아야 한다 — ADD COLUMN IF NOT EXISTS 가 다른 타입을
+-- 조용히 건너뛰지 않게 한다. 하나라도 어긋나면 무엇이 없는지 모두 적고 예외로 멈춘다(트랜잭션이라 바뀌는 것 없음).
+-- scripts/verify-migration/check.mjs capture 가 아래 표시 줄 사이 블록을 READ ONLY 로 그대로 실행해 미리 보여 준다.
+-- >>> precheck
+DO $$
+DECLARE
+  r RECORD;
+  problems TEXT[] := ARRAY[]::TEXT[];
+  actual TEXT;
+BEGIN
+  IF to_regprocedure('public.update_updated_at()') IS NULL THEN
+    problems := problems || 'function update_updated_at() 없음'::text;
+  END IF;
+  -- 필요한 표·컬럼과 허용 타입(옛 금액 컬럼은 정수/숫자 계열이면 된다)
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('users', 'id', 'uuid'), ('portfolio_accounts', 'id', 'uuid'),
+      ('holdings', 'id', 'uuid'), ('holdings', 'shares', 'number'), ('holdings', 'current_price', 'number'),
+      ('cost_basis', 'id', 'uuid'), ('cost_basis', 'holding_id', 'uuid'), ('cost_basis', 'total_cost', 'number'), ('cost_basis', 'total_shares', 'number'),
+      ('purchase_records', 'id', 'uuid'), ('purchase_records', 'total_spent', 'number'),
+      ('purchase_items', 'id', 'uuid'), ('purchase_items', 'record_id', 'uuid'), ('purchase_items', 'holding_id', 'uuid'),
+      ('purchase_items', 'quantity', 'number'), ('purchase_items', 'price_at_purchase', 'number'), ('purchase_items', 'cost', 'number'),
+      ('sell_items', 'id', 'uuid'), ('sell_items', 'holding_id', 'uuid'), ('sell_items', 'quantity', 'number'), ('sell_items', 'price', 'number'),
+      ('dividends', 'id', 'uuid'), ('dividends', 'holding_id', 'uuid'), ('dividends', 'amount', 'number'),
+      ('child_holdings', 'id', 'uuid'), ('child_holdings', 'shares', 'number'), ('child_holdings', 'avg_price', 'number'), ('child_holdings', 'current_price', 'number')
+    ) AS v(tbl, col, kind)
+  LOOP
+    IF to_regclass(format('public.%I', r.tbl)) IS NULL THEN
+      IF NOT (format('표 %s 없음', r.tbl) = ANY (problems)) THEN problems := problems || format('표 %s 없음', r.tbl); END IF;
+      CONTINUE;
+    END IF;
+    SELECT data_type INTO actual FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = r.tbl AND column_name = r.col;
+    IF actual IS NULL THEN
+      problems := problems || format('컬럼 %s.%s 없음', r.tbl, r.col);
+    ELSIF r.kind = 'uuid' AND actual <> 'uuid' THEN
+      problems := problems || format('컬럼 %s.%s 타입 %s (uuid 필요)', r.tbl, r.col, actual);
+    ELSIF r.kind = 'number' AND actual NOT IN ('smallint', 'integer', 'bigint', 'numeric') THEN
+      problems := problems || format('컬럼 %s.%s 타입 %s (정수·numeric 필요)', r.tbl, r.col, actual);
+    END IF;
+  END LOOP;
+  -- portfolio_value_snapshots 는 있으면 런타임 정의의 컬럼이 있어야 한다
+  IF to_regclass('public.portfolio_value_snapshots') IS NOT NULL THEN
+    FOR r IN SELECT unnest(ARRAY['id', 'user_id', 'account_id', 'snapshot_date', 'total_value', 'total_cost']) AS col LOOP
+      IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                     AND table_name = 'portfolio_value_snapshots' AND column_name = r.col) THEN
+        problems := problems || format('컬럼 portfolio_value_snapshots.%s 없음', r.col);
+      END IF;
+    END LOOP;
+  END IF;
+  -- 이미 있는 새 컬럼은 이 마이그레이션이 만드는 타입과 같아야 한다
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('holdings', 'instrument_id', 'uuid'), ('holdings', 'currency_code', 'text'),
+      ('holdings', 'shares_dec', 'numeric(24,8)'), ('holdings', 'current_price_dec', 'numeric(20,6)'),
+      ('cost_basis', 'currency_code', 'text'), ('cost_basis', 'total_cost_dec', 'numeric(20,4)'),
+      ('cost_basis', 'total_shares_dec', 'numeric(24,8)'), ('cost_basis', 'total_settled_krw', 'numeric(20,0)'),
+      ('purchase_records', 'currency_code', 'text'), ('purchase_records', 'total_spent_dec', 'numeric(20,4)'),
+      ('purchase_items', 'currency_code', 'text'), ('purchase_items', 'quantity_dec', 'numeric(24,8)'),
+      ('purchase_items', 'price_dec', 'numeric(20,6)'), ('purchase_items', 'amount_dec', 'numeric(20,4)'),
+      ('purchase_items', 'fx_rate', 'numeric(18,8)'), ('purchase_items', 'fx_rate_id', 'uuid'),
+      ('purchase_items', 'settled_krw', 'numeric(20,0)'), ('purchase_items', 'fee', 'numeric(20,4)'), ('purchase_items', 'fx_source', 'text'),
+      ('sell_items', 'currency_code', 'text'), ('sell_items', 'quantity_dec', 'numeric(24,8)'),
+      ('sell_items', 'price_dec', 'numeric(20,6)'), ('sell_items', 'amount_dec', 'numeric(20,4)'),
+      ('sell_items', 'fx_rate', 'numeric(18,8)'), ('sell_items', 'fx_rate_id', 'uuid'),
+      ('sell_items', 'settled_krw', 'numeric(20,0)'), ('sell_items', 'fee', 'numeric(20,4)'), ('sell_items', 'fx_source', 'text'),
+      ('sell_items', 'removed_cost_dec', 'numeric(20,4)'), ('sell_items', 'removed_cost_krw', 'numeric(20,0)'), ('sell_items', 'tax', 'numeric(20,4)'),
+      ('dividends', 'currency_code', 'text'), ('dividends', 'amount_dec', 'numeric(20,4)'), ('dividends', 'amount_basis', 'text'),
+      ('dividends', 'gross_amount', 'numeric(20,4)'), ('dividends', 'withholding_tax', 'numeric(20,4)'),
+      ('dividends', 'net_amount', 'numeric(20,4)'), ('dividends', 'pay_fx_rate', 'numeric(18,8)'),
+      ('dividends', 'pay_fx_rate_id', 'uuid'), ('dividends', 'received_krw', 'numeric(20,0)'),
+      ('child_holdings', 'instrument_id', 'uuid'), ('child_holdings', 'currency_code', 'text'),
+      ('child_holdings', 'shares_dec', 'numeric(24,8)'), ('child_holdings', 'avg_price_dec', 'numeric(20,6)'),
+      ('child_holdings', 'current_price_dec', 'numeric(20,6)'),
+      ('portfolio_value_snapshots', 'currency_code', 'text'), ('portfolio_value_snapshots', 'total_value_dec', 'numeric(20,4)'),
+      ('portfolio_value_snapshots', 'total_cost_dec', 'numeric(20,4)'), ('portfolio_value_snapshots', 'fx_missing', 'boolean')
+    ) AS v(tbl, col, expected)
+  LOOP
+    SELECT format_type(a.atttypid, a.atttypmod) INTO actual
+      FROM pg_attribute a
+      WHERE a.attrelid = to_regclass(format('public.%I', r.tbl)) AND a.attname = r.col AND a.attnum > 0 AND NOT a.attisdropped;
+    IF actual IS NOT NULL AND actual <> r.expected THEN
+      problems := problems || format('이미 있는 컬럼 %s.%s 타입 %s (%s 필요)', r.tbl, r.col, actual, r.expected);
+    END IF;
+  END LOOP;
+
+  IF cardinality(problems) > 0 THEN
+    RAISE EXCEPTION '0001 사전 검사 실패 — 지원하는 출발 스키마가 아닙니다: %', array_to_string(problems, '; ')
+      USING HINT = 'origin/main 의 neon-schema.sql 과 런타임 ensure*Schema 가 만든 표가 있는 DB 에만 적용합니다.';
+  END IF;
+END $$;
+-- <<< precheck
+
 -- ── 1. 옛 정수 컬럼의 통화 ─────────────────────────────────────────────
 -- 옛 INTEGER 금액 컬럼은 모두 이 통화(원화) 금액이다. 새 컬럼의 기본 통화와 동기화 트리거가
 -- 이 함수 하나만 본다 — 통화 코드를 트리거마다 따로 적지 않는다.

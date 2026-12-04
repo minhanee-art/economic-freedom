@@ -14,7 +14,13 @@ export async function GET(request: Request) {
   const selected = await selectRequestAccount(request, session.userId);
   if (!selected.ok) return selected.response;
   const accountId = selected.accountId;
-  const rows = await sql`SELECT * FROM holdings WHERE user_id = ${session.userId} AND account_id = ${accountId} ORDER BY target_pct DESC`;
+  // 컬럼을 나열한다(SELECT * 금지): 다중 통화 마이그레이션이 더한 컬럼(currency_code, *_dec 등)이 응답에 섞이지 않게
+  // 기존 응답과 같은 컬럼만 돌려준다. 새 컬럼은 응답 형식을 정하는 뒤 PR 에서 추가한다.
+  const rows = await sql`
+    SELECT id, user_id, code, name, category, sub_category, current_price, shares, target_pct, expense_ratio,
+           created_at, updated_at, account_id
+    FROM holdings WHERE user_id = ${session.userId} AND account_id = ${accountId} ORDER BY target_pct DESC
+  `;
   return NextResponse.json(rows);
 }
 

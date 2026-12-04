@@ -19,7 +19,10 @@ export async function GET(request: Request) {
   const records = await sql`
     SELECT pr.id, pr.user_id, pr.account_id, pr.total_spent, pr.total_value_after,
            pr.date::text AS date, pr.created_at,
-           json_agg(pi ORDER BY pi.id) FILTER (WHERE pi.id IS NOT NULL) AS purchase_items
+           json_agg(json_build_object(
+             'id', pi.id, 'record_id', pi.record_id, 'holding_id', pi.holding_id, 'code', pi.code, 'name', pi.name,
+             'quantity', pi.quantity, 'price_at_purchase', pi.price_at_purchase, 'cost', pi.cost
+           ) ORDER BY pi.id) FILTER (WHERE pi.id IS NOT NULL) AS purchase_items
     FROM purchase_records pr
     LEFT JOIN purchase_items pi ON pi.record_id = pr.id
     WHERE pr.user_id = ${session.userId} AND pr.account_id = ${accountId}

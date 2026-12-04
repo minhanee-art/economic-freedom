@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# "지금 배포된 옛 코드 × 새 스키마" 조합 검사.
+#
+#   ./scripts/verify-migration/old-code-new-schema.sh
+#
+# BASE_REF(기본 origin/main)를 임시 git worktree 로 꺼내고, 그 안의 neon-schema.sql 만 이 브랜치의 것(0001 포함)으로
+# 바꾼 뒤, 옛 코드의 DB 통합 테스트(src/test/*.db.test.ts)를 일회용 Docker Postgres 에서 하나씩 모두 돌린다.
+# 한 파일이 실패해도 멈추지 않고 끝까지 돌린 뒤 파일별 결과를 요약한다. 임시 worktree·컨테이너는 끝나면 지운다.
+# node_modules 는 이 작업 트리의 것을 심볼릭 링크로 쓴다(의존성은 decimal.js 추가 외에 같다).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BASE_REF="${BASE_REF:-origin/main}"
+CONTAINER="${CONTAINER:-pension-old-code-new-schema}"
+PORT="${PORT:-55443}"
+DB_NAME="pension_test"
+DB_PASS="$(openssl rand -hex 12)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/old-code-new-schema.XXXXXX")"
+WT="$TMP/old"
+
+cleanup() {
+  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || true
+  git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+git -C "$ROOT" worktree add --detach --quiet "$WT" "$BASE_REF"
+cp "$ROOT/neon-schema.sql" "$WT/neon-schema.sql"
+ln -s "$ROOT/node_modules" "$WT/node_modules"
+echo "옛 코드: $BASE_REF ($(git -C "$WT" rev-parse --short HEAD)), 스키마: 이 브랜치의 neon-schema.sql ($(git -C "$ROOT" rev-parse --short HEAD))"
+
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+docker run -d --rm --name "$CONTAINER" -e POSTGRES_PASSWORD="$DB_PASS" -e POSTGRES_DB="$DB_NAME" \
+  -p "127.0.0.1:${PORT}:5432" postgres:16 >/dev/null
+for _ in $(seq 1 60); do
+  docker exec "$CONTAINER" pg_isready -U postgres -d "$DB_NAME" >/dev/null 2>&1 && break
+  sleep 1
+done
+sleep 2
+
+passed=()
+failed=()
+for test_file in $(cd "$WT" && ls src/test/*.db.test.ts); do
+  docker exec "$CONTAINER" psql -U postgres -d "$DB_NAME" -q -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null 2>&1
+  log="$TMP/$(basename "$test_file").log"
+  if (cd "$WT" && TEST_DATABASE_URL="postgres://postgres:${DB_PASS}@127.0.0.1:${PORT}/${DB_NAME}" \
+      node --import tsx --test --experimental-test-module-mocks "$test_file" >"$log" 2>&1); then
+    passed+=("$test_file $(grep -E '^# pass' "$log" | awk '{print $3}')개")
+  else
+    failed+=("$test_file (pass $(grep -E '^# pass' "$log" | awk '{print $3}'), fail $(grep -E '^# fail' "$log" | awk '{print $3}'))")
+    echo "✗ $test_file"
+    grep -E '^not ok|^\s+(error|expected|actual):' "$log" | head -12 | sed 's/^/    /'
+  fi
+done
+
+echo
+echo "통과 ${#passed[@]}개 파일:"
+for item in "${passed[@]}"; do echo "  ✓ $item"; done
+echo "실패 ${#failed[@]}개 파일:"
+for item in "${failed[@]}"; do echo "  ✗ $item"; done
+[ "${#failed[@]}" -eq 0 ]

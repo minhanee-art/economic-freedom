@@ -62,7 +62,10 @@ export async function getPurchaseRecords(userId: string, limit = 20, offset = 0,
   const rows = await sql`
     SELECT pr.id, pr.user_id, pr.account_id, pr.total_spent, pr.total_value_after,
            pr.date::text, pr.created_at::text,
-           json_agg(pi ORDER BY pi.id) FILTER (WHERE pi.id IS NOT NULL) AS purchase_items
+           json_agg(json_build_object(
+             'id', pi.id, 'record_id', pi.record_id, 'holding_id', pi.holding_id, 'code', pi.code, 'name', pi.name,
+             'quantity', pi.quantity, 'price_at_purchase', pi.price_at_purchase, 'cost', pi.cost
+           ) ORDER BY pi.id) FILTER (WHERE pi.id IS NOT NULL) AS purchase_items
     FROM purchase_records pr
     LEFT JOIN purchase_items pi ON pi.record_id = pr.id
     WHERE pr.user_id = ${userId} AND pr.account_id = ${activeAccountId}

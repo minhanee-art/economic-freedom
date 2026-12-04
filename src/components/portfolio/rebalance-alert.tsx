@@ -37,7 +37,8 @@ type AddHoldingSearchItem = {
   name: string;
   price: number | null;
   category: string;
-  kind: "etf" | "stock";
+  /** unknown: 서버가 ETF 목록을 믿을 수 없어 구분하지 못했다 — 이름 키워드로만 분류한다 */
+  kind: "etf" | "stock" | "unknown";
   market: string;
 };
 
@@ -52,7 +53,7 @@ function toSearchItems(data: unknown): AddHoldingSearchItem[] {
         name: String(row?.name ?? ""),
         price: row?.price != null && Number.isFinite(price) && price > 0 ? price : null,
         category: String(row?.category ?? ""),
-        kind: row?.kind === "etf" ? ("etf" as const) : ("stock" as const),
+        kind: row?.kind === "etf" || row?.kind === "stock" ? (row.kind as "etf" | "stock") : ("unknown" as const),
         market: String(row?.market ?? ""),
       };
     })
@@ -1346,7 +1347,11 @@ function AddHoldingForm({
   const parsedAvgPrice = Number(avgPrice.replace(/[^0-9]/g, "")) || 0;
   const totalCost = parsedShares * parsedAvgPrice;
   const selectedClassification = selectedEtf
-    ? inferHoldingClassification(selectedEtf.name, selectedEtf.category, { kind: selectedEtf.kind })
+    ? inferHoldingClassification(
+        selectedEtf.name,
+        selectedEtf.category,
+        selectedEtf.kind === "unknown" ? {} : { kind: selectedEtf.kind }
+      )
     : { category: "주식" as (typeof CATEGORIES)[number], subCategory: "기타" };
   const selectedCategory = selectedClassification.category;
   const canSubmit =
@@ -1407,12 +1412,18 @@ function AddHoldingForm({
     setIsAdding(true);
     setStatus("");
     try {
+      // 검색 결과에 현재가가 없으면 한 번 더 조회한다. 그래도 없으면 0원으로 저장하지 않는다(전액 손실처럼 보이므로).
+      const currentPrice = selectedEtf.price ?? (await fetchCurrentPrice(selectedEtf.code));
+      if (currentPrice === null) {
+        setStatus("현재가를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+        return;
+      }
       await onAddHolding({
         code: selectedEtf.code,
         name: selectedEtf.name,
         category: selectedCategory,
         sub_category: selectedClassification.subCategory,
-        current_price: Math.max(0, Math.round(selectedEtf.price ?? 0)),
+        current_price: Math.max(0, Math.round(currentPrice)),
         target_pct: parsedTargetPct,
         shares: parsedShares,
         avg_price: parsedAvgPrice,
@@ -1588,10 +1599,27 @@ function AddHoldingForm({
   );
 }
 
-function KindBadge({ kind }: { kind: "etf" | "stock" }) {
+// POST /api/prices 로 한 종목 현재가를 조회한다. 못 받으면 null.
+async function fetchCurrentPrice(code: string): Promise<number | null> {
+  try {
+    const res = await fetch("/api/prices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ codes: [code] }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as { prices?: Record<string, unknown> } | null;
+    const price = Number(data?.prices?.[code]);
+    return Number.isFinite(price) && price > 0 ? price : null;
+  } catch {
+    return null;
+  }
+}
+
+function KindBadge({ kind }: { kind: AddHoldingSearchItem["kind"] }) {
   return (
     <span className="inline-block border border-zinc-300 px-1 text-xs font-bold leading-4 text-zinc-600 dark:border-zinc-600 dark:text-zinc-300">
-      {kind === "etf" ? "ETF" : "주식"}
+      {kind === "etf" ? "ETF" : kind === "stock" ? "주식" : "구분 모름"}
     </span>
   );
 }

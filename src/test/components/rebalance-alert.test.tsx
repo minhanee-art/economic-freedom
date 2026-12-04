@@ -15,6 +15,8 @@ const realFetch = globalThis.fetch;
 const realConfirm = globalThis.confirm;
 let fetchUrls: string[] = [];
 let deleteCalls: string[] = [];
+// POST /api/prices 가짜 응답 — 테스트마다 바꾼다
+let pricesBody: unknown = { prices: {}, errors: [] };
 
 before(async () => {
   setupDom();
@@ -37,11 +39,24 @@ beforeEach(() => {
   localStorage.clear();
   fetchUrls = [];
   deleteCalls = [];
+  pricesBody = { prices: {}, errors: [] };
   globalThis.confirm = () => true;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input.toString();
     fetchUrls.push(url);
+    if (url.includes("/api/prices")) {
+      return new Response(JSON.stringify(pricesBody), { status: 200, headers: { "content-type": "application/json" } });
+    }
     if (url.includes("/api/market/search-stocks")) {
+      if (url.includes("q=%EA%B5%AC%EB%B6%84")) {
+        // '구분' — 서버가 ETF 목록을 믿을 수 없어 ETF/주식을 가리지 못한 경우
+        return new Response(
+          JSON.stringify({
+            items: [{ code: "114260", name: "KODEX 국고채3년", market: "KOSPI", kind: "unknown", price: 60_000, category: "" }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
       if (url.includes("q=%EC%A0%90%EA%B2%80")) {
         // '점검' — 네이버 검색이 실패한 경우
         return new Response(JSON.stringify({ items: [], error: "종목 검색 서버가 응답하지 않았습니다." }), {
@@ -418,7 +433,52 @@ test("RebalanceAlert: 종목 추가 검색에 ETF와 개별 주식이 구분되�
   });
 });
 
-test("RebalanceAlert: 현재가가 없는 개별 주식은 0원으로, 이름 키워드와 무관하게 주식으로 추가한다", async () => {
+async function pickNoPriceStock(added: unknown[]) {
+  render(
+    <RebalanceAlert
+      holdings={twoHoldings}
+      categoryData={categoryData}
+      onAddHolding={async (payload) => {
+        added.push(payload);
+      }}
+    />
+  );
+  fireEvent.click(screen.getByRole("button", { name: "+ 신규 추가" }));
+  fireEvent.change(screen.getByPlaceholderText("예: 삼성전자, TIGER 미국S&P500, 005930"), {
+    target: { value: "채비" },
+  });
+  fireEvent.click(await screen.findByText("채비", { selector: "button span" }, { timeout: 2000 }));
+  assert.ok(await screen.findByText("주식 · 국장"));
+  assert.ok(screen.getByText("현재가 없음"));
+  fireEvent.change(screen.getByLabelText("보유수량"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("평균단가"), { target: { value: "5000" } });
+  fireEvent.change(screen.getByLabelText("목표 비중 (%)"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "종목 추가" }));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+test("RebalanceAlert: 검색 결과에 현재가가 없으면 추가할 때 /api/prices 로 다시 조회해 그 값으로 저장한다", async () => {
+  pricesBody = { prices: { "0011T0": 4321 }, errors: [] };
+  const added: unknown[] = [];
+  await pickNoPriceStock(added);
+
+  assert.equal(added.length, 1);
+  assert.equal((added[0] as { current_price: number }).current_price, 4321);
+  // 이름에 '채'가 있어도 검색이 개별 주식으로 확인했으므로 주식이다
+  assert.equal((added[0] as { category: string }).category, "주식");
+  assert.ok(fetchUrls.some((url) => url.includes("/api/prices")));
+});
+
+test("RebalanceAlert: 다시 조회해도 현재가가 없으면 0원으로 저장하지 않고 알린다", async () => {
+  pricesBody = { prices: {}, errors: ["0011T0: 가격 조회 실패"] };
+  const added: unknown[] = [];
+  await pickNoPriceStock(added);
+
+  assert.equal(added.length, 0, "현재가 없이 저장하면 안 된다");
+  assert.ok(await screen.findByText("현재가를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요."));
+});
+
+test("RebalanceAlert: 서버가 ETF/주식을 구분하지 못한 결과는 '구분 모름'으로 보이고 이름으로 분류한다", async () => {
   const added: unknown[] = [];
   render(
     <RebalanceAlert
@@ -429,20 +489,20 @@ test("RebalanceAlert: 현재가가 없는 개별 주식은 0원으로, 이름 �
       }}
     />
   );
-
   fireEvent.click(screen.getByRole("button", { name: "+ 신규 추가" }));
   fireEvent.change(screen.getByPlaceholderText("예: 삼성전자, TIGER 미국S&P500, 005930"), {
-    target: { value: "채비" },
+    target: { value: "구분" },
   });
-  fireEvent.click(await screen.findByText("채비", { selector: "button span" }, { timeout: 2000 }));
-  assert.ok(await screen.findByText("주식 · 국장"));
-  assert.ok(screen.getByText("현재가 없음"));
-  fireEvent.change(screen.getByLabelText("목표 비중 (%)"), { target: { value: "1" } });
+  const result = await screen.findByText("KODEX 국고채3년", undefined, { timeout: 2000 });
+  assert.ok(within(result.closest("button") as HTMLElement).getByText("구분 모름"));
+  fireEvent.click(result);
+  // 주식으로 단정하지 않으므로 이름 키워드(국고채)로 채권이 된다
+  assert.ok(await screen.findByText("채권 · 채권"));
+  fireEvent.change(screen.getByLabelText("목표 비중 (%)"), { target: { value: "3" } });
   fireEvent.click(screen.getByRole("button", { name: "종목 추가" }));
-
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal((added[0] as { current_price: number }).current_price, 0);
-  assert.equal((added[0] as { category: string }).category, "주식");
+  assert.equal((added[0] as { category: string }).category, "채권");
+  assert.equal((added[0] as { current_price: number }).current_price, 60_000);
 });
 
 test("RebalanceAlert: 종목 검색이 실패하면 결과 없음 대신 오류를 알린다", async () => {

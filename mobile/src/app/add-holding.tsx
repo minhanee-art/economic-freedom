@@ -140,7 +140,8 @@ export default function AddHoldingScreen() {
     submitLock.current = true;
     setIsSubmitting(true);
     try {
-      const kind = picked && picked.code === checked.value.code && picked.name === checked.value.name ? picked.kind : undefined;
+      // 검색에서 개별 주식으로 확인된 종목만 kind 를 보낸다(구분 모름·ETF·직접 입력은 서버가 이름으로 분류)
+      const kind = picked?.kind === "stock" && picked.code === checked.value.code && picked.name === checked.value.name ? "stock" : undefined;
       const { id } = await createHolding(session.token, selectedAccountId, checked.value, { kind });
       const price = id ? await fetchAndSavePrice(session.token, selectedAccountId, { id, code: checked.value.code, currentPrice: 0 }) : null;
       setAdded({ id, ...checked.value, price });
@@ -301,7 +302,7 @@ function SearchResults({
 }
 
 function kindLabel(kind: StockSearchResult["kind"]): string {
-  return kind === "etf" ? "ETF" : "주식";
+  return kind === "etf" ? "ETF" : kind === "stock" ? "주식" : "구분 모름";
 }
 
 const styles = StyleSheet.create({

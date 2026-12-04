@@ -4,7 +4,8 @@ import { apiRequest } from "./client";
 export type StockSearchResult = {
   code: string;
   name: string;
-  kind: "etf" | "stock";
+  /** unknown: 서버가 ETF 목록을 믿을 수 없어 구분하지 못했다 — 추가할 때 kind 를 보내지 않고 서버가 이름으로 분류한다 */
+  kind: "etf" | "stock" | "unknown";
   /** 현재가(원). 서버가 조회하지 못했으면 null */
   price: number | null;
 };
@@ -31,7 +32,7 @@ export async function searchStocks(token: string, query: string): Promise<StockS
       return {
         code: String(row.code ?? ""),
         name: String(row.name ?? ""),
-        kind: row.kind === "etf" ? "etf" : "stock",
+        kind: row.kind === "etf" || row.kind === "stock" ? row.kind : "unknown",
         price: row.price != null && Number.isFinite(price) && price > 0 ? price : null,
       };
     })

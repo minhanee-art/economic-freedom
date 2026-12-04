@@ -116,12 +116,11 @@ async function handle(request: NextRequest) {
     weekday: "short",
   });
 
-  const header =
-    `🍀 배당 뉴스 알림\n📅 ${today}\n━━━━━━━━━━━━━━━━\n\n` +
-    `📰 오늘의 배당 뉴스 (${allNews.length}건)\n${newsList}`;
+  const header = `🍀 배당 뉴스 알림\n📅 ${today}\n━━━━━━━━━━━━━━━━`;
+  const headlines = `📎 원문 헤드라인 (${allNews.length}건)\n${newsList}`;
   const msg = analysis
-    ? withAiDisclaimer(`${header}\n\n━━━━━━━━━━━━━━━━\n💡 AI 헤드라인 정리\n${analysis}`)
-    : `${header}\n\nℹ️ 공개 뉴스 제목을 모은 것이며 투자 권유가 아닙니다.`;
+    ? withAiDisclaimer(`${header}\n\n💡 이슈 정리\n\n${analysis}\n\n━━━━━━━━━━━━━━━━\n${headlines}`)
+    : `${header}\n\n${headlines}\n\nℹ️ 공개 뉴스 제목을 모은 것이며 투자 권유가 아닙니다.`;
 
   await sendTelegramMessage(msg, { html: false });
   return NextResponse.json({ success: true, newsCount: allNews.length });

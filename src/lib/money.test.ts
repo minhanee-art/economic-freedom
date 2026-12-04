@@ -51,7 +51,7 @@ test("부동소수점 오차 사례: 1.1 × 3 · 단가 × 소수 수량", () =>
 test("2^53 을 넘는 큰 금액도 문자열이면 정확하다", () => {
   assert.equal(s(parseDecimal("9007199254740993")), "9007199254740993");
   assert.equal(s(sumDecimals(["9007199254740993", "1"])), "9007199254740994");
-  assert.equal(s(parseDecimal(9007199254740993n)), "9007199254740993");
+  assert.equal(s(parseDecimal(BigInt("9007199254740993"))), "9007199254740993");
   assert.throws(() => parseDecimal(2 ** 60), MoneyParseError);
 });
 

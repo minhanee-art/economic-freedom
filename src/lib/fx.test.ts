@@ -20,7 +20,20 @@ const fake = createFakeSql((query, values) => {
   }
   if (query.startsWith("INSERT INTO fx_rates")) {
     if (state.insertFails) throw new Error("db down");
-    return [{ id: `fx-${++state.nextId}` }];
+    const [base, quote, rate, quotedRate, quotedUnit, , , rateDate, quotedAt] = values as string[];
+    return [
+      {
+        id: `fx-${++state.nextId}`,
+        base_currency: base,
+        quote_currency: quote,
+        rate,
+        quoted_rate: quotedRate,
+        quoted_unit: quotedUnit,
+        rate_date: rateDate,
+        // Postgres 쪽 to_char(... AT TIME ZONE 'UTC') 와 같은 모양
+        quoted_at: quotedAt === null ? null : new Date(quotedAt).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      },
+    ];
   }
   if (query.includes("FROM fx_rates") && query.includes("ORDER BY rate_date DESC")) {
     if (state.insertFails && state.stored === null) throw new Error("db down");
@@ -155,12 +168,54 @@ test("응답에 단위 표기가 없고 설정에도 없으면 '단위 미확인
   );
 });
 
+test("단위 표기: fullName·name 이 서로 다른 단위면 거절, 한쪽만 적힌 것은 받는다", () => {
+  assert.equal(fx.parseNaverCurrentFx(jpyBody(), "JPY").quotedUnit, 100); // name "일본 JPY", fullName "일본 JPY 100"
+  const conflict = currentBody({ name: "일본 JPY 1", fullName: "일본 JPY 100", closePrice: "821.09" }, "JPY");
+  assert.throws(() => fx.parseNaverCurrentFx(conflict, "JPY"), (e: unknown) => e instanceof fx.FxError && e.code === "unit_unverified");
+  const both = currentBody({ name: "일본 JPY 100", fullName: "일본 JPY 100", closePrice: "821.09" }, "JPY");
+  assert.equal(fx.parseNaverCurrentFx(both, "JPY").quotedUnit, 100);
+});
+
+test("단위 표기: 잘못된 표기(0·숫자 아님·지원하지 않는 단위·코드 없음)는 설정값으로 떨어지지 않고 거절", () => {
+  for (const fullName of ["미국 USD 0", "미국 USD 100달러", "미국 USD 1.5", "미국 USD 1000", "미국 USD -1", "미국 달러", 100]) {
+    assert.throws(
+      () => fx.parseNaverCurrentFx(currentBody({ fullName }), "USD"), // USD 는 설정에 1 이 있어도
+      (e: unknown) => e instanceof fx.FxError && e.code === "unit_unverified",
+      String(fullName)
+    );
+  }
+  assert.throws(
+    () => fx.parseNaverCurrentFx(currentBody({ name: "미국 USD 0" }), "USD"),
+    (e: unknown) => e instanceof fx.FxError && e.code === "unit_unverified"
+  );
+  // 표기 없음(null·"<…> USD")은 설정값 1 로 받는다
+  assert.equal(fx.parseNaverCurrentFx(currentBody({ fullName: null, name: "미국 USD" }), "USD").quotedUnit, 1);
+  assert.equal(fx.parseNaverCurrentFx(currentBody({ fullName: "미국 USD", name: null }), "USD").quotedUnit, 1);
+  // 명시적 1 표기도 받는다
+  assert.equal(fx.parseNaverCurrentFx(currentBody({ fullName: "미국 USD 1" }), "USD").quotedUnit, 1);
+});
+
+test("readUnitNotation 은 표기 없음과 잘못된 표기를 구분한다", () => {
+  assert.deepEqual(fx.readUnitNotation("JPY", null), { kind: "absent" });
+  assert.deepEqual(fx.readUnitNotation("JPY", undefined), { kind: "absent" });
+  assert.deepEqual(fx.readUnitNotation("JPY", "일본 JPY"), { kind: "none" });
+  assert.deepEqual(fx.readUnitNotation("JPY", "일본 JPY 100"), { kind: "unit", unit: 100 });
+  assert.equal(fx.readUnitNotation("JPY", "일본 JPY 0").kind, "invalid");
+  assert.equal(fx.readUnitNotation("JPY", "일본 JPY 백").kind, "invalid");
+  assert.equal(fx.readUnitNotation("JPY", "일본 JPY 10").kind, "invalid");
+  assert.equal(fx.readUnitNotation("JPY", "일본 엔").kind, "invalid");
+  assert.equal(fx.readUnitNotation("JPY", "일본 JPYX 100").kind, "invalid");
+});
+
 test("형식 변경(출처·코드·단위·시각·값)은 bad_format", () => {
   const cases: Record<string, unknown>[] = [
     { stockExchangeType: { code: "SHB" } },
     { reutersCode: "FX_EURKRW" },
     { unit: "USD" },
     { localTradedAt: "2026-12-04 16:28:33" },
+    { localTradedAt: "2026-12-04T16:28:33" }, // 시간대 없음
+    { localTradedAt: "2026-02-30T16:28:33+09:00" }, // 없는 날짜
+    { localTradedAt: "2026-12-04T25:00:00+09:00" },
     { localTradedAt: undefined },
     { closePrice: 1324.4 },
     { closePrice: "1.324,40" },
@@ -245,6 +300,64 @@ test("타임아웃은 timeout 으로 실패하고 캐시하지 않는다", async
   assert.equal((await fx.getCurrentFxRate("USD", { now: () => NOW })).cached, false);
 });
 
+test("동시 캐시 미스는 네이버 요청 하나를 공유한다(역순 완료여도 한 번)", async () => {
+  const pending: Array<() => void> = [];
+  route = () => new Promise<Response>((resolve) => pending.push(() => resolve(json(currentBody()))));
+  const a = fx.getCurrentFxRate("USD", { now: () => NOW });
+  const b = fx.getCurrentFxRate("USD", { now: () => NOW });
+  while (pending.length === 0) await new Promise((r) => setTimeout(r, 1));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(pending.length, 1);
+  pending[0]();
+  const [ra, rb] = await Promise.all([b, a]);
+  assert.equal(ra.fxRateId, rb.fxRateId);
+  assert.equal(requested.length, 1);
+  assert.equal(fake.calls.filter((c) => c.query.startsWith("INSERT INTO fx_rates")).length, 1);
+});
+
+test("늦게 끝난 요청이 더 오래된 고시로 캐시를 덮어쓰지 않는다", async () => {
+  const pending: Array<(body: unknown) => void> = [];
+  route = () => new Promise<Response>((resolve) => pending.push((body) => resolve(json(body))));
+  const older = fx.getCurrentFxRate("USD", { now: () => NOW });
+  while (pending.length < 1) await new Promise((r) => setTimeout(r, 1));
+  // 진행 중 요청 목록만 비워 두 번째 요청이 따로 나가게 한다(캐시 만료 직후 겹친 상황)
+  fx.clearFxCache();
+  const newer = fx.getCurrentFxRate("USD", { now: () => NOW });
+  while (pending.length < 2) await new Promise((r) => setTimeout(r, 1));
+  // 새 고시가 먼저, 옛 고시가 나중에 끝난다
+  pending[1](currentBody({ localTradedAt: "2026-12-04T16:30:00+09:00", closePrice: "1,325.00" }));
+  assert.equal((await newer).quotedRate, "1325");
+  pending[0](currentBody({ localTradedAt: "2026-12-04T16:20:00+09:00", closePrice: "1,320.00" }));
+  assert.equal((await older).quotedRate, "1320"); // 그 호출자는 자기 결과를 받지만
+  const cached = await fx.getCurrentFxRate("USD", { now: () => NOW });
+  assert.equal(cached.cached, true);
+  assert.equal(cached.quotedRate, "1325"); // 캐시는 더 최신 고시를 유지
+});
+
+test("한 호출자가 기다리기를 그만둬도 공유 요청은 다른 호출자에게 끝까지 간다", async () => {
+  let release: () => void = () => {};
+  route = () => new Promise<Response>((resolve) => (release = () => resolve(json(currentBody()))));
+  const controller = new AbortController();
+  const aborted = fx.getCurrentFxRate("USD", { now: () => NOW, signal: controller.signal });
+  const other = fx.getCurrentFxRate("USD", { now: () => NOW });
+  while (requested.length === 0) await new Promise((r) => setTimeout(r, 1));
+  controller.abort(new Error("caller gave up"));
+  await assert.rejects(aborted, /caller gave up/);
+  release();
+  assert.equal((await other).cached, false);
+});
+
+test("캐시 적중 때도 currencies 활성 여부를 확인한다(꺼진 통화는 캐시가 있어도 거절)", async () => {
+  route = () => json(currentBody());
+  await fx.getCurrentFxRate("USD", { now: () => NOW });
+  assert.equal((await fx.getCurrentFxRate("USD", { now: () => NOW })).cached, true);
+  state.currencies.delete("USD");
+  await assert.rejects(fx.getCurrentFxRate("USD", { now: () => NOW }), (e: unknown) => e instanceof fx.FxError && e.code === "unsupported_currency");
+  state.currencies.add("USD");
+  assert.equal((await fx.getCurrentFxRate("USD", { now: () => NOW })).cached, true);
+  assert.equal(requested.length, 1);
+});
+
 test("네트워크 오류는 network", async () => {
   route = () => {
     throw new TypeError("fetch failed");
@@ -275,7 +388,7 @@ test("정상 조회: fresh, 기준 시각 = 고시 시각", async () => {
   const result = await fx.getFxRateWithFallback("USD", { now: () => NOW });
   assert.equal(result.status, "fresh");
   if (result.status !== "fresh") return;
-  assert.equal(result.asOf, "2026-12-04T16:28:33+09:00");
+  assert.equal(result.asOf, "2026-12-04T07:28:33Z"); // 저장된 행의 고시 시각(UTC 표기)
   assert.equal(result.isStale, false);
   assert.equal(result.quote.fxRateId, "fx-1");
 });

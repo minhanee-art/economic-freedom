@@ -9,6 +9,7 @@
 //     둘 다 없거나 서로 다르면 '단위 미확인'으로 거절한다 — 단위를 짐작해 저장하지 않는다.
 // 통화 목록은 currencies 표(enabled)에서 읽는다. 이 파일은 통화 코드를 분기문에 쓰지 않는다.
 import { sql } from "@/lib/db";
+import { isOffsetIsoDateTime } from "@/lib/iso-datetime";
 import { MoneyParseError, normalizeQuotedRate, parseDecimal, parseMinorUnit, toDecimalString, type CurrencyInfo, type Dec } from "@/lib/money";
 
 /** fx_rates.source — 네이버가 보여 주는 하나은행 고시. */
@@ -42,6 +43,11 @@ const FETCH_TIMEOUT_MS = 5000;
  * 여기에 없는 통화는 응답에 단위가 적혀 있어야 받는다.
  */
 export const VERIFIED_QUOTE_UNITS: Readonly<Record<string, number>> = Object.freeze({ USD: 1 });
+/**
+ * 받아들이는 고시 단위. 국내 은행 고시는 1 또는 100(JPY·IDR·VND 등) 단위다. 이 밖의 값("0", "1000", "100엔")은
+ * 잘못된 표기로 보고 거절한다 — 설정값으로 떨어지지 않는다.
+ */
+export const SUPPORTED_QUOTE_UNITS: readonly number[] = Object.freeze([1, 100]);
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -58,7 +64,8 @@ export type FxErrorCode =
   | "network"
   | "bad_format" // 응답 형식이 예상과 다름
   | "invalid_date"
-  | "page_limit"; // 일별 고시를 상한 페이지 안에서 찾지 못함
+  | "page_limit" // 일별 고시를 상한 페이지 안에서 찾지 못함
+  | "value_mismatch"; // 같은 출처·기준·고시 시각에 이미 저장된 값과 다른 값이 옴
 
 export class FxError extends Error {
   readonly code: FxErrorCode;
@@ -158,33 +165,58 @@ async function assertSupportedCurrency(currency: string) {
 
 // ── 고시 단위 ─────────────────────────────────────────────────────────
 
-/**
- * 응답 이름에서 고시 단위를 읽는다. "일본 JPY 100" → 100. 표기가 없으면 null.
- * 이름이 "<통화> <숫자>" 로 끝날 때만 단위로 본다.
- */
-export function quoteUnitFromNames(currency: string, names: unknown[]): number | null {
-  const pattern = new RegExp(`(?:^|\\s)${currency}\\s+(\\d{1,7})\\s*$`);
-  for (const name of names) {
-    if (typeof name !== "string") continue;
-    const match = name.trim().match(pattern);
-    if (match) {
-      const unit = Number(match[1]);
-      if (Number.isSafeInteger(unit) && unit > 0) return unit;
-    }
-  }
-  return null;
+export type UnitNotation =
+  | { kind: "absent" } // 필드 없음(null)
+  | { kind: "none" } // "<…> USD" 처럼 통화 코드 뒤에 단위 표기가 없음
+  | { kind: "unit"; unit: number } // "<…> JPY 100"
+  | { kind: "invalid"; text: string }; // 통화 코드가 없거나, 뒤 표기가 지원 단위의 정수가 아님
+
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
- * 고시 단위를 정한다: 응답 표기 → 확인된 설정. 둘 다 없거나 서로 다르면 unit_unverified.
+ * 응답 이름 하나의 고시 단위 표기를 읽는다. "일본 JPY 100" → unit 100, "미국 USD" → none,
+ * "일본 JPY 0"·"일본 JPY 100엔"·"일본 JPY 1000"·"엔화" → invalid.
+ */
+export function readUnitNotation(currency: string, value: unknown): UnitNotation {
+  if (value === null || value === undefined) return { kind: "absent" };
+  if (typeof value !== "string") return { kind: "invalid", text: JSON.stringify(value) ?? typeof value };
+  const text = value.trim();
+  const match = new RegExp(`(?:^|\\s)${escapeRegExp(currency)}(?:\\s+(.*))?$`).exec(text);
+  if (!match) return { kind: "invalid", text };
+  const tail = match[1];
+  if (tail === undefined) return { kind: "none" };
+  if (!/^\d{1,7}$/.test(tail)) return { kind: "invalid", text };
+  const unit = Number(tail);
+  if (!SUPPORTED_QUOTE_UNITS.includes(unit)) return { kind: "invalid", text };
+  return { kind: "unit", unit };
+}
+
+/**
+ * 고시 단위를 정한다.
+ * - fullName·name 중 하나라도 잘못된 표기면 거절(설정으로 떨어지지 않음).
+ * - 두 이름에 단위가 모두 적혀 있는데 서로 다르면 거절.
+ *   (한쪽만 적힌 것은 불일치가 아니다 — 실제 JPY 응답: name "일본 JPY", fullName "일본 JPY 100")
+ * - 응답에 단위가 적혀 있으면 그 값, 없으면 확인된 설정(VERIFIED_QUOTE_UNITS). 둘 다 없거나 서로 다르면 거절.
+ * 거절은 모두 unit_unverified.
  */
 export function resolveQuoteUnit(
   currency: string,
-  names: unknown[],
+  names: { fullName: unknown; name: unknown },
   verifiedUnits: Readonly<Record<string, number>> = VERIFIED_QUOTE_UNITS
 ): number {
-  const fromResponse = quoteUnitFromNames(currency, names);
+  const notations = [readUnitNotation(currency, names.fullName), readUnitNotation(currency, names.name)];
+  const invalid = notations.find((n): n is Extract<UnitNotation, { kind: "invalid" }> => n.kind === "invalid");
+  if (invalid) throw new FxError("unit_unverified", `${currency} 고시 단위 표기를 읽을 수 없습니다: ${invalid.text}`);
+  const units = [...new Set(notations.flatMap((n) => (n.kind === "unit" ? [n.unit] : [])))];
+  if (units.length > 1) throw new FxError("unit_unverified", `${currency} 고시 단위가 fullName·name 에서 다릅니다: ${units.join(", ")}`);
+  const fromResponse = units[0] ?? null;
+
   const configured = Object.prototype.hasOwnProperty.call(verifiedUnits, currency) ? verifiedUnits[currency] : null;
+  if (configured !== null && !SUPPORTED_QUOTE_UNITS.includes(configured)) {
+    throw new FxError("unit_unverified", `${currency} 설정 단위가 지원 단위가 아닙니다: ${configured}`);
+  }
   if (fromResponse !== null && configured !== null && fromResponse !== configured) {
     throw new FxError("unit_unverified", `${currency} 고시 단위가 응답(${fromResponse})과 설정(${configured})에서 다릅니다.`);
   }
@@ -220,11 +252,11 @@ export function parseNaverCurrentFx(
   }
 
   const localTradedAt = info.localTradedAt;
-  const tradedMs = typeof localTradedAt === "string" ? Date.parse(localTradedAt) : NaN;
-  // 시간대가 붙은 ISO 시각만 받는다(시간대 없는 값은 서버 시간대로 잘못 읽힐 수 있다).
-  if (typeof localTradedAt !== "string" || !/(Z|[+-]\d{2}:\d{2})$/.test(localTradedAt) || Number.isNaN(tradedMs)) {
+  // 시간대가 붙은 실제 ISO 시각만 받는다(시간대 없는 값은 서버 시간대로 잘못 읽힐 수 있다).
+  if (!isOffsetIsoDateTime(localTradedAt)) {
     throw new FxError("bad_format", `고시 시각 형식이 다릅니다: ${JSON.stringify(localTradedAt)}`);
   }
+  const tradedMs = Date.parse(localTradedAt);
 
   let quoted: Dec;
   try {
@@ -234,7 +266,7 @@ export function parseNaverCurrentFx(
   }
   if (!quoted.greaterThan(0)) throw new FxError("bad_format", "환율 값이 0 이하입니다.");
 
-  const unit = resolveQuoteUnit(currency, [info.fullName, info.name], verifiedUnits);
+  const unit = resolveQuoteUnit(currency, { fullName: info.fullName, name: info.name }, verifiedUnits);
   return {
     baseCurrency: currency,
     quoteCurrency: NAVER_FX_QUOTE_CURRENCY,
@@ -258,69 +290,94 @@ export async function fetchNaverCurrentFx(currency: string, signal?: AbortSignal
   return parseNaverCurrentFx(data, currency);
 }
 
-type CacheEntry = { quote: FxQuote; fxRateId: string; expiresAt: number };
+type CacheEntry = { quote: StoredFxQuote; expiresAt: number };
 const currentCache = new Map<string, CacheEntry>();
+/** 통화별 진행 중인 네이버 조회·저장. 동시 캐시 미스는 이 요청 하나를 같이 기다린다. */
+const inflight = new Map<string, Promise<StoredFxQuote>>();
 
-/** 테스트용: 서버 캐시를 비운다. */
+/** 테스트용: 서버 캐시와 진행 중 요청 목록을 비운다(진행 중인 요청 자체는 끝까지 돈다). */
 export function clearFxCache() {
   currentCache.clear();
+  inflight.clear();
 }
 
-export type CurrentFxRate = FxQuote & {
+export type StoredFxQuote = FxQuote & {
   /** 저장된 fx_rates 행 id */
   fxRateId: string;
+};
+
+export type CurrentFxRate = StoredFxQuote & {
   /** 이번 호출이 캐시에서 왔는지 */
   cached: boolean;
 };
 
 type Clock = { now?: () => number };
 
+function quotedAtMs(quote: Pick<FxQuote, "quotedAt" | "rateDate">): number {
+  return quote.quotedAt ? Date.parse(quote.quotedAt) : Date.parse(`${quote.rateDate}T00:00:00+09:00`);
+}
+
+/** 늦게 끝난 요청이 더 오래된 고시로 아직 유효한 캐시를 덮어쓰지 않게 한다. */
+function storeInCache(currency: string, quote: StoredFxQuote, nowMs: number) {
+  const existing = currentCache.get(currency);
+  if (existing && existing.expiresAt > nowMs && quotedAtMs(existing.quote) > quotedAtMs(quote)) return;
+  currentCache.set(currency, { quote, expiresAt: nowMs + FX_CACHE_TTL_MS });
+}
+
+/** 호출자 signal 로 기다리기만 그만둔다(같이 기다리는 다른 호출자의 요청은 끊지 않는다). */
+function waitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
 /**
- * 현재 환율(캐시 FX_CACHE_TTL_MS). 캐시에 없으면 네이버에서 받아 fx_rates 에 저장하고 캐시한다.
- * 실패(조회·파싱·저장)는 캐시하지 않고 FxError(또는 DB 오류)를 던진다.
+ * 현재 환율(캐시 FX_CACHE_TTL_MS). 캐시 적중 때도 currencies 표의 활성 여부를 매번 확인한다(꺼진 통화는 거절).
+ * 캐시에 없으면 네이버에서 받아 fx_rates 에 저장하고 캐시한다. 같은 통화의 동시 캐시 미스는 요청 하나를 공유한다.
+ * 실패(조회·파싱·저장·값 불일치)는 캐시하지 않고 FxError(또는 DB 오류)를 던진다.
  */
 export async function getCurrentFxRate(currency: string, options: Clock & { signal?: AbortSignal } = {}): Promise<CurrentFxRate> {
   const now = options.now ?? Date.now;
-  const hit = currentCache.get(currency);
-  if (hit && hit.expiresAt > now()) return { ...hit.quote, fxRateId: hit.fxRateId, cached: true };
-
   await assertSupportedCurrency(currency);
-  const quote = await fetchNaverCurrentFx(currency, options.signal);
-  const fxRateId = await saveFxQuote(quote);
-  currentCache.set(currency, { quote, fxRateId, expiresAt: now() + FX_CACHE_TTL_MS });
-  return { ...quote, fxRateId, cached: false };
+  const hit = currentCache.get(currency);
+  if (hit && hit.expiresAt > now()) return { ...hit.quote, cached: true };
+
+  let shared = inflight.get(currency);
+  if (!shared) {
+    const started = (async () => {
+      const fetched = await fetchNaverCurrentFx(currency);
+      const stored = await saveFxQuote(fetched);
+      storeInCache(currency, stored, now());
+      return stored;
+    })();
+    shared = started.finally(() => {
+      if (inflight.get(currency) === shared) inflight.delete(currency);
+    });
+    inflight.set(currency, shared);
+  }
+  const quote = await waitWithSignal(shared, options.signal);
+  return { ...quote, cached: false };
 }
 
 // ── fx_rates 저장·조회 ────────────────────────────────────────────────
 
-/**
- * 고시 하나를 fx_rates 에 저장하고 id 를 돌려준다. 같은 출처·기준·날짜·고시 시각이 이미 있으면 그 행 id.
- * rate 는 quoted_rate / quoted_unit 을 8자리로 반올림한 값이라 fx_rates_normalized CHECK 를 통과한다.
- */
-export async function saveFxQuote(quote: FxQuote): Promise<string> {
-  const inserted = (await sql`
-    INSERT INTO fx_rates (base_currency, quote_currency, rate, quoted_rate, quoted_unit, rate_kind, source, rate_date, quoted_at)
-    VALUES (${quote.baseCurrency}, ${quote.quoteCurrency}, ${quote.rate}, ${quote.quotedRate}, ${quote.quotedUnit},
-            ${quote.rateKind}, ${quote.source}, ${quote.rateDate}, ${quote.quotedAt})
-    ON CONFLICT (base_currency, quote_currency, source, rate_kind, rate_date, COALESCE(quoted_at, '-infinity'::timestamptz))
-    DO NOTHING
-    RETURNING id
-  `) as { id: string }[];
-  if (inserted[0]) return String(inserted[0].id);
-
-  const existing = (await sql`
-    SELECT id FROM fx_rates
-    WHERE base_currency = ${quote.baseCurrency} AND quote_currency = ${quote.quoteCurrency}
-      AND source = ${quote.source} AND rate_kind = ${quote.rateKind} AND rate_date = ${quote.rateDate}
-      AND COALESCE(quoted_at, '-infinity'::timestamptz) = COALESCE(${quote.quotedAt}::timestamptz, '-infinity'::timestamptz)
-    LIMIT 1
-  `) as { id: string }[];
-  if (!existing[0]) throw new Error("fx_rates 저장 후 행을 찾지 못했습니다.");
-  return String(existing[0].id);
-}
-
 type StoredRow = {
   id: string;
+  base_currency: string;
+  quote_currency: string;
   rate: string;
   quoted_rate: string | null;
   quoted_unit: number | string;
@@ -328,24 +385,11 @@ type StoredRow = {
   quoted_at: string | null;
 };
 
-/** 이 출처·기준으로 저장된 가장 최근 환율. 없으면 null. */
-export async function getLatestStoredFxRate(currency: string): Promise<(FxQuote & { fxRateId: string }) | null> {
-  const rows = (await sql`
-    SELECT id, rate::text AS rate, quoted_rate::text AS quoted_rate, quoted_unit,
-           to_char(rate_date, 'YYYY-MM-DD') AS rate_date,
-           to_char(quoted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS quoted_at
-    FROM fx_rates
-    WHERE base_currency = ${currency} AND quote_currency = ${NAVER_FX_QUOTE_CURRENCY}
-      AND source = ${NAVER_FX_SOURCE} AND rate_kind = ${NAVER_FX_RATE_KIND}
-    ORDER BY rate_date DESC, quoted_at DESC NULLS LAST, fetched_at DESC
-    LIMIT 1
-  `) as StoredRow[];
-  const row = rows[0];
-  if (!row) return null;
+function rowToStoredQuote(row: StoredRow): StoredFxQuote {
   return {
     fxRateId: String(row.id),
-    baseCurrency: currency,
-    quoteCurrency: NAVER_FX_QUOTE_CURRENCY,
+    baseCurrency: row.base_currency,
+    quoteCurrency: row.quote_currency,
     rate: toDecimalString(row.rate, 8),
     quotedRate: row.quoted_rate === null ? toDecimalString(row.rate) : toDecimalString(row.quoted_rate),
     quotedUnit: Number(row.quoted_unit),
@@ -354,6 +398,69 @@ export async function getLatestStoredFxRate(currency: string): Promise<(FxQuote 
     rateDate: row.rate_date,
     quotedAt: row.quoted_at,
   };
+}
+
+function sameValue(stored: StoredFxQuote, quote: FxQuote): boolean {
+  return (
+    parseDecimal(stored.rate).equals(parseDecimal(quote.rate)) &&
+    parseDecimal(stored.quotedRate).equals(parseDecimal(quote.quotedRate)) &&
+    stored.quotedUnit === quote.quotedUnit
+  );
+}
+
+/**
+ * 고시 하나를 fx_rates 에 저장하고 저장된 행(값 포함)을 돌려준다. quoted_at 은 UTC("…Z")로 돌려준다.
+ * 같은 출처·기준·날짜·고시 시각의 행이 이미 있으면 그 행을 읽어 값이 같을 때만 돌려주고,
+ * 값이 다르면 섞지 않고 FxError("value_mismatch") — 출처가 같은 고시를 정정했거나 응답이 잘못된 경우다.
+ * rate 는 quoted_rate / quoted_unit 을 8자리로 반올림한 값이라 fx_rates_normalized CHECK 를 통과한다.
+ */
+export async function saveFxQuote(quote: FxQuote): Promise<StoredFxQuote> {
+  const inserted = (await sql`
+    INSERT INTO fx_rates (base_currency, quote_currency, rate, quoted_rate, quoted_unit, rate_kind, source, rate_date, quoted_at)
+    VALUES (${quote.baseCurrency}, ${quote.quoteCurrency}, ${quote.rate}, ${quote.quotedRate}, ${quote.quotedUnit},
+            ${quote.rateKind}, ${quote.source}, ${quote.rateDate}, ${quote.quotedAt})
+    ON CONFLICT (base_currency, quote_currency, source, rate_kind, rate_date, COALESCE(quoted_at, '-infinity'::timestamptz))
+    DO NOTHING
+    RETURNING id, base_currency, quote_currency, rate::text AS rate, quoted_rate::text AS quoted_rate, quoted_unit,
+              to_char(rate_date, 'YYYY-MM-DD') AS rate_date,
+              to_char(quoted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS quoted_at
+  `) as StoredRow[];
+  if (inserted[0]) return rowToStoredQuote(inserted[0]);
+
+  const existing = (await sql`
+    SELECT id, base_currency, quote_currency, rate::text AS rate, quoted_rate::text AS quoted_rate, quoted_unit,
+           to_char(rate_date, 'YYYY-MM-DD') AS rate_date,
+           to_char(quoted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS quoted_at
+    FROM fx_rates
+    WHERE base_currency = ${quote.baseCurrency} AND quote_currency = ${quote.quoteCurrency}
+      AND source = ${quote.source} AND rate_kind = ${quote.rateKind} AND rate_date = ${quote.rateDate}
+      AND COALESCE(quoted_at, '-infinity'::timestamptz) = COALESCE(${quote.quotedAt}::timestamptz, '-infinity'::timestamptz)
+    LIMIT 1
+  `) as StoredRow[];
+  if (!existing[0]) throw new Error("fx_rates 저장 후 행을 찾지 못했습니다.");
+  const stored = rowToStoredQuote(existing[0]);
+  if (!sameValue(stored, quote)) {
+    throw new FxError(
+      "value_mismatch",
+      `같은 고시(${quote.baseCurrency} ${quote.rateDate} ${quote.quotedAt ?? "시각 없음"})에 저장된 값(${stored.quotedRate}/${stored.quotedUnit})과 다른 값(${quote.quotedRate}/${quote.quotedUnit})이 왔습니다.`
+    );
+  }
+  return stored;
+}
+
+/** 이 출처·기준으로 저장된 가장 최근 환율. 없으면 null. */
+export async function getLatestStoredFxRate(currency: string): Promise<StoredFxQuote | null> {
+  const rows = (await sql`
+    SELECT id, base_currency, quote_currency, rate::text AS rate, quoted_rate::text AS quoted_rate, quoted_unit,
+           to_char(rate_date, 'YYYY-MM-DD') AS rate_date,
+           to_char(quoted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS quoted_at
+    FROM fx_rates
+    WHERE base_currency = ${currency} AND quote_currency = ${NAVER_FX_QUOTE_CURRENCY}
+      AND source = ${NAVER_FX_SOURCE} AND rate_kind = ${NAVER_FX_RATE_KIND}
+    ORDER BY rate_date DESC, quoted_at DESC NULLS LAST, fetched_at DESC
+    LIMIT 1
+  `) as StoredRow[];
+  return rows[0] ? rowToStoredQuote(rows[0]) : null;
 }
 
 // ── 실패 처리 정책 ────────────────────────────────────────────────────

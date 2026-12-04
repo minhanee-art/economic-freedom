@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after, afterEach, before, beforeEach, mock } from "node:test";
 
+import { normalizeQuotedRate, toDecimalString } from "@/lib/money";
 import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -93,34 +94,94 @@ test("100 단위 고시는 1 단위로 정규화해 저장한다", { skip }, asy
   assert.deepEqual(rows, [{ rate: "8.21090000", quoted_rate: "821.09000000", quoted_unit: 100, normalized: true }]);
 });
 
-test("값이 나누어떨어지지 않아도 8자리 반올림이 CHECK 와 같다", { skip }, async () => {
-  const id = await fx.saveFxQuote({
+function jpyQuote(quotedRate: string, rateDate: string, quotedAt: string | null = null) {
+  return {
     baseCurrency: "JPY",
     quoteCurrency: "KRW",
-    quotedRate: "822.97",
+    quotedRate,
     quotedUnit: 100,
-    rate: "8.22970000",
-    rateKind: "base_rate",
-    source: "naver_hana",
-    rateDate: "2026-12-04",
-    quotedAt: null,
-  });
-  assert.ok(id);
-  // 정규화하지 않은 값은 CHECK 가 막는다(모듈이 이런 값을 만들지 않는지의 기준)
+    rate: fx_normalize(quotedRate, 100),
+    rateKind: "base_rate" as const,
+    source: "naver_hana" as const,
+    rateDate,
+    quotedAt,
+  };
+}
+function fx_normalize(quotedRate: string, unit: number) {
+  return toDecimalString(normalizeQuotedRate(quotedRate, unit), 8);
+}
+
+test("9번째 소수 자리가 생기는 값·반올림 경계값도 모듈 정규화가 PostgreSQL ROUND 와 같고 CHECK 를 통과한다", { skip }, async () => {
+  // quoted_rate NUMERIC(20,8) 안의 값 / 100 → 소수 9~10 자리가 생긴다
+  const cases = [
+    "822.12345678", // 8.2212345678 → 8.22123457
+    "822.12345650", // 8.221234565  → 9번째 자리 5 정확히(반올림 경계) → 8.22123457
+    "822.12345649", // 8.2212345649 → 8.22123456
+    "822.12345651", // 8.2212345651 → 8.22123457
+    "0.00000050", // 0.000000005  → 경계 → 0.00000001
+    "999999.99999999", // 9999.9999999999 → 10000.00000000 (자릿수 올림)
+  ];
+  for (const [index, quotedRate] of cases.entries()) {
+    const ours = fx_normalize(quotedRate, 100);
+    const { rows } = await db.pool.query("SELECT ROUND($1::numeric / 100, 8)::text AS pg", [quotedRate]);
+    assert.equal(ours, rows[0].pg, quotedRate);
+    const saved = await fx.saveFxQuote(jpyQuote(quotedRate, `2026-11-${String(index + 1).padStart(2, "0")}`));
+    assert.equal(saved.rate, rows[0].pg);
+  }
+  const { rows } = await db.pool.query("SELECT COUNT(*)::int AS n FROM fx_rates WHERE rate = ROUND(quoted_rate / quoted_unit, 8)");
+  assert.equal(rows[0].n, cases.length);
+  // 정규화하지 않았거나 반올림을 잘못한 값은 CHECK 가 막는다(모듈이 이런 값을 만들지 않는지의 기준)
+  for (const rate of ["822.97", "8.22123456" /* 8.221234565 를 내림 */]) {
+    await assert.rejects(
+      fx.saveFxQuote({ ...jpyQuote(rate === "822.97" ? "822.97" : "822.12345650", "2026-10-01"), rate }),
+      (error: { code?: string }) => error.code === "23514",
+      rate
+    );
+  }
+});
+
+test("같은 고시 시각에 다른 값이 오면 기존 값을 섞지 않고 value_mismatch(순차)", { skip }, async () => {
+  const at = "2026-12-04T16:00:00+09:00";
+  const first = await fx.saveFxQuote(jpyQuote("821.09", "2026-12-04", at));
+  // 같은 값은 저장된 행 전체를 돌려준다
+  const again = await fx.saveFxQuote(jpyQuote("821.09", "2026-12-04", at));
+  assert.deepEqual(again, first);
+  assert.equal(again.quotedAt, "2026-12-04T07:00:00Z");
   await assert.rejects(
-    fx.saveFxQuote({
-      baseCurrency: "JPY",
-      quoteCurrency: "KRW",
-      quotedRate: "822.97",
-      quotedUnit: 100,
-      rate: "822.97",
-      rateKind: "base_rate",
-      source: "naver_hana",
-      rateDate: "2026-12-03",
-      quotedAt: null,
-    }),
-    (error: { code?: string }) => error.code === "23514"
+    fx.saveFxQuote(jpyQuote("821.10", "2026-12-04", at)),
+    (error: unknown) => error instanceof fx.FxError && error.code === "value_mismatch"
   );
+  const { rows } = await db.pool.query("SELECT quoted_rate::text AS q FROM fx_rates");
+  assert.deepEqual(rows, [{ q: "821.09000000" }]);
+
+  // 현재 환율 경로: 같은 고시 시각에 값이 바뀌어 오면 오류로 끝나고 캐시하지 않는다
+  route = () => json(currentBody("JPY", "821.10", at, "일본 JPY 100"));
+  await assert.rejects(fx.getCurrentFxRate("JPY"), (error: unknown) => error instanceof fx.FxError && error.code === "value_mismatch");
+  route = () => json(currentBody("JPY", "821.09", at, "일본 JPY 100"));
+  const ok = await fx.getCurrentFxRate("JPY");
+  assert.equal(ok.cached, false);
+  assert.equal(ok.fxRateId, first.fxRateId);
+});
+
+test("같은 고시 시각에 다른 값이 동시에 오면 하나만 저장되고 나머지는 value_mismatch(동시)", { skip }, async () => {
+  const at = "2026-12-04T16:00:00+09:00";
+  const values = ["821.09", "821.10", "821.11", "821.12"];
+  const results = await Promise.allSettled(values.map((v) => fx.saveFxQuote(jpyQuote(v, "2026-12-04", at))));
+  const fulfilled = results.filter((r) => r.status === "fulfilled");
+  const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, values.length - 1);
+  for (const r of rejected) assert.ok(r.reason instanceof fx.FxError && r.reason.code === "value_mismatch", String(r.reason));
+  const { rows } = await db.pool.query("SELECT id::text, quoted_rate::text AS q FROM fx_rates");
+  assert.equal(rows.length, 1);
+  const winner = (fulfilled[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof fx.saveFxQuote>>>).value;
+  assert.equal(winner.fxRateId, rows[0].id);
+  assert.equal(winner.quotedRate, toDecimalString(rows[0].q as string));
+
+  // 같은 값이 동시에 오면 모두 같은 행
+  await db.pool.query("DELETE FROM fx_rates");
+  const same = await Promise.all([1, 2, 3, 4].map(() => fx.saveFxQuote(jpyQuote("821.09", "2026-12-04", at))));
+  assert.equal(new Set(same.map((q) => q.fxRateId)).size, 1);
 });
 
 test("같은 고시를 다시 저장하면 새 행 없이 같은 id", { skip }, async () => {
@@ -133,7 +194,7 @@ test("같은 고시를 다시 저장하면 새 행 없이 같은 id", { skip }, 
   const quote = { ...fx.parseNaverCurrentFx(currentBody("USD", "1,321.00", "2026-12-03T16:00:00+09:00"), "USD"), quotedAt: null };
   const a = await fx.saveFxQuote(quote);
   const b = await fx.saveFxQuote(quote);
-  assert.equal(a, b);
+  assert.equal(a.fxRateId, b.fxRateId);
   const { rows } = await db.pool.query("SELECT COUNT(*)::int AS n FROM fx_rates");
   assert.equal(rows[0].n, 2);
 });

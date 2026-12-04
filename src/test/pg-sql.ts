@@ -1,4 +1,6 @@
 // 실제 Postgres에 붙는 태그드 템플릿 sql — DB 통합 테스트 전용.
+import { readFileSync } from "node:fs";
+
 // 앱의 db.ts(Neon 서버리스)와 같은 호출 모양(sql`...`)을 유지한다.
 export type PgSql = {
   (strings: TemplateStringsArray, ...values: unknown[]): Promise<Record<string, unknown>[]>;
@@ -66,70 +68,16 @@ export async function createPgTestDb(connectionString: string): Promise<PgTestDb
   return { sql, pool };
 }
 
-/** 스냅샷 기능이 건드리는 테이블만 실제 스키마와 같게 만든다 (neon-schema.sql 기준). */
+/**
+ * 스냅샷 테스트용 스키마 — 실제 스키마(neon-schema.sql)를 그대로 적용한다.
+ * 예전에는 holdings·cost_basis 등을 여기에 따로 복사해 두었는데, 다중 통화 컬럼·동기화 트리거·통화 FK 가
+ * 들어오면서 복사본이 실제 스키마와 어긋나기 쉬워 원본 파일을 쓰도록 바꿨다. 여러 번 실행해도 안전하다.
+ */
 export async function ensureSnapshotTestSchema(sql: PgSql): Promise<void> {
-  await sql`
-    CREATE EXTENSION IF NOT EXISTS pgcrypto
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS users (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      email TEXT NOT NULL UNIQUE,
-      password_hash TEXT,
-      google_id TEXT UNIQUE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS profiles (
-      id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      email TEXT NOT NULL,
-      display_name TEXT,
-      monthly_budget INTEGER NOT NULL DEFAULT 300000,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS portfolio_accounts (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      owner_type TEXT NOT NULL DEFAULT 'self',
-      display_order INTEGER NOT NULL DEFAULT 0,
-      telegram_chat_id TEXT,
-      account_type TEXT NOT NULL DEFAULT 'general',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (user_id, name)
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS holdings (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-      code TEXT NOT NULL,
-      name TEXT NOT NULL,
-      category TEXT NOT NULL,
-      sub_category TEXT NOT NULL,
-      current_price INTEGER NOT NULL DEFAULT 0,
-      shares INTEGER NOT NULL DEFAULT 0,
-      target_pct NUMERIC(5,2) NOT NULL DEFAULT 0,
-      expense_ratio NUMERIC(5,3) NOT NULL DEFAULT 0,
-      account_id UUID REFERENCES portfolio_accounts(id) ON DELETE CASCADE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
-  await sql`
-    CREATE TABLE IF NOT EXISTS cost_basis (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-      holding_id UUID NOT NULL REFERENCES holdings(id) ON DELETE CASCADE,
-      total_cost INTEGER NOT NULL DEFAULT 0,
-      total_shares INTEGER NOT NULL DEFAULT 0,
-      account_id UUID REFERENCES portfolio_accounts(id) ON DELETE CASCADE,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `;
+  const text = readFileSync("neon-schema.sql", "utf8");
+  // 값 없는 태그드 템플릿은 pg 의 단순 쿼리 프로토콜로 실행되어 여러 문장을 한 번에 보낼 수 있다.
+  const strings = Object.assign([text], { raw: [text] }) as unknown as TemplateStringsArray;
+  await sql(strings);
 }
 
 /** 오늘 날짜(KST)를 앱과 같은 방식으로 구한다. */

@@ -42,8 +42,14 @@ const USER_TABLES = [
   "pension_income_sources",
   "telegram_link_codes",
   "mobile_auth_codes",
+  "cash_balance_checks",
+  "cash_ledger_entries",
 ];
-const ALL_TABLES = ["users", ...USER_TABLES, "purchase_items"].sort();
+// 사용자 행을 통해서만 소유가 정해지는 테이블(user_id 없음) — countRows 가 부모를 따라 센다.
+const CHILD_TABLES = ["purchase_items", "portfolio_value_snapshot_fx_rates"];
+const ALL_TABLES = ["users", ...USER_TABLES, ...CHILD_TABLES].sort();
+// 사용자와 무관한 공유 마스터 테이블 — 계정을 지워도 그대로 남아야 한다.
+const SHARED_TABLES = ["currencies", "instruments", "fx_rates"];
 
 const session = { userId: null as string | null };
 let db: PgTestDb;
@@ -117,7 +123,14 @@ async function seedUser(userId: string, email: string, passwordHash: string | nu
   const [child] = await db.sql`INSERT INTO children (user_id, name, birth_date) VALUES (${userId}, ${"자녀"}, ${"2020-01-01"}) RETURNING id`;
   await db.sql`INSERT INTO child_gifts (child_id, user_id, date, amount) VALUES (${child.id}, ${userId}, ${"2026-01-01"}, ${1000000})`;
   await db.sql`INSERT INTO child_holdings (child_id, user_id, code, name, shares) VALUES (${child.id}, ${userId}, ${"069500"}, ${"KODEX 200"}, ${3})`;
-  await db.sql`INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost) VALUES (${userId}, ${acc.id}, ${"2026-11-25"}, ${110000}, ${100000})`;
+  const [snapshot] = await db.sql`INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost) VALUES (${userId}, ${acc.id}, ${"2026-11-25"}, ${110000}, ${100000}) RETURNING id`;
+  const [fx] = await db.sql`
+    INSERT INTO fx_rates (base_currency, quote_currency, rate, rate_kind, source, rate_date)
+    VALUES (${"USD"}, ${"KRW"}, ${"1324.4"}, ${"base_rate"}, ${`test_${n}`}, ${"2026-11-25"}) RETURNING id
+  `;
+  await db.sql`INSERT INTO portfolio_value_snapshot_fx_rates (snapshot_id, fx_rate_id) VALUES (${snapshot.id}, ${fx.id})`;
+  await db.sql`INSERT INTO cash_balance_checks (user_id, account_id, currency_code, as_of, balance, source) VALUES (${userId}, ${acc.id}, ${"USD"}, NOW(), ${0}, ${"user"})`;
+  await db.sql`INSERT INTO cash_ledger_entries (user_id, account_id, currency_code, entry_date, kind, amount) VALUES (${userId}, ${acc.id}, ${"KRW"}, ${"2026-11-01"}, ${"deposit"}, ${100000})`;
   await db.sql`INSERT INTO pension_contributions (user_id, account_id, year, amount) VALUES (${userId}, ${acc.id}, ${2026}, ${3000000})`;
   await db.sql`INSERT INTO pension_income_sources (user_id, member, source_type, monthly_amount, start_age) VALUES (${userId}, ${"self"}, ${"national_pension"}, ${1000000}, ${65})`;
   await db.sql`INSERT INTO telegram_link_codes (user_id, account_id, code_hash, session_version, expires_at) VALUES (${userId}, ${acc.id}, ${`hash-${userId}`}, ${0}, NOW() + INTERVAL '10 minutes')`;
@@ -141,6 +154,14 @@ async function countRows(userId: string): Promise<Record<string, number>> {
       `
     )[0].c
   );
+  counts.portfolio_value_snapshot_fx_rates = Number(
+    (
+      await db.sql`
+        SELECT count(*) AS c FROM portfolio_value_snapshot_fx_rates l
+        JOIN portfolio_value_snapshots s ON s.id = l.snapshot_id WHERE s.user_id = ${userId}
+      `
+    )[0].c
+  );
   return counts;
 }
 
@@ -152,6 +173,7 @@ async function totalRows(table: string): Promise<number> {
 beforeEach(async () => {
   if (!db) return;
   await db.sql`DELETE FROM users WHERE id IN (${U.pw.user}, ${U.google.user}, ${U.other.user})`;
+  await db.sql`DELETE FROM fx_rates WHERE source LIKE ${"test\\_%"}`;
   await seedUser(U.pw.user, U.pw.email, await bcrypt.hash(PASSWORD, 4));
   await seedUser(U.google.user, U.google.email, null);
   await seedUser(U.other.user, U.other.email, await bcrypt.hash("x", 4));
@@ -162,7 +184,7 @@ test("테이블 목록: DB의 사용자 데이터 테이블이 테스트가 아�
   const rows = await db.sql`
     SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
   `;
-  assert.deepEqual(rows.map((r) => r.table_name as string).sort(), ALL_TABLES);
+  assert.deepEqual(rows.map((r) => r.table_name as string).sort(), [...ALL_TABLES, ...SHARED_TABLES].sort());
 });
 
 test("FK: users를 직접 참조하는 모든 외래키가 ON DELETE CASCADE다", { skip }, async () => {
@@ -180,6 +202,7 @@ test("비밀번호 계정 삭제: 모든 테이블에서 0건, 다른 사용자 
   for (const [table, count] of Object.entries(before)) assert.ok(count >= 1, `${table} 시드 누락`);
   const otherBefore = await countRows(U.other.user);
   const totals = Object.fromEntries(await Promise.all(ALL_TABLES.map(async (t) => [t, await totalRows(t)])));
+  const sharedTotals = Object.fromEntries(await Promise.all(SHARED_TABLES.map(async (t) => [t, await totalRows(t)])));
 
   session.userId = U.pw.user;
   const response = await me.DELETE(jsonRequest("DELETE", { password: PASSWORD }));
@@ -192,6 +215,10 @@ test("비밀번호 계정 삭제: 모든 테이블에서 0건, 다른 사용자 
   // 전체 행 수도 정확히 "삭제한 사용자의 행"만큼만 줄었는지 (소유자 없는 고아 행 검출)
   for (const table of ALL_TABLES) {
     assert.equal(await totalRows(table), totals[table] - before[table], `${table} 행 수 불일치`);
+  }
+  // 공유 마스터는 계정 삭제와 무관하게 그대로
+  for (const table of SHARED_TABLES) {
+    assert.equal(await totalRows(table), sharedTotals[table], `${table} 공유 테이블이 바뀜`);
   }
 });
 

@@ -21,12 +21,22 @@ interface HoldingCardProps {
 
 type TradeAction = "buy" | "sell";
 
-function formatHoldingName(name: string): string {
-  const strippedName = name.replace(
-    /^\s*(미래에셋(?:증권|자산운용)?|삼성(?:증권|자산운용)?|한화(?:투자증권|자산운용)?|한국투자(?:증권|신탁운용)?|KB(?:증권|자산운용)?|신한(?:투자증권|자산운용)?|키움(?:증권|자산운용)?|NH(?:-Amundi)?(?:투자증권|자산운용)?|타임폴리오(?:자산운용)?|마이다스(?:에셋)?(?:자산운용)?)\s*/,
-    ""
-  );
-  return strippedName.replace(/증권상장지수투자신탁.*$/, "").trim() || strippedName;
+const MANAGER_PREFIX =
+  /^\s*(미래에셋(?:증권|자산운용)?|삼성(?:증권|자산운용)?|한화(?:투자증권|자산운용)?|한국투자(?:증권|신탁운용)?|KB(?:증권|자산운용)?|신한(?:투자증권|자산운용)?|키움(?:증권|자산운용)?|NH(?:-Amundi)?(?:투자증권|자산운용)?|타임폴리오(?:자산운용)?|마이다스(?:에셋)?(?:자산운용)?)\s*/;
+// 접두어 바로 뒤에 오는 ETF 브랜드 — 이 경우에만 접두어가 운용사 이름이다
+const ETF_BRAND = /^(KODEX|TIGER|ACE|RISE|KBSTAR|SOL|PLUS|ARIRANG|HANARO|KOSEF|KIWOOM|TIMEFOLIO|KoAct|1Q|WON|BNK|TREX|FOCUS|UNICORN|VITA|마이다스|히어로즈|파워|에셋플러스)/i;
+const FUND_SUFFIX = /증권상장지수투자신탁.*$/;
+
+/**
+ * 증권사 가져오기 등의 긴 ETF/펀드 원문 이름(예: '삼성 KODEX 200 증권상장지수투자신탁(주식)', '미래에셋TIGER…')에서만
+ * 운용사 접두어와 '증권상장지수투자신탁…' 꼬리를 뗀다. 회사 이름(삼성전자, KB금융, 키움증권 등)은 그대로 둔다.
+ */
+export function formatHoldingName(name: string): string {
+  const isFundName = /투자신탁|상장지수/.test(name);
+  const match = name.match(MANAGER_PREFIX);
+  const rest = match ? name.slice(match[0].length) : name;
+  const strippedName = match && rest && (isFundName || ETF_BRAND.test(rest)) ? rest : name;
+  return strippedName.replace(FUND_SUFFIX, "").trim() || strippedName.trim() || name;
 }
 
 function inferHoldingCode(name: string): string {

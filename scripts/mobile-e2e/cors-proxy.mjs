@@ -13,7 +13,7 @@ const targetUrl = new URL(target);
 
 const corsHeaders = {
   "access-control-allow-origin": allowedOrigin,
-  "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+  "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   "access-control-allow-headers": "Authorization, Content-Type, X-Portfolio-Account-Id",
   "access-control-max-age": "600",
   vary: "Origin",

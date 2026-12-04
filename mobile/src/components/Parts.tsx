@@ -1,7 +1,5 @@
-import { Linking, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/AppText";
-import { webUrl } from "@/api/client";
-import { Button } from "@/components/Button";
 import { InfoTip } from "@/components/InfoTip";
 import { colors, radius, spacing, type } from "@/styles/theme";
 
@@ -75,27 +73,6 @@ export function ProgressBar({ pct, label }: { pct: number; label: string }) {
     </View>
   );
 }
-
-/**
- * 앱에서 아직 입력할 수 없는 항목을 웹의 해당 화면에서 열게 한다(개인정보처리방침 링크와 같은 방식: API 기본 주소 + 경로).
- * 주소가 설정되지 않은 빌드에서는 그리지 않는다.
- */
-export function WebLinkButton({ path, label = "웹에서 입력" }: { path: string; label?: string }) {
-  const url = webUrl(path);
-  if (!url) return null;
-  return (
-    <Button
-      label={label}
-      variant="secondary"
-      compact
-      accessibilityRole="link"
-      accessibilityHint="브라우저에서 웹 화면을 엽니다"
-      onPress={() => void Linking.openURL(url)}
-    />
-  );
-}
-
-export const RETIREMENT_WEB_PATH = "/dashboard/retirement";
 
 const styles = StyleSheet.create({
   caution: { color: colors.caution },

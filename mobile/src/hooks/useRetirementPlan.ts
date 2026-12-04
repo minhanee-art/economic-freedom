@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/api/client";
 import { getPensionSummary, getRetirementPlan } from "@/api/pension";
+import { subscribePensionChanged } from "@/storage/pension";
 import { handleUnauthorized, loadSession } from "@/storage/session";
 import type { PensionSummary, RetirementPlan } from "@/types";
 
@@ -59,6 +60,9 @@ export function useRetirementPlan() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // 연금 입력 화면에서 저장하면 다시 불러온다.
+  useEffect(() => subscribePensionChanged(() => void refresh()), [refresh]);
 
   return { plan, summary, summaryFailed, isLoading, error, refresh };
 }

@@ -8,7 +8,7 @@ import { Button } from "@/components/Button";
 import { Card, Rows, ValueRow } from "@/components/Card";
 import { EmptyHoldings } from "@/components/EmptyHoldings";
 import { EmojiLine, EmojiList, InfoTip } from "@/components/InfoTip";
-import { Notice, ProgressBar, RETIREMENT_WEB_PATH, ScreenTitle, WebLinkButton } from "@/components/Parts";
+import { Notice, ProgressBar, ScreenTitle } from "@/components/Parts";
 import { PortfolioStatus } from "@/components/PortfolioStatus";
 import { usePensionSummary } from "@/hooks/usePensionSummary";
 import { usePortfolioSummary } from "@/hooks/usePortfolioSummary";
@@ -29,8 +29,8 @@ export default function HomeScreen() {
   const refresh = useCallback(async () => {
     await Promise.all([refreshPortfolio(), refreshPension()]);
   }, [refreshPortfolio, refreshPension]);
-  // 처음 쓰는 계정(이 계좌에 종목이 없고 연금 계산값도 아직 없음): 앱에서 바로 할 수 있는 '종목 추가'를
-  // 웹 안내 카드들보다 먼저 보이고, 무엇을 어디서 입력하는지 3단계로 알린다.
+  // 처음 쓰는 계정(이 계좌에 종목이 없고 연금 계산값도 아직 없음): '종목 추가'를
+  // 연금 카드들보다 먼저 보이고, 무엇을 어디서 입력하는지 3단계로 알린다.
   const firstRun =
     summary !== null &&
     summary.holdings.length === 0 &&
@@ -74,15 +74,15 @@ export default function HomeScreen() {
 const FIRST_RUN_STEPS: { emoji: string; title: string; body: string }[] = [
   { emoji: "🗂️", title: "종목 추가", body: "이름과 종목코드 입력" },
   { emoji: "🛒", title: "매수 기록", body: "산 수량과 단가 기록" },
-  { emoji: "🏦", title: "연금 계좌·은퇴 목표", body: "웹의 연금 설계에서 입력" },
+  { emoji: "🏦", title: "연금 계좌·은퇴 목표", body: "연금 탭에서 입력" },
 ];
 
-/** 빈 계정의 첫 화면 안내. 1·2단계는 앱에서, 3단계는 웹에서 한다. 주 버튼은 지금 할 수 있는 1단계 하나. */
+/** 빈 계정의 첫 화면 안내. 세 단계 모두 앱에서 한다. 주 버튼은 먼저 할 1단계 하나. */
 function FirstRunGuide() {
   return (
     <Card
       title="처음 시작하기"
-      info={<InfoTip label="처음 시작하기 설명">매수 기록을 남기면 평가금액·손익·배당이 계산됩니다. 연금 계좌와 은퇴 목표를 웹에 입력하면 세액공제와 은퇴 현금흐름이 홈에 보입니다.</InfoTip>}
+      info={<InfoTip label="처음 시작하기 설명">매수 기록을 남기면 평가금액·손익·배당이 계산됩니다. 연금 계좌와 은퇴 목표를 입력하면 세액공제와 은퇴 현금흐름이 홈에 보입니다.</InfoTip>}
     >
       <EmojiList>
         {FIRST_RUN_STEPS.map((step, index) => (
@@ -131,7 +131,7 @@ function PensionOverview({ pension, portfolio }: { pension: PensionSummary; port
                 ? "연금 계좌가 모두 자녀·기타 명의라 계산하지 않았습니다."
                 : "연금저축·IRP·DC·ISA 계좌가 없어 계산하지 않았습니다."}
             </EmojiLine>
-            <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 연금 계좌 등록" />
+            <Button label="연금 계좌 등록" variant="secondary" compact onPress={() => router.push("/pension-accounts")} />
           </>
         )}
       </Card>
@@ -162,7 +162,7 @@ function PensionOverview({ pension, portfolio }: { pension: PensionSummary; port
             <EmojiLine emoji="🌴">
               {goalMissing ? "목표 생활비·은퇴 나이·출생연도가 필요해요" : "은퇴 목표가 모두 입력되지 않았습니다."}
             </EmojiLine>
-            <WebLinkButton path={RETIREMENT_WEB_PATH} label="웹에서 은퇴 목표 입력" />
+            <Button label="은퇴 목표 입력" variant="secondary" compact onPress={() => router.push("/pension-goal")} />
           </>
         )}
       </Card>

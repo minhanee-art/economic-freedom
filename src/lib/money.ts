@@ -102,15 +102,30 @@ export function roundToMinorUnit(value: DecimalInput, minorUnit: number): Dec {
   return roundTo(value, checkMinorUnit(minorUnit));
 }
 
-/** currencies 행에서 온 통화 정보. minor_unit 은 SMALLINT 라 숫자로 오지만 문자열도 받는다. */
+/** currencies 행에서 온 통화 정보. */
 export type CurrencyInfo = { code: string; minorUnit: number };
+
+/**
+ * minor_unit 값을 검사해 정수로 바꾼다. SMALLINT 라 보통 number 로 오지만 정수 문자열("2")도 받는다.
+ * null·undefined·빈 문자열·boolean·소수·"2.0"·"2e0" 처럼 정수 표기가 아닌 값은 0 으로 바꾸지 않고 거부한다.
+ */
+export function parseMinorUnit(value: unknown): number {
+  let parsed: number;
+  if (typeof value === "number") {
+    parsed = value;
+  } else if (typeof value === "string" && /^\s*\d+\s*$/.test(value)) {
+    parsed = Number(value.trim());
+  } else {
+    throw new MoneyParseError(`minor_unit 이 정수가 아닙니다: ${value === null ? "null" : JSON.stringify(value) ?? typeof value}`);
+  }
+  return checkMinorUnit(parsed);
+}
 
 /** currencies 표의 행({ code, minor_unit })을 CurrencyInfo 로 바꾼다. */
 export function toCurrencyInfo(row: { code: unknown; minor_unit: unknown }): CurrencyInfo {
-  const code = String(row.code ?? "").trim();
+  const code = typeof row.code === "string" ? row.code.trim() : "";
   if (!code) throw new MoneyParseError("통화 코드가 비어 있습니다.");
-  const minorUnit = Number(row.minor_unit);
-  return { code, minorUnit: checkMinorUnit(minorUnit) };
+  return { code, minorUnit: parseMinorUnit(row.minor_unit) };
 }
 
 /** 통화 정보로 금액을 반올림한다. */
@@ -190,11 +205,16 @@ export type PnlInput = {
   quantity: DecimalInput;
   /** 원본 통화 현재가 P */
   currentPrice: DecimalInput;
-  /** 원본 통화 취득원가 C (cost_basis.total_cost_dec) */
+  /** 원본 통화 취득원가 C (cost_basis.total_cost_dec — 체결금액, 수수료 제외) */
   costInOriginal: DecimalInput;
-  /** 실제 원화(기준 통화) 결제액 합 K. 모르면 null. */
+  /**
+   * 취득원가 C 를 거래 당시 환율로 환산한 기준 통화 금액 Cb (Σ 체결금액 × 거래 환율, 수수료 제외).
+   * 모르면 null. 종목 통화 = 기준 통화이면 쓰지 않는다(Cb = C).
+   */
+  costInBaseAtTradeRate?: DecimalInput | null;
+  /** 실제 기준 통화 결제액 합 K (수수료·환전 비용 포함). 모르면 null — 다른 값으로 채우지 않는다. */
   settledInBase: DecimalInput | null | undefined;
-  /** 현재 환율 R(원본 1 단위 = R 기준 통화). 모르면 null. */
+  /** 현재 환율 R(원본 1 단위 = R 기준 통화). 모르면 null. 종목 통화 = 기준 통화이면 쓰지 않는다(R = 1). */
   currentFxRate: DecimalInput | null | undefined;
   /** 종목 통화 코드(호출한 쪽이 DB 값을 넘긴다) */
   currencyCode: string;
@@ -202,7 +222,7 @@ export type PnlInput = {
   baseCurrencyCode: string;
 };
 
-export type PnlMissing = "fxRate" | "settledInBase";
+export type PnlMissing = "fxRate" | "settledInBase" | "costInBaseAtTradeRate";
 
 export type PnlResult = {
   /** 원본 통화 평가액 q·P (항상 계산된다) */
@@ -211,24 +231,26 @@ export type PnlResult = {
   marketValueBase: Dec | null;
   /** 주가 손익 (q·P − C)·R. R 이 없으면 null */
   pricePnl: Dec | null;
-  /** 환율 손익 C·R − K. R 또는 K 가 없으면 null */
+  /** 환율 손익 C·R − Cb. 같은 통화면 정의상 0. R 또는 Cb 가 없으면 null */
   fxPnl: Dec | null;
-  /** 합계 손익 q·P·R − K. R 또는 K 가 없으면 null */
+  /** 수수료·환전 비용 등 K − Cb (같은 통화면 K − C). K 가 없으면 null. 환율 손익에 섞지 않는다 */
+  costsInBase: Dec | null;
+  /** 합계 손익 q·P·R − K (= 주가 손익 + 환율 손익 − 비용). R 또는 K 가 없으면 null */
   totalPnl: Dec | null;
-  /** 계산하지 못한 이유 */
+  /** 계산하지 못한 이유 — 결제액 미상 등 */
   missing: PnlMissing[];
 };
 
 /**
- * 주가 손익과 환율 손익을 나눠 계산한다(반올림하지 않음 — 표시할 때 roundMoney).
+ * 주가 손익·환율 손익·비용을 나눠 계산한다(반올림하지 않음 — 표시할 때 roundMoney).
  *
  *   주가 손익 = (q·P − C) × R
- *   환율 손익 = C × R − K
- *   합계      = q·P·R − K   (= 주가 손익 + 환율 손익)
+ *   환율 손익 = C × R − Cb          (Cb = 취득원가를 거래 당시 환율로 환산한 값)
+ *   비용      = K − Cb              (실제 결제액 중 체결금액 밖의 부분: 수수료·환전 스프레드 등)
+ *   합계      = q·P·R − K           (= 주가 손익 + 환율 손익 − 비용)
  *
- * 종목 통화와 기준 통화가 같으면 환산이 없으므로 R = 1 이고, K 를 모르면 K = C 로 본다
- * (같은 통화로 산 금액이 곧 결제액이다 — 환율 손익은 정의상 0). 이것은 값을 지어내는 것이 아니라
- * 항등식이다. 통화가 다를 때 K 나 R 이 없으면 해당 결과를 null 로 두고 missing 에 이유를 적는다.
+ * 종목 통화와 기준 통화가 같으면 환산이 없으므로 R = 1, Cb = C 이고 환율 손익은 정의상 0 이다.
+ * 결제액 K 는 어떤 경우에도 다른 값으로 채우지 않는다 — 모르면 비용·합계는 null, missing 에 "settledInBase".
  */
 export function splitPnl(input: PnlInput): PnlResult {
   const q = parseDecimal(input.quantity);
@@ -238,17 +260,20 @@ export function splitPnl(input: PnlInput): PnlResult {
 
   const rate = sameCurrency ? new Dec(1) : parseNullableDecimal(input.currentFxRate);
   if (rate !== null && !rate.greaterThan(0)) throw new RangeError("환율은 0보다 커야 합니다.");
-  const settled = parseNullableDecimal(input.settledInBase) ?? (sameCurrency ? c : null);
+  const costBase = sameCurrency ? c : parseNullableDecimal(input.costInBaseAtTradeRate);
+  const settled = parseNullableDecimal(input.settledInBase);
 
   const missing: PnlMissing[] = [];
   if (rate === null) missing.push("fxRate");
   if (settled === null) missing.push("settledInBase");
+  if (costBase === null) missing.push("costInBaseAtTradeRate");
 
   const marketValueOriginal = q.times(p);
   const marketValueBase = rate === null ? null : marketValueOriginal.times(rate);
   const pricePnl = rate === null ? null : marketValueOriginal.minus(c).times(rate);
-  const fxPnl = rate === null || settled === null ? null : c.times(rate).minus(settled);
+  const fxPnl = sameCurrency ? new Dec(0) : rate === null || costBase === null ? null : c.times(rate).minus(costBase);
+  const costsInBase = settled === null || costBase === null ? null : settled.minus(costBase);
   const totalPnl = marketValueBase === null || settled === null ? null : marketValueBase.minus(settled);
 
-  return { marketValueOriginal, marketValueBase, pricePnl, fxPnl, totalPnl, missing };
+  return { marketValueOriginal, marketValueBase, pricePnl, fxPnl, costsInBase, totalPnl, missing };
 }

@@ -11,6 +11,7 @@ import {
   convertAndRound,
   multiply,
   normalizeQuotedRate,
+  parseMinorUnit,
   parseDecimal,
   parseNullableDecimal,
   roundMoney,
@@ -98,7 +99,7 @@ test("통화 자릿수는 인자로 받고 범위를 검사한다", () => {
   assert.throws(() => roundToMinorUnit("1", 5), RangeError);
   assert.throws(() => roundToMinorUnit("1", 1.5), RangeError);
   assert.throws(() => toCurrencyInfo({ code: "", minor_unit: 0 }), MoneyParseError);
-  assert.throws(() => toCurrencyInfo({ code: "XXX", minor_unit: "x" }), RangeError);
+  assert.throws(() => toCurrencyInfo({ code: "XXX", minor_unit: "x" }), MoneyParseError);
 });
 
 test("문자열 직렬화: 지수 표기 없음, 자릿수 지정, 음의 0 제거", () => {
@@ -132,13 +133,15 @@ test("100 단위로 고시된 환율을 1 단위로 정규화", () => {
   assert.throws(() => normalizeQuotedRate("1", "1.5"), RangeError);
 });
 
-test("손익 분리: 주가 손익 + 환율 손익 = 합계", () => {
-  // 10주를 $100 에 매수(C=$1000), 실제 원화 결제 1,300,000원. 현재가 $110, 환율 1,400.
+test("손익 분리: 주가 손익 + 환율 손익 − 비용 = 합계", () => {
+  // 10주를 $100 에 매수(C=$1000). 거래 환율 1,300 → Cb 1,300,000. 실제 원화 결제 1,302,000(수수료 2,000).
+  // 현재가 $110, 환율 1,400.
   const result = splitPnl({
     quantity: "10",
     currentPrice: "110",
     costInOriginal: "1000",
-    settledInBase: "1300000",
+    costInBaseAtTradeRate: "1300000",
+    settledInBase: "1302000",
     currentFxRate: "1400",
     currencyCode: FOREIGN.code,
     baseCurrencyCode: BASE.code,
@@ -147,9 +150,10 @@ test("손익 분리: 주가 손익 + 환율 손익 = 합계", () => {
   assert.equal(s(result.marketValueOriginal), "1100");
   assert.equal(s(result.marketValueBase!), "1540000");
   assert.equal(s(result.pricePnl!), "140000"); // (1100 − 1000) × 1400
-  assert.equal(s(result.fxPnl!), "100000"); // 1000 × 1400 − 1,300,000
-  assert.equal(s(result.totalPnl!), "240000");
-  assert.equal(s(result.pricePnl!.plus(result.fxPnl!)), s(result.totalPnl!));
+  assert.equal(s(result.fxPnl!), "100000"); // 1000 × 1400 − 1,300,000 (수수료가 섞이지 않는다)
+  assert.equal(s(result.costsInBase!), "2000"); // 1,302,000 − 1,300,000
+  assert.equal(s(result.totalPnl!), "238000"); // 1,540,000 − 1,302,000
+  assert.equal(s(result.pricePnl!.plus(result.fxPnl!).minus(result.costsInBase!)), s(result.totalPnl!));
 });
 
 test("손익 분리: 소수 수량·센트 단가에서도 오차 없이 합이 맞는다", () => {
@@ -157,20 +161,22 @@ test("손익 분리: 소수 수량·센트 단가에서도 오차 없이 합이 
     quantity: "0.12345678",
     currentPrice: "187.123456",
     costInOriginal: "20.01",
+    costInBaseAtTradeRate: "27413.7",
     settledInBase: "27500",
     currentFxRate: "1324.4",
     currencyCode: FOREIGN.code,
     baseCurrencyCode: BASE.code,
   });
-  assert.equal(s(result.pricePnl!.plus(result.fxPnl!).minus(result.totalPnl!)), "0");
+  assert.equal(s(result.pricePnl!.plus(result.fxPnl!).minus(result.costsInBase!).minus(result.totalPnl!)), "0");
   assert.equal(s(roundMoney(result.totalPnl!, BASE)), "3096");
 });
 
-test("손익 분리: 원화 결제액이 없으면 환율 손익·합계는 없음, 주가 손익은 계산", () => {
+test("손익 분리: 원화 결제액이 없으면 비용·합계는 없음, 주가·환율 손익은 계산", () => {
   const result = splitPnl({
     quantity: "10",
     currentPrice: "110",
     costInOriginal: "1000",
+    costInBaseAtTradeRate: "1300000",
     settledInBase: null,
     currentFxRate: "1400",
     currencyCode: FOREIGN.code,
@@ -178,8 +184,26 @@ test("손익 분리: 원화 결제액이 없으면 환율 손익·합계는 없�
   });
   assert.deepEqual(result.missing, ["settledInBase"]);
   assert.equal(s(result.pricePnl!), "140000");
-  assert.equal(result.fxPnl, null);
+  assert.equal(s(result.fxPnl!), "100000");
+  assert.equal(result.costsInBase, null);
   assert.equal(result.totalPnl, null);
+});
+
+test("손익 분리: 거래 당시 환산 원가가 없으면 환율 손익·비용은 없음(결제액으로 대신하지 않는다)", () => {
+  const result = splitPnl({
+    quantity: "10",
+    currentPrice: "110",
+    costInOriginal: "1000",
+    settledInBase: "1302000",
+    currentFxRate: "1400",
+    currencyCode: FOREIGN.code,
+    baseCurrencyCode: BASE.code,
+  });
+  assert.deepEqual(result.missing, ["costInBaseAtTradeRate"]);
+  assert.equal(s(result.pricePnl!), "140000");
+  assert.equal(result.fxPnl, null);
+  assert.equal(result.costsInBase, null);
+  assert.equal(s(result.totalPnl!), "238000");
 });
 
 test("손익 분리: 환율이 없으면 기준 통화 값은 모두 없음", () => {
@@ -187,6 +211,7 @@ test("손익 분리: 환율이 없으면 기준 통화 값은 모두 없음", ()
     quantity: "10",
     currentPrice: "110",
     costInOriginal: "1000",
+    costInBaseAtTradeRate: "1300000",
     settledInBase: "1300000",
     currentFxRate: undefined,
     currencyCode: FOREIGN.code,
@@ -197,10 +222,29 @@ test("손익 분리: 환율이 없으면 기준 통화 값은 모두 없음", ()
   assert.equal(result.marketValueBase, null);
   assert.equal(result.pricePnl, null);
   assert.equal(result.fxPnl, null);
+  assert.equal(s(result.costsInBase!), "0");
   assert.equal(result.totalPnl, null);
 });
 
-test("손익 분리: 같은 통화면 환율 1, 결제액을 모르면 원가와 같다(환율 손익 0)", () => {
+test("손익 분리: 같은 통화면 환율 손익은 0, 결제액과 원가의 차이는 비용으로 따로 나온다", () => {
+  // 원가 100, 실제 결제 101(수수료 1) — 같은 통화이므로 환율 손익 −1 이 아니라 0, 비용 1
+  const result = splitPnl({
+    quantity: "1",
+    currentPrice: "120",
+    costInOriginal: "100",
+    settledInBase: "101",
+    currentFxRate: "1400", // 같은 통화면 쓰지 않는다
+    currencyCode: BASE.code,
+    baseCurrencyCode: BASE.code,
+  });
+  assert.deepEqual(result.missing, []);
+  assert.equal(s(result.pricePnl!), "20");
+  assert.equal(s(result.fxPnl!), "0");
+  assert.equal(s(result.costsInBase!), "1");
+  assert.equal(s(result.totalPnl!), "19");
+});
+
+test("손익 분리: 같은 통화라도 결제액을 모르면 원가로 채우지 않고 미상으로 남긴다", () => {
   const result = splitPnl({
     quantity: "100",
     currentPrice: "12000",
@@ -210,10 +254,11 @@ test("손익 분리: 같은 통화면 환율 1, 결제액을 모르면 원가와
     currencyCode: BASE.code,
     baseCurrencyCode: BASE.code,
   });
-  assert.deepEqual(result.missing, []);
+  assert.deepEqual(result.missing, ["settledInBase"]);
   assert.equal(s(result.pricePnl!), "200000");
   assert.equal(s(result.fxPnl!), "0");
-  assert.equal(s(result.totalPnl!), "200000");
+  assert.equal(result.costsInBase, null);
+  assert.equal(result.totalPnl, null);
 });
 
 test("손익 분리: 0 이하 환율은 오류", () => {
@@ -230,6 +275,19 @@ test("손익 분리: 0 이하 환율은 오류", () => {
       }),
     RangeError
   );
+});
+
+test("minor_unit: 숫자·정수 문자열만 받고 null·빈 문자열·false 는 0 으로 바꾸지 않고 거부", () => {
+  assert.equal(parseMinorUnit(2), 2);
+  assert.equal(parseMinorUnit("0"), 0);
+  assert.equal(parseMinorUnit(" 4 "), 4);
+  assert.equal(toCurrencyInfo({ code: "XXX", minor_unit: "2" }).minorUnit, 2);
+  for (const bad of [null, undefined, "", " ", false, true, "2.0", "2e0", "-1", "abc", [], {}, 2.5, Number.NaN]) {
+    assert.throws(() => parseMinorUnit(bad), (error: unknown) => error instanceof MoneyParseError || error instanceof RangeError, String(bad));
+    assert.throws(() => toCurrencyInfo({ code: "XXX", minor_unit: bad }), String(bad));
+  }
+  assert.throws(() => parseMinorUnit(5), RangeError);
+  assert.throws(() => toCurrencyInfo({ code: 123, minor_unit: 0 }), MoneyParseError);
 });
 
 test("money.ts 는 통화 코드를 하드코딩하지 않는다", async () => {

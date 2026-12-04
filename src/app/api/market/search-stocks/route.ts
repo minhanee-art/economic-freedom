@@ -11,10 +11,12 @@ import { fetchSinglePrice } from "@/lib/naver-price";
  * 국내(nationCode KOR)만 통과시킨다. 미국·일본 종목과 환율 등 지표는 걸러진다 — 통화 지원 전이라 원화로 저장되면 안 된다.
  * 자동완성 응답에는 ETF/주식 구분과 가격이 없어서, ETF 는 ETF 전체 목록(5분 캐시)과 코드로 대조해 kind·가격을 붙이고,
  * 개별 주식은 /api/prices 와 같은 시세 조회로 가격을 붙인다(조회하지 못하면 price: null).
+ * ETF 목록을 받지 못했거나 비어 있으면(형식 변경 등) 주식이라고 단정하지 않고 kind: "unknown" 으로 돌려주며, 그 결과는 캐시하지 않는다.
  * 인증은 src/proxy.ts matcher(/api/market/:path*)가 맡는다.
  */
 
-export type StockSearchKind = "etf" | "stock";
+/** unknown: ETF 목록을 믿을 수 없어 ETF/주식을 가리지 못했다 — 화면은 kind 를 서버에 보내지 않고 이름으로 분류한다 */
+export type StockSearchKind = "etf" | "stock" | "unknown";
 
 export interface StockSearchItem {
   code: string;
@@ -24,7 +26,7 @@ export interface StockSearchItem {
   kind: StockSearchKind;
   /** 현재가(원). 조회하지 못하면 null */
   price: number | null;
-  /** 자동 테마 분류에 넘길 힌트 — ETF 는 ETF 목록의 카테고리, 주식은 시장 이름(코스피·코스닥) */
+  /** 자동 테마 분류에 넘길 힌트 — ETF 는 ETF 목록의 카테고리, 주식은 시장 이름(코스피·코스닥), 구분 모름은 빈 문자열 */
   category: string;
 }
 
@@ -59,11 +61,26 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [rows, etfs] = await Promise.all([fetchNaverAutocomplete(query), getETFList()]);
+    const [rows, etfs] = await Promise.all([
+      fetchNaverAutocomplete(query),
+      getETFList().catch(() => [] as Awaited<ReturnType<typeof getETFList>>),
+    ]);
+    // ETF 목록이 비었으면(받지 못함·형식 변경) 목록에 없다는 사실이 '주식'이라는 뜻이 아니다
+    const etfListTrusted = etfs.length > 0;
     const etfByCode = new Map(etfs.map((etf) => [etf.code, etf]));
 
     const items = await Promise.all(
       rows.map(async (row): Promise<StockSearchItem> => {
+        if (!etfListTrusted) {
+          return {
+            code: row.code,
+            name: row.name,
+            market: row.market,
+            kind: "unknown",
+            price: await fetchPriceWithin(row.code, PRICE_DEADLINE_MS),
+            category: "",
+          };
+        }
         const etf = etfByCode.get(row.code);
         if (etf) {
           return {
@@ -86,7 +103,7 @@ export async function GET(request: Request) {
       })
     );
 
-    rememberResult(key, items);
+    if (etfListTrusted) rememberResult(key, items);
     return NextResponse.json({ items });
   } catch (err) {
     const message = err instanceof UpstreamError ? err.message : "종목을 검색하지 못했습니다.";
@@ -134,12 +151,17 @@ async function fetchNaverAutocomplete(query: string): Promise<AutocompleteRow[]>
 }
 
 async function fetchPriceWithin(code: string, ms: number): Promise<number | null> {
+  // 제한 시간이 지나면 기다리기를 그만두고, 아직 진행 중인 네이버 시세 요청도 끊는다
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), ms);
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(null);
+    }, ms);
   });
   try {
-    const price = await Promise.race([fetchSinglePrice(code).catch(() => null), deadline]);
+    const price = await Promise.race([fetchSinglePrice(code, controller.signal).catch(() => null), deadline]);
     return price !== null && Number.isFinite(price) && price > 0 ? price : null;
   } finally {
     clearTimeout(timer);

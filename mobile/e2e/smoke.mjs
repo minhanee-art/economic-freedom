@@ -370,11 +370,35 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
   // 홈 탭의 빈 상태에도 '종목 추가'가 있고(탭 화면은 DOM 에 남는다) 그 버튼은 자산 탭 아래에 가려져 있다 — 자산 탭 것(문서 순서상 뒤)을 누른다.
   await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
   await expectText("추가할 계좌");
-  await expectText("가지고 있는 종목의 이름과 종목코드");
+  await expectText("검색에 없으면 이름과 종목코드 직접 입력");
   await shot("add-holding");
 
+  // ETF 검색: 결과를 고르면 종목명·종목코드 칸이 채워진다. 실제 목록은 외부(네이버)에서 오므로 응답만 가짜로 바꿔 화면 동작을 본다.
+  const searchRoute = "**/api/market/search**";
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,OPTIONS" };
+  let searchAuth = null;
+  await page.route(searchRoute, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    searchAuth = req.headers()["authorization"] ?? "";
+    const q = new URL(req.url()).searchParams.get("q");
+    const etfs = q === "없는종목" ? [] : [{ code: "999001", name: "검색된배당ETF", price: 12345 }];
+    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ etfs }) });
+  });
+  await fillInputs(["없는종목"]);
+  await expectText("'없는종목' 검색 결과가 없습니다");
+  await fillInputs(["검색된"]);
+  await button("검색된배당ETF, 999001 선택").click();
+  assert(searchAuth?.startsWith("Bearer "), "검색 요청에 Bearer 토큰이 없음");
+  const filled = await visible(page.locator("input")).evaluateAll((els) => els.map((el) => el.value));
+  assert(JSON.stringify(filled) === JSON.stringify(["", "검색된배당ETF", "999001"]), `검색 결과 선택 뒤 입력란 ${JSON.stringify(filled)}`);
+  assert((await visible(page.getByRole("button", { name: /999001 선택$/ })).count()) === 0, "결과를 고른 뒤에도 검색 목록이 남음");
+  await shot("add-holding-search-picked");
+  await page.unroute(searchRoute);
+
   // 형식이 틀린 종목코드는 요청 전에 막는다
-  await fillInputs(["테스트", "30-50"]);
+  // 입력란 순서: ETF 검색, 종목명, 종목코드 — 검색은 외부 시세 목록에 의존하므로 여기서는 직접 입력만 쓴다.
+  await fillInputs([null, "테스트", "30-50"]);
   await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
   await expectText("종목코드는 숫자와 영문 12자 이하로 입력해주세요.");
   await shot("add-holding-invalid");
@@ -382,7 +406,7 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
   const accounts = await apiDirect("/api/accounts", { token });
   const mainId = accounts.data.accounts[0].id;
   for (const [index, h] of FRESH_HOLDINGS.entries()) {
-    await fillInputs([h.name, h.code]);
+    await fillInputs([null, h.name, h.code]);
     const post = quiet(page.waitForRequest((req) => req.url().includes("/api/holdings") && req.method() === "POST", { timeout: 15000 }));
     const done = waitApi("/api/holdings", "POST");
     await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
@@ -395,7 +419,7 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
     if (index === 0) {
       // 같은 계좌에 같은 종목코드는 다시 넣지 않는다(앱 사전 확인 또는 서버 409 — 문구는 같다).
       // 새 입력을 시작하면 직전 성공 문구와 '이 종목의 매수 기록 추가' 버튼은 사라져 새 오류와 섞이지 않는다.
-      await fillInputs(["중복", h.code]);
+      await fillInputs([null, "중복", h.code]);
       await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
       await expectText("이 계좌에 이미 있는 종목코드입니다.");
       assert((await visible(page.getByText("0주로 추가했습니다")).count()) === 0, "중복 오류와 직전 성공 문구가 함께 보임");

@@ -1,0 +1,161 @@
+import { NextResponse } from "next/server";
+import { getETFList } from "@/lib/naver-etf-list";
+import { fetchSinglePrice } from "@/lib/naver-price";
+
+/**
+ * 국내 상장 종목(ETF + 개별 주식) 검색 — 종목 추가 화면(웹·앱)이 쓴다.
+ * GET /api/market/search-stocks?q=삼성전자
+ *
+ * 출처는 네이버 자동완성(ac.stock.naver.com). 검색어가 이 서버를 거쳐 네이버로 전달된다
+ * (기존 /api/market/search 는 ETF 전체 목록을 받아 서버 안에서만 거른다 — ETF 비교 화면용으로 그대로 둔다).
+ * 국내(nationCode KOR)만 통과시킨다. 미국·일본 종목과 환율 등 지표는 걸러진다 — 통화 지원 전이라 원화로 저장되면 안 된다.
+ * 자동완성 응답에는 ETF/주식 구분과 가격이 없어서, ETF 는 ETF 전체 목록(5분 캐시)과 코드로 대조해 kind·가격을 붙이고,
+ * 개별 주식은 /api/prices 와 같은 시세 조회로 가격을 붙인다(조회하지 못하면 price: null).
+ * 인증은 src/proxy.ts matcher(/api/market/:path*)가 맡는다.
+ */
+
+export type StockSearchKind = "etf" | "stock";
+
+export interface StockSearchItem {
+  code: string;
+  name: string;
+  /** 네이버 typeCode (KOSPI, KOSDAQ, KONEX 등) */
+  market: string;
+  kind: StockSearchKind;
+  /** 현재가(원). 조회하지 못하면 null */
+  price: number | null;
+  /** 자동 테마 분류에 넘길 힌트 — ETF 는 ETF 목록의 카테고리, 주식은 시장 이름(코스피·코스닥) */
+  category: string;
+}
+
+const MAX_QUERY_LENGTH = 40;
+const MAX_RESULTS = 10;
+const SEARCH_TIMEOUT_MS = 5000;
+const PRICE_DEADLINE_MS = 3000;
+const CACHE_TTL_MS = 60 * 1000;
+const CACHE_MAX_ENTRIES = 200;
+const CODE_PATTERN = /^[0-9A-Za-z]{1,12}$/;
+
+const cache = new Map<string, { at: number; items: StockSearchItem[] }>();
+
+class UpstreamError extends Error {}
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const query = (searchParams.get("q") ?? "").trim();
+
+  if (!query) return NextResponse.json({ items: [] });
+  if (query.length > MAX_QUERY_LENGTH) {
+    return NextResponse.json(
+      { items: [], error: `검색어는 ${MAX_QUERY_LENGTH}자 이하로 입력해주세요.` },
+      { status: 400 }
+    );
+  }
+
+  const key = query.toLocaleUpperCase("ko-KR");
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) {
+    return NextResponse.json({ items: hit.items });
+  }
+
+  try {
+    const [rows, etfs] = await Promise.all([fetchNaverAutocomplete(query), getETFList()]);
+    const etfByCode = new Map(etfs.map((etf) => [etf.code, etf]));
+
+    const items = await Promise.all(
+      rows.map(async (row): Promise<StockSearchItem> => {
+        const etf = etfByCode.get(row.code);
+        if (etf) {
+          return {
+            code: row.code,
+            name: row.name,
+            market: row.market,
+            kind: "etf",
+            price: etf.price > 0 ? etf.price : null,
+            category: etf.category,
+          };
+        }
+        return {
+          code: row.code,
+          name: row.name,
+          market: row.market,
+          kind: "stock",
+          price: await fetchPriceWithin(row.code, PRICE_DEADLINE_MS),
+          category: marketLabel(row.market),
+        };
+      })
+    );
+
+    rememberResult(key, items);
+    return NextResponse.json({ items });
+  } catch (err) {
+    const message = err instanceof UpstreamError ? err.message : "종목을 검색하지 못했습니다.";
+    return NextResponse.json({ items: [], error: message }, { status: 502 });
+  }
+}
+
+type AutocompleteRow = { code: string; name: string; market: string };
+
+async function fetchNaverAutocomplete(query: string): Promise<AutocompleteRow[]> {
+  let res: Response;
+  try {
+    res = await fetch(
+      `https://ac.stock.naver.com/ac?q=${encodeURIComponent(query)}&target=stock`,
+      {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+        signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+      }
+    );
+  } catch {
+    throw new UpstreamError("종목 검색 서버에 연결하지 못했습니다.");
+  }
+  if (!res.ok) throw new UpstreamError("종목 검색 서버가 응답하지 않았습니다.");
+
+  const data: unknown = await res.json().catch(() => null);
+  const items = (data as { items?: unknown } | null)?.items;
+  // 응답 형식이 바뀌었으면 빈 결과로 숨기지 않고 오류로 알린다.
+  if (!Array.isArray(items)) throw new UpstreamError("종목 검색 응답 형식이 바뀌었습니다.");
+
+  const rows: AutocompleteRow[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    if (item.nationCode !== "KOR") continue; // 미국·일본·지표(null) 제외
+    if (item.category !== undefined && item.category !== "stock") continue;
+    const code = typeof item.code === "string" ? item.code.trim() : "";
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    if (!CODE_PATTERN.test(code) || !name || seen.has(code)) continue;
+    seen.add(code);
+    rows.push({ code, name, market: typeof item.typeCode === "string" ? item.typeCode : "" });
+    if (rows.length >= MAX_RESULTS) break;
+  }
+  return rows;
+}
+
+async function fetchPriceWithin(code: string, ms: number): Promise<number | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    const price = await Promise.race([fetchSinglePrice(code).catch(() => null), deadline]);
+    return price !== null && Number.isFinite(price) && price > 0 ? price : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function marketLabel(market: string): string {
+  if (market === "KOSPI") return "코스피";
+  if (market === "KOSDAQ") return "코스닥";
+  return "";
+}
+
+function rememberResult(key: string, items: StockSearchItem[]) {
+  if (cache.size >= CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { at: Date.now(), items });
+}

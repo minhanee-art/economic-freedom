@@ -132,6 +132,107 @@ test("search: 코드·이름으로 검색하고 정렬한다", async () => {
   assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b)));
 });
 
+// ── /api/market/search-stocks ────────────────
+// 네이버 자동완성(ac.stock.naver.com) 응답 모양 — 2026-12-04 실제 응답에서 필드만 줄였다.
+const naverAutocomplete = {
+  query: "삼성",
+  items: [
+    { code: "005930", name: "삼성전자", typeCode: "KOSPI", reutersCode: "005930", nationCode: "KOR", category: "stock" },
+    { code: "458730", name: "TIGER US BOND 10Y", typeCode: "KOSPI", reutersCode: "458730", nationCode: "KOR", category: "stock" },
+    { code: "AAPL", name: "애플", typeCode: "NASDAQ", reutersCode: "AAPL.O", nationCode: "USA", category: "stock" },
+    { code: "2788", name: "애플인터내셔널", typeCode: "TOKYO", reutersCode: "2788.T", nationCode: "JPN", category: "stock" },
+    { code: "USD", name: "미국 USD", typeCode: "exchange", reutersCode: "FX_USDKRW", nationCode: null, category: "marketindicator" },
+    { code: "0011T0", name: "채비", typeCode: "KOSDAQ", reutersCode: "0011T0", nationCode: "KOR", category: "stock" },
+  ],
+};
+
+function stubDomesticPrice(code: string, price: number | null) {
+  stub(`polling-${code}`, `realtime/domestic/stock/${code}`, () =>
+    price === null ? textResponse("", { status: 500 }) : jsonResponse({ datas: [{ closePriceRaw: String(price) }] })
+  );
+  stub(`basic-${code}`, `/api/stock/${code}/basic`, () => textResponse("", { status: 500 }));
+  stub(`sise-${code}`, `sise.naver?code=${code}`, () => textResponse("<html></html>"));
+}
+
+test("search-stocks: 국내 종목만 남기고 ETF 목록과 대조해 kind·가격을 붙인다", async () => {
+  const { GET } = await import("@/app/api/market/search-stocks/route");
+  stub("naver", "etfItemList", () => jsonResponse(naverEtfList));
+  stub("ac", "ac.stock.naver.com/ac", () => jsonResponse(naverAutocomplete));
+  stubDomesticPrice("005930", 190_000);
+  stubDomesticPrice("0011T0", null);
+
+  const response = await GET(new Request("https://pension.test/api/market/search-stocks?q=%EC%82%BC%EC%84%B1"));
+  assert.equal(response.status, 200);
+  const body = await readJson<{ items: Record<string, unknown>[] }>(response);
+  assert.deepEqual(body.items, [
+    { code: "005930", name: "삼성전자", market: "KOSPI", kind: "stock", price: 190_000, category: "코스피" },
+    { code: "458730", name: "TIGER US BOND 10Y", market: "KOSPI", kind: "etf", price: 14635, category: "채권" },
+    // 시세를 못 받으면 price: null 로 두고 결과는 그대로 보여 준다
+    { code: "0011T0", name: "채비", market: "KOSDAQ", kind: "stock", price: null, category: "코스닥" },
+  ]);
+  // 미국·일본 종목과 지표는 걸러진다
+  assert.ok(!body.items.some((item) => ["AAPL", "2788", "USD"].includes(String(item.code))));
+  // 검색어는 인코딩해 네이버로 전달된다
+  assert.ok(fetchCalls.some((url) => url.startsWith("https://ac.stock.naver.com/ac?q=%EC%82%BC%EC%84%B1&target=stock")));
+  // ETF 는 ETF 목록 가격을 쓰므로 시세를 따로 조회하지 않는다
+  assert.ok(!fetchCalls.some((url) => url.includes("domestic/stock/458730")));
+});
+
+test("search-stocks: 같은 검색어는 짧은 캐시로 다시 요청하지 않는다(대소문자 무시)", async () => {
+  const { GET } = await import("@/app/api/market/search-stocks/route");
+  stub("ac", "ac.stock.naver.com/ac", () => jsonResponse({ query: "abc", items: [] }));
+  await GET(new Request("https://pension.test/api/market/search-stocks?q=kodexcache"));
+  fetchCalls = [];
+  const response = await GET(new Request("https://pension.test/api/market/search-stocks?q=KODEXCACHE"));
+  assert.equal(response.status, 200);
+  assert.equal(fetchCalls.filter((url) => url.includes("ac.stock.naver.com")).length, 0, "캐시 사용 기대");
+});
+
+test("search-stocks: 빈 검색어는 외부 호출 없이 빈 목록, 너무 긴 검색어는 400", async () => {
+  const { GET } = await import("@/app/api/market/search-stocks/route");
+  const empty = await GET(new Request("https://pension.test/api/market/search-stocks?q=%20%20"));
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await readJson(empty), { items: [] });
+
+  const long = await GET(new Request(`https://pension.test/api/market/search-stocks?q=${"가".repeat(41)}`));
+  assert.equal(long.status, 400);
+  assert.deepEqual((await readJson<{ items: unknown[] }>(long)).items, []);
+  assert.equal(fetchCalls.length, 0);
+});
+
+test("search-stocks: 결과가 없으면 200 빈 목록", async () => {
+  const { GET } = await import("@/app/api/market/search-stocks/route");
+  stub("ac", "ac.stock.naver.com/ac", () => jsonResponse({ query: "zzqqxx", items: [] }));
+  const response = await GET(new Request("https://pension.test/api/market/search-stocks?q=zzqqxx"));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await readJson(response), { items: [] });
+});
+
+test("search-stocks: 네이버 실패·연결 오류·형식 변경은 502 로 알린다", async () => {
+  const { GET } = await import("@/app/api/market/search-stocks/route");
+  const cases: [string, () => Response | Promise<Response>][] = [
+    ["status500", () => textResponse("down", { status: 500 })],
+    ["network", () => Promise.reject(new TypeError("fetch failed"))],
+    ["shape", () => jsonResponse({ result: { list: [] } })],
+    ["html", () => textResponse("<html>점검 중</html>")],
+  ];
+  for (const [q, respond] of cases) {
+    stub("ac", "ac.stock.naver.com/ac", respond);
+    const response = await GET(new Request(`https://pension.test/api/market/search-stocks?q=${q}`));
+    assert.equal(response.status, 502, q);
+    const body = await readJson<{ items: unknown[]; error: string }>(response);
+    assert.deepEqual(body.items, [], q);
+    assert.ok(body.error, q);
+  }
+});
+
+test("search-stocks: 기존 /api/market/search 응답 모양은 그대로다", async () => {
+  const { GET } = await import("@/app/api/market/search/route");
+  const response = await GET(new Request("https://pension.test/api/market/search?q=KODEX"));
+  const body = await readJson<{ etfs: Record<string, unknown>[] }>(response);
+  assert.deepEqual(Object.keys(body.etfs[0]).sort(), ["category", "change", "changePct", "code", "name", "price", "tradingValue", "volume"]);
+});
+
 // ── /api/market/indices ──────────────────────
 test("indices: 야후 응답을 지수 5개로 정리한다", async () => {
   const { GET } = await import("@/app/api/market/indices/route");

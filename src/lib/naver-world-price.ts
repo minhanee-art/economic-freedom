@@ -6,6 +6,7 @@
 //   - 가격은 closePriceRaw(쉼표 없는 Decimal 문자열)를 그대로 돌려준다. number 로 바꾸지 않는다.
 //   - 통화는 응답의 currencyType.code 를 그대로 쓴다(코드에 USD 를 박지 않는다).
 // 이 값을 기존 /api/prices 의 prices(숫자, 원화로 저장됨)에 넣지 않는다.
+import { isOffsetIsoDateTime } from "@/lib/iso-datetime";
 import { parseDecimal } from "@/lib/money";
 
 /** instruments.quote_code CHECK 와 같은 형식만 요청한다(URL 에 그대로 들어가므로). */
@@ -46,7 +47,8 @@ export function parseWorldQuoteItem(item: unknown): WorldQuote | null {
   if (typeof reutersCode !== "string" || typeof raw !== "string") return null;
   if (typeof currency !== "string" || !CURRENCY_CODE.test(currency)) return null;
   if (typeof marketStatus !== "string" || !marketStatus) return null;
-  if (typeof localTradedAt !== "string" || Number.isNaN(Date.parse(localTradedAt))) return null;
+  // 명시적 시간대 오프셋이 붙은 실제 날짜·시각만 받는다(오프셋 없는 값은 서버 시간대로 잘못 읽힌다).
+  if (!isOffsetIsoDateTime(localTradedAt)) return null;
   try {
     const price = parseDecimal(raw);
     if (!price.greaterThan(0)) return null;

@@ -119,6 +119,32 @@ test("잘못된 코드는 요청하지 않고, 중복은 한 번만, 많으면 �
   assert.equal(Object.keys(result.quotes).length, codes.length);
 });
 
+test("localTradedAt 은 시간대 오프셋이 있는 실제 날짜·시각만 받는다", () => {
+  for (const ok of ["2026-12-03T16:00:00-05:00", "2026-12-04T10:49:10-05:00", "2026-12-04T15:49:10Z", "2026-12-04T10:49:10.123+09:00"]) {
+    assert.ok(parseWorldQuoteItem(item("AAPL.O", { localTradedAt: ok })), ok);
+  }
+  for (const bad of [
+    "2026-12-03T16:00:00", // 오프셋 없음
+    "2026-12-03 16:00:00-05:00",
+    "2026-12-03",
+    "2026-02-30T16:00:00-05:00", // 없는 날짜
+    "2026-13-01T16:00:00-05:00",
+    "2026-12-03T24:00:00-05:00",
+    "2026-12-03T16:60:00-05:00",
+    "2026-12-03T16:00:00-0500",
+    "2026-12-03T16:00:00-25:00",
+    "Thu, 03 Dec 2026 21:00:00 GMT",
+    1764795600000,
+  ]) {
+    assert.equal(parseWorldQuoteItem(item("AAPL.O", { localTradedAt: bad })), null, String(bad));
+  }
+});
+
+test("묶음 조회에서 오프셋 없는 시각은 bad_format", async () => {
+  route = () => polling([item("AAPL.O", { localTradedAt: "2026-12-03T16:00:00" })]);
+  assert.deepEqual(await fetchNaverWorldQuotes(["AAPL.O"]), { quotes: {}, errors: { "AAPL.O": "bad_format" } });
+});
+
 test("parseWorldQuoteItem 은 형식이 다르면 null", () => {
   assert.equal(parseWorldQuoteItem(null), null);
   assert.equal(parseWorldQuoteItem({}), null);

@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
   chip: {
     minHeight: touchTarget,
     justifyContent: "center",
-    borderRadius: radius.pill,
+    borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.surface,

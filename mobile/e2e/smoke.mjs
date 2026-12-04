@@ -370,11 +370,35 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
   // 홈 탭의 빈 상태에도 '종목 추가'가 있고(탭 화면은 DOM 에 남는다) 그 버튼은 자산 탭 아래에 가려져 있다 — 자산 탭 것(문서 순서상 뒤)을 누른다.
   await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
   await expectText("추가할 계좌");
-  await expectText("가지고 있는 종목의 이름과 종목코드");
+  await expectText("검색에 없으면 이름과 종목코드 직접 입력");
   await shot("add-holding");
 
+  // ETF 검색: 결과를 고르면 종목명·종목코드 칸이 채워진다. 실제 목록은 외부(네이버)에서 오므로 응답만 가짜로 바꿔 화면 동작을 본다.
+  const searchRoute = "**/api/market/search**";
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,OPTIONS" };
+  let searchAuth = null;
+  await page.route(searchRoute, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    searchAuth = req.headers()["authorization"] ?? "";
+    const q = new URL(req.url()).searchParams.get("q");
+    const etfs = q === "없는종목" ? [] : [{ code: "999001", name: "검색된배당ETF", price: 12345 }];
+    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ etfs }) });
+  });
+  await fillInputs(["없는종목"]);
+  await expectText("'없는종목' 검색 결과가 없습니다");
+  await fillInputs(["검색된"]);
+  await button("검색된배당ETF, 999001 선택").click();
+  assert(searchAuth?.startsWith("Bearer "), "검색 요청에 Bearer 토큰이 없음");
+  const filled = await visible(page.locator("input")).evaluateAll((els) => els.map((el) => el.value));
+  assert(JSON.stringify(filled) === JSON.stringify(["", "검색된배당ETF", "999001"]), `검색 결과 선택 뒤 입력란 ${JSON.stringify(filled)}`);
+  assert((await visible(page.getByRole("button", { name: /999001 선택$/ })).count()) === 0, "결과를 고른 뒤에도 검색 목록이 남음");
+  await shot("add-holding-search-picked");
+  await page.unroute(searchRoute);
+
   // 형식이 틀린 종목코드는 요청 전에 막는다
-  await fillInputs(["테스트", "30-50"]);
+  // 입력란 순서: ETF 검색, 종목명, 종목코드 — 검색은 외부 시세 목록에 의존하므로 여기서는 직접 입력만 쓴다.
+  await fillInputs([null, "테스트", "30-50"]);
   await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
   await expectText("종목코드는 숫자와 영문 12자 이하로 입력해주세요.");
   await shot("add-holding-invalid");
@@ -382,7 +406,7 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
   const accounts = await apiDirect("/api/accounts", { token });
   const mainId = accounts.data.accounts[0].id;
   for (const [index, h] of FRESH_HOLDINGS.entries()) {
-    await fillInputs([h.name, h.code]);
+    await fillInputs([null, h.name, h.code]);
     const post = quiet(page.waitForRequest((req) => req.url().includes("/api/holdings") && req.method() === "POST", { timeout: 15000 }));
     const done = waitApi("/api/holdings", "POST");
     await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
@@ -395,7 +419,7 @@ await step("신규 계정: 자산 탭 빈 상태 → 종목 추가 화면에서 
     if (index === 0) {
       // 같은 계좌에 같은 종목코드는 다시 넣지 않는다(앱 사전 확인 또는 서버 409 — 문구는 같다).
       // 새 입력을 시작하면 직전 성공 문구와 '이 종목의 매수 기록 추가' 버튼은 사라져 새 오류와 섞이지 않는다.
-      await fillInputs(["중복", h.code]);
+      await fillInputs([null, "중복", h.code]);
       await visible(page.getByRole("button", { name: "종목 추가", exact: true })).last().click();
       await expectText("이 계좌에 이미 있는 종목코드입니다.");
       assert((await visible(page.getByText("0주로 추가했습니다")).count()) === 0, "중복 오류와 직전 성공 문구가 함께 보임");
@@ -595,6 +619,45 @@ await step("배당 기록 추가 → 목록 표시 → 삭제", async () => {
   await button("배당 수령 기록 추가").click();
   await expectText("이미 받은 배당을 기록합니다");
   await radio(/테스트배당ETF/).click();
+
+  // 분배금 자동 조회: 이력은 외부(네이버)에서 오므로 응답만 가짜로 바꾸고, 저장은 실제 서버(/api/dividends/batch)로 보낸다.
+  const shift = (days) => new Date(new Date(`${today}T00:00:00Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
+  const [past1, past2, future] = [shift(-30), shift(-60), shift(10)];
+  const distRoute = "**/api/market/etf-dividend**";
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,OPTIONS" };
+  await page.route(distRoute, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const distributions = [future, past1, past2].map((date) => ({ date, perShareAmount: 50 }));
+    return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ distributions }) });
+  });
+  await button("테스트배당ETF 분배금 조회").click();
+  await expectText("고른 2건 저장");
+  const basis = await text(/보유 [\d,]+주 기준/).innerText();
+  const shares = Number(basis.match(/보유 ([\d,]+)주/)[1].replace(/,/g, ""));
+  const each = `${(shares * 50).toLocaleString("ko-KR")}원`;
+  assert((await visible(page.getByRole("checkbox")).count()) === 2, "기준일이 지나지 않은 분배금이 목록에 보임");
+  assert((await visible(page.getByText(future)).count()) === 0, `미래 기준일 ${future} 가 목록에 보임`);
+  await visible(page.getByRole("checkbox", { name: new RegExp(`^${past2} `) })).first().click();
+  const batch = waitApi("/api/dividends/batch", "POST");
+  await button("고른 1건 저장").click();
+  const batchRes = await batch;
+  assert(batchRes.ok(), `분배금 일괄 저장 응답 ${batchRes.status()}`);
+  assert(batchRes.request().headers()["x-portfolio-account-id"] === firstAccountId, "분배금 일괄 저장이 선택한 계좌 헤더를 쓰지 않음");
+  await expectText("분배금 1건을 저장했습니다");
+  await expectText(`${past1} · ${each}`);
+  assert((await visible(page.getByText(`${past2} · ${each}`)).count()) === 0, "고르지 않은 분배금이 저장됨");
+  await shot("dividend-auto-saved");
+  // 다시 조회하면 방금 저장한 날짜는 '이미 기록 있음'으로 표시되고 기본 선택에서 빠진다.
+  await button("테스트배당ETF 분배금 조회").click();
+  await expectText("이미 기록 있음");
+  await expectText("고른 1건 저장");
+  await shot("dividend-auto-recorded");
+  await page.unroute(distRoute);
+  const autoDel = waitApi("/api/dividends", "DELETE");
+  await visible(page.getByRole("button", { name: new RegExp(`^${past1} .* 배당 기록 삭제$`) })).first().click();
+  assert((await autoDel).ok(), "자동 조회로 저장한 배당 기록 삭제 실패");
+  await expectText("아직 기록이 없습니다.");
+
   await fillInputs(["4321", today]);
   const post = waitApi("/api/dividends", "POST");
   await button("기록 저장").click();

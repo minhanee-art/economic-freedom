@@ -31,7 +31,7 @@
 | `currency_code` | 보유 통화 |
 | `shares_dec`, `current_price_original`, `avg_price_original`, `market_value_original`, `total_cost_original` | 원본 통화 수량·현재가·평단·평가액·원가(문자열). 평단은 원가 수량 0 이면 null |
 | `market_value_krw`, `cost_krw` | 원화 평가액·원가(문자열, 반올림 전). 환율 없으면 null |
-| `cost_krw_basis` | 원화 원가 기준: `original`(원화) / `settled`(실제 결제액 합) / `current_fx`(원본 원가 × 현재 환율) |
+| `cost_krw_basis` | 원화 원가 기준: `original`(원화) / `settled`(실제 결제액 합) / `trade_fx`(결제액이 없을 때 거래 당시 환율 원가 — 손익 = 주가 + 환율, 수수료·기타 null) / `current_fx`(결제액·거래 당시 환율 원가 모두 없을 때 원본 원가 × 현재 환율 — 환율 손익 null) |
 | `price_pnl_krw` | 주가 손익 (q·P − C)·R |
 | `fx_pnl_krw` | 환율 손익 C·R − Cb. 거래 당시 환율을 모르면 null |
 | `fee_other_krw` | 수수료·기타 K − Cb (+면 비용). 결제액이나 거래 당시 환율을 모르면 null |

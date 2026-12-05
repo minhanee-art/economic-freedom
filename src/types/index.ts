@@ -1,3 +1,5 @@
+import type { HoldingValuationFields } from "@/lib/valuation";
+
 // ============================================
 // Database 테이블 타입
 // ============================================
@@ -25,6 +27,11 @@ export interface Holding {
   expense_ratio: number;
   created_at: string;
   updated_at: string;
+  /**
+   * 서버 평가 결과(다중 통화, src/lib/valuation-data.ts 가 채운다). 있으면 current_price 는 기준 통화(원) 환산 단가이고,
+   * 원본 통화 값·환율 손익 등은 여기 있다. 직접 DB 에서 읽은 행에는 없다.
+   */
+  valuation?: HoldingValuationFields;
 }
 
 export interface PurchaseRecord {
@@ -80,6 +87,10 @@ export interface HoldingWithPnL extends Holding {
   profit_loss: number;
   profit_loss_pct: number;
   actual_pct: number;     // 실제 비중
+  /** 주가 손익(기준 통화). 원화 보유는 profit_loss 와 같다. 환율이 없어 뺀 외화 보유는 null */
+  price_pnl_krw?: number | null;
+  /** 환율 손익(기준 통화). 원화 보유는 0, null = 알 수 없음 */
+  fx_pnl_krw?: number | null;
 }
 
 export interface PurchaseRecordWithItems extends PurchaseRecord {

@@ -10,7 +10,34 @@ process.env.JWT_SECRET ||= "test-only-secret-for-pension-manager";
 // ── 스텁 ─────────────────────────────────────
 // 토큰 검증 때 나가는 session_version 조회에 답한다(user-1은 버전 0)
 const versions = new Map<string, number>();
-const db = createFakeSql((query, values) => answerSessionVersion(query, values, versions) ?? []);
+// 보유·원가·배당은 평가 모듈(valuation-data)이 새 컬럼으로 읽는다 — 아래 고정값을 그 행 모양으로 돌려준다.
+const db = createFakeSql((query, values) => answerSessionVersion(query, values, versions) ?? answerPortfolio(query, values));
+
+function answerPortfolio(query: string, values: unknown[]): Record<string, unknown>[] {
+  const [userId, accountId] = values as string[];
+  if (query.includes("FROM holdings")) {
+    queriesCalls.push({ fn: "getHoldings", args: [userId, accountId] });
+    return holdings.map((h) => ({
+      ...h,
+      currency_code: "KRW",
+      shares_dec: String(h.shares),
+      current_price_dec: String(h.current_price),
+    }));
+  }
+  if (query.includes("FROM cost_basis")) {
+    return costBases.map((cb) => ({
+      ...cb,
+      currency_code: "KRW",
+      total_cost_dec: String(cb.total_cost),
+      total_shares_dec: String(cb.total_shares),
+      total_settled_krw: null,
+    }));
+  }
+  if (query.includes("FROM dividends")) {
+    return dividends.map((d) => ({ ...d, currency_code: "KRW", amount_dec: String(d.amount), received_krw: null, pay_fx_rate: null }));
+  }
+  return [];
+}
 const rateLimit = { allow: true, keys: [] as string[] };
 
 const accounts = [{ id: "acc-1", name: "기본 계좌", owner_type: "self" }];

@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { getRequestSession } from "@/lib/session";
-import { getCostBases, getDividendCalendar, getDividends, getHoldings, getProfile } from "@/lib/queries";
+import { getDividendCalendar, getProfile } from "@/lib/queries";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { computeCategoryBalances, computeHoldingsWithPnL } from "@/lib/portfolio";
 import { getRetirementGoal } from "@/lib/pension-data";
+import { sumDecimals } from "@/lib/money";
+import { loadAccountValuation } from "@/lib/valuation-data";
+import { BASE_CURRENCY, toBaseAmount, toFxSnapshotFields } from "@/lib/valuation";
 
 /** 은퇴 목표를 아직 저장하지 않은 사용자에게 보여줄 기본 목표 월 현금흐름 (기존 앱 화면 유지용) */
 const DEFAULT_TARGET_MONTHLY_CASHFLOW = 3_000_000;
@@ -19,20 +22,25 @@ export async function GET(request: Request) {
   if (!selected.ok) return selected.response;
   const { account, accounts } = selected;
 
-  const [holdings, costBases, profile, dividends, dividendCalendar, retirementGoal] = await Promise.all([
-    getHoldings(session.userId, account.id),
-    getCostBases(session.userId, account.id),
+  const [valuation, profile, dividendCalendar, retirementGoal] = await Promise.all([
+    // 새 컬럼·환율로 평가. 기존 숫자 필드는 원화(원화 보유는 원래 값), 환율이 없는 외화 보유는 합계에서 뺀다.
+    loadAccountValuation(session.userId, account.id, { dividends: true }),
     getProfile(session.userId),
-    getDividends(session.userId, account.id),
     getDividendCalendar(session.userId, account.id).catch(() => []),
     getRetirementGoal(session.userId).catch(() => null),
   ]);
+  const dividends = valuation.dividends.map((d) => d.dividend);
 
-  const holdingsWithPnL = computeHoldingsWithPnL(holdings, costBases);
-  const totalValue = holdingsWithPnL.reduce((sum, item) => sum + item.current_value, 0);
-  const totalCost = holdingsWithPnL.reduce((sum, item) => sum + item.total_cost, 0);
-  const totalDividend = dividends.reduce((sum, item) => sum + Number(item.amount), 0);
-  const totalPnL = totalValue - totalCost;
+  const holdingsWithPnL = computeHoldingsWithPnL(
+    valuation.holdings.map((h) => h.holding),
+    valuation.costBases
+  );
+  const totalValueDec = sumDecimals(holdingsWithPnL.map((item) => item.current_value));
+  const totalCostDec = sumDecimals(holdingsWithPnL.map((item) => item.total_cost));
+  const totalValue = totalValueDec.toNumber();
+  const totalCost = totalCostDec.toNumber();
+  const totalDividend = sumDecimals(dividends.map((item) => item.amount)).toNumber();
+  const totalPnL = totalValueDec.minus(totalCostDec).toNumber();
   const totalPnLPct = totalCost > 0 ? (totalPnL / totalCost) * 100 : 0;
   const expectedAnnualDividend = estimateAnnualDividend(dividends);
   const savedTarget = retirementGoal?.targetMonthly ?? null;
@@ -77,8 +85,46 @@ export async function GET(request: Request) {
       profitLossPct: item.profit_loss_pct,
       allocationPct: item.actual_pct,
       targetPct: item.target_pct,
+      // ── 다중 통화 추가 필드 ──
+      currencyCode: item.valuation?.currency_code ?? BASE_CURRENCY.code,
+      /** 원본 통화 수량·단가·금액(Decimal 문자열) */
+      sharesDec: item.valuation?.shares_dec ?? null,
+      currentPriceOriginal: item.valuation?.current_price_original ?? null,
+      avgPriceOriginal: item.valuation?.avg_price_original ?? null,
+      currentValueOriginal: item.valuation?.market_value_original ?? null,
+      totalCostOriginal: item.valuation?.total_cost_original ?? null,
+      /** 주가 손익(원) */
+      pricePnL: item.price_pnl_krw ?? null,
+      /** 환율 손익(원). null = 알 수 없음 */
+      fxPnL: item.fx_pnl_krw ?? null,
+      fxRate: item.valuation?.fx_rate ?? null,
+      fxStatus: item.valuation?.fx_status ?? "base",
+      fxAsOf: item.valuation?.fx_as_of ?? null,
+      fxIsStale: item.valuation?.fx_is_stale ?? false,
+      /** false = 환율이 없어 원화 합계에서 뺀 보유(기존 숫자 필드는 0) */
+      valuationIncluded: item.valuation?.valuation_included ?? true,
     })),
     dividends: buildMonthlyDividends(dividends),
+    // ── 다중 통화 추가 필드(구버전 앱은 읽지 않는다) ──
+    /** 기존 금액 필드의 통화 */
+    baseCurrency: BASE_CURRENCY.code,
+    /** 주가 손익 합(원) */
+    totalPricePnL: toBaseAmount(valuation.totals.pricePnlBase),
+    /** 환율 손익 합(원). null = 결제액을 모르는 외화 보유가 있어 알 수 없음 */
+    totalFxPnL: toBaseAmount(valuation.totals.fxPnlBase),
+    /** true = 환율이 없어 원화 합계에서 뺀 외화 보유가 있음 */
+    valuationIncomplete: valuation.totals.incomplete,
+    excludedHoldingCount: valuation.totals.excludedCount,
+    /** true = 원화로 환산하지 못한 외화 배당이 있어 배당 합계에서 뺐음 */
+    dividendIncomplete: valuation.dividendTotal.incomplete,
+    /** 평가에 쓴 외화 환율(기준 시각·상태 fresh/stored/unavailable) */
+    fxRates: valuation.fx.map(toFxSnapshotFields).map((fx) => ({
+      currency: fx.currency,
+      rate: fx.rate,
+      status: fx.status,
+      asOf: fx.as_of,
+      isStale: fx.is_stale,
+    })),
     dividendCalendar: dividendCalendar.slice(0, 10).map((item) => ({
       id: item.id,
       date: item.date,
@@ -94,19 +140,21 @@ function estimateAnnualDividend(dividends: { amount: number; date: string }[]): 
   const oneYearAgo = new Date(now);
   oneYearAgo.setFullYear(now.getFullYear() - 1);
   const trailingYear = dividends.filter((item) => new Date(item.date) >= oneYearAgo);
-  return trailingYear.reduce((sum, item) => sum + Number(item.amount), 0);
+  return sumDecimals(trailingYear.map((item) => item.amount)).toNumber();
 }
 
 function buildMonthlyDividends(dividends: { amount: number; date: string }[]) {
   const year = new Date().getFullYear();
   return Array.from({ length: 12 }, (_, index) => {
     const month = index + 1;
-    const amount = dividends
-      .filter((item) => {
-        const date = new Date(item.date);
-        return date.getFullYear() === year && date.getMonth() + 1 === month;
-      })
-      .reduce((sum, item) => sum + Number(item.amount), 0);
+    const amount = sumDecimals(
+      dividends
+        .filter((item) => {
+          const date = new Date(item.date);
+          return date.getFullYear() === year && date.getMonth() + 1 === month;
+        })
+        .map((item) => item.amount)
+    ).toNumber();
     return { month: `${month}월`, amount };
   });
 }

@@ -2,7 +2,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
-import { getHoldings, getCostBases, getProfile, getLastPurchaseDates } from "@/lib/queries";
+import { getProfile, getLastPurchaseDates } from "@/lib/queries";
+import { loadAccountValuation } from "@/lib/valuation-data";
 import { NoHoldingsState } from "@/components/portfolio/no-holdings-state";
 import { BuyClient } from "./buy-client";
 
@@ -15,12 +16,14 @@ export default async function BuyPlanPage() {
   if (!session) redirect("/login");
   const userId = session.userId;
 
-  const [holdings, costBases, profile, lastPurchaseDates] = await Promise.all([
-    getHoldings(userId),
-    getCostBases(userId),
+  const [valuation, profile, lastPurchaseDates] = await Promise.all([
+    // 매수 계산은 원화 예산 ÷ 원화 환산 단가 — current_price 는 원화 환산값(원화 보유는 원래 값)
+    loadAccountValuation(userId),
     getProfile(userId),
     getLastPurchaseDates(userId),
   ]);
+  const holdings = valuation.holdings.map((h) => h.holding);
+  const costBases = valuation.costBases;
 
   if (holdings.length === 0) {
     return (

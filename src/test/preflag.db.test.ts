@@ -5,6 +5,8 @@
 //       매도는 결제액 합과 같은 비율로 줄이고 sell_items 에 뺀 몫, 매수 삭제는 되돌림. 평가: 환율 손익 C·R − Cb, 수수료·기타 K − Cb.
 //   (c) 외화 보유에 원화 크기 단가(시세 × 환율의 0.5~2배)는 400. 시세를 모르면 통과.
 //   (d) GET /api/fx/rate — 현재/지정일 환율, 지정일 저장(잠정값 제외), 고시 없으면 404 + 가장 가까운 이전 고시일.
+//   (e) 조회 계약(docs/multi-currency-api.md): GET holdings·dividends·purchases·children holdings·mobile summary·config 의
+//       추가 필드 — 원화만 있으면 기존 필드 그대로, 외화는 원본 통화 값·손익 3분할·환율 기준 시각·환율 없음.
 // 네이버 응답은 고정값(외부에 요청하지 않는다). TEST_DATABASE_URL 이 없으면 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -40,6 +42,10 @@ let purchaseDeleteRoute: typeof import("@/app/api/purchases/[id]/route");
 let fxRateRoute: typeof import("@/app/api/fx/rate/route");
 let valuationData: typeof import("@/lib/valuation-data");
 let fxModule: typeof import("@/lib/fx");
+let dividendsRoute: typeof import("@/app/api/dividends/route");
+let mobileSummaryRoute: typeof import("@/app/api/mobile/portfolio-summary/route");
+let childHoldingsRoute: typeof import("@/app/api/children/[id]/holdings/route");
+let configRoute: typeof import("@/app/api/config/route");
 
 // ── 네이버 응답 고정값 ────────────────────────────────────────────────
 const BASIC: Record<string, { symbolCode: string; stockName: string; stockEndType: string; exchange: string }> = {
@@ -112,6 +118,10 @@ before(async () => {
   fxRateRoute = await import("@/app/api/fx/rate/route");
   valuationData = await import("@/lib/valuation-data");
   fxModule = await import("@/lib/fx");
+  dividendsRoute = await import("@/app/api/dividends/route");
+  mobileSummaryRoute = await import("@/app/api/mobile/portfolio-summary/route");
+  childHoldingsRoute = await import("@/app/api/children/[id]/holdings/route");
+  configRoute = await import("@/app/api/config/route");
   globalThis.fetch = (async (input: RequestInfo | URL) => stubFetch(input)) as typeof fetch;
 });
 
@@ -489,4 +499,129 @@ test("(d) 인증·입력 검사", { skip }, async () => {
   await call("미래 날짜", fxRateRoute.GET(get("/fx/rate?base=USD&date=2999-01-01")), 400);
   session.userId = null;
   await call("인증 없음", fxRateRoute.GET(get("/fx/rate?base=USD")), 401);
+});
+
+// ── (e) 조회 계약 ─────────────────────────────────────────────────────
+
+async function getJson(label: string, promise: Promise<Response>) {
+  const response = await promise;
+  const text = await response.text();
+  assert.equal(response.status, 200, `${label}: ${text}`);
+  return JSON.parse(text);
+}
+
+test("(e) 원화만 있는 계좌: 기존 필드는 그대로, 추가 필드는 원화·환율 조회 없음, 플래그 꺼짐", { skip }, async () => {
+  const a = await krwHolding("069500", 10, 30000, 31000);
+  await call("원화 매수", purchasesRoute.POST(post("/purchases", { date: "2026-11-10", items: [{ holdingId: a, quantity: 3, price: 31500, cost: 94600 }] })), 201);
+  await call("원화 배당", dividendsRoute.POST(post("/dividends", { holdingId: a, amount: 1200, date: "2026-11-15" })), 201);
+
+  const [h] = await getJson("holdings", holdingsRoute.GET(get("/holdings")));
+  assert.equal(h.current_price, 31000);
+  assert.equal(h.shares, 13);
+  assert.equal(h.currency, "KRW");
+  assert.equal(h.instrument_id, null);
+  assert.equal(h.valuation.currency_code, "KRW");
+  assert.equal(h.valuation.fx_status, "base");
+  assert.equal(h.valuation.fx_pnl_krw, 0);
+  assert.equal(h.valuation.fee_other_krw, 0);
+  assert.equal(h.valuation.price_pnl_krw, 13 * 31000 - (300000 + 94600));
+
+  const [d] = await getJson("dividends", dividendsRoute.GET(get("/dividends")));
+  assert.deepEqual(
+    [d.amount, d.currency, d.amount_dec, d.basis, d.source, d.amount_krw, d.amount_krw_basis, d.pay_fx_rate, d.received_krw],
+    [1200, "KRW", "1200", "unknown", "manual", 1200, "original", null, null]
+  );
+
+  const purchases = await getJson("purchases", purchasesRoute.GET(get("/purchases")));
+  const rec = purchases.records.find((r: { total_spent: number }) => r.total_spent === 94600);
+  assert.equal(rec.currency, "KRW");
+  assert.equal(rec.total_spent_dec, "94600");
+  assert.deepEqual(
+    [rec.purchase_items[0].quantity, rec.purchase_items[0].currency, rec.purchase_items[0].quantity_dec, rec.purchase_items[0].price_dec,
+      rec.purchase_items[0].amount_dec, rec.purchase_items[0].fx_rate, rec.purchase_items[0].settled_krw, rec.purchase_items[0].fee],
+    [3, "KRW", "3", "31500", "94600", null, null, null]
+  );
+
+  const summary = await getJson("summary", mobileSummaryRoute.GET(get("/mobile/portfolio-summary")));
+  assert.equal(summary.foreignWritesEnabled, false);
+  assert.deepEqual(summary.currencies.map((c: { code: string; minorUnit: number }) => [c.code, c.minorUnit]), [["KRW", 0], ["USD", 2]]);
+  assert.equal(summary.totalFeeOtherPnL, 0);
+  assert.equal(summary.holdings[0].feeOtherPnL, 0);
+  assert.equal(summary.holdings[0].costKrwBasis, "original");
+
+  const config = await getJson("config", configRoute.GET(get("/config")));
+  assert.equal(config.foreign_writes_enabled, false);
+  assert.ok(!fetched.some((u) => u.includes("marketindex")), "원화만 있으면 환율을 조회하지 않는다");
+});
+
+test("(e) USD 보유: 원본 통화 값·손익 3분할·환율 기준 시각, 매수 항목 환율·결제액·수수료, 배당 세전/세후, 자녀 보유", { skip }, async () => {
+  process.env[FLAG] = "1";
+  const config = await getJson("config", configRoute.GET(get("/config")));
+  assert.equal(config.foreign_writes_enabled, true);
+  const usd = await foreignHolding("AAPL.O", { shares: "2", avg_price: "200", fx_rate: "1300", settled_krw: "521000", fee: "1" });
+
+  const [h] = await getJson("holdings", holdingsRoute.GET(get("/holdings")));
+  // 기존 필드: 외화 보유의 옛 숫자 필드는 null(바뀌지 않음)
+  assert.deepEqual([h.current_price, h.shares, h.currency], [null, null, "USD"]);
+  const v = h.valuation;
+  assert.deepEqual([v.shares_dec, v.current_price_original, v.avg_price_original, v.total_cost_original], ["2", "210.5", "200", "400"]);
+  // 평가 2 × 210.5 × 1400 = 589,400. 주가 (421 − 400) × 1400 = 29,400 / 환율 400 × 1400 − 520,000 = 40,000 / 수수료·기타 521,000 − 520,000 = 1,000
+  assert.deepEqual([v.market_value_krw, v.cost_krw, v.cost_krw_basis], ["589400", "521000", "settled"]);
+  assert.deepEqual([v.price_pnl_krw, v.fx_pnl_krw, v.fee_other_krw], [29400, 40000, 1000]);
+  assert.equal(v.fx_status, "fresh");
+  assert.equal(v.fx_rate, "1400");
+  assert.ok(v.fx_as_of, "환율 기준 시각");
+  assert.equal(v.valuation_included, true);
+
+  const purchases = await getJson("purchases", purchasesRoute.GET(get("/purchases")));
+  const rec = purchases.records[0];
+  assert.deepEqual([rec.total_spent, rec.currency, rec.total_spent_dec], [null, "USD", "400"]);
+  const item = rec.purchase_items[0];
+  assert.deepEqual(
+    [item.quantity, item.currency, item.quantity_dec, item.price_dec, item.amount_dec, item.fx_rate, item.settled_krw, item.fee, item.fx_source],
+    [null, "USD", "2", "200", "400", "1300", "521000", "1", "user"]
+  );
+
+  await call("USD 배당(세전·세후·지급일 환율·입금액)", dividendsRoute.POST(post("/dividends", {
+    holdingId: usd, date: "2026-11-20", currency: "USD", grossAmount: "1.00", withholdingTax: "0.15", netAmount: "0.85",
+    payFxRate: "1350", receivedKrw: "1147", mode: "add", requestKey: "e-usd-1",
+  })), 201);
+  await call("USD 배당(세후만, 환율·입금액 모름)", dividendsRoute.POST(post("/dividends", {
+    holdingId: usd, date: "2026-11-20", currency: "USD", netAmount: "0.50", mode: "add", requestKey: "e-usd-2",
+  })), 201);
+  const dividends = await getJson("dividends", dividendsRoute.GET(get("/dividends")));
+  const full = dividends.find((d: { net_amount: string }) => d.net_amount === "0.85");
+  assert.deepEqual(
+    [full.amount, full.currency, full.basis, full.gross_amount, full.withholding_tax, full.pay_fx_rate, full.received_krw, full.source, full.amount_krw, full.amount_krw_basis],
+    [null, "USD", "net", "1", "0.15", "1350", "1147", "manual", 1147, "received"]
+  );
+  const netOnly = dividends.find((d: { net_amount: string }) => d.net_amount === "0.5");
+  // 세전은 지어내지 않는다(null). 원화 금액은 현재 환율로 환산(current_fx)
+  assert.deepEqual([netOnly.gross_amount, netOnly.withholding_tax, netOnly.amount_krw, netOnly.amount_krw_basis], [null, null, 700, "current_fx"]);
+
+  const summary = await getJson("summary", mobileSummaryRoute.GET(get("/mobile/portfolio-summary")));
+  assert.equal(summary.foreignWritesEnabled, true);
+  assert.deepEqual([summary.totalPricePnL, summary.totalFxPnL, summary.totalFeeOtherPnL], [29400, 40000, 1000]);
+  assert.deepEqual([summary.holdings[0].feeOtherPnL, summary.holdings[0].costKrwBasis], [1000, "settled"]);
+
+  // 자녀 계좌: 원본 통화 값과 원화 평가(결제액 기록이 없어 환율 손익·수수료·기타는 알 수 없음)
+  const child = (await db.pool.query("INSERT INTO children (user_id, name, birth_date) VALUES ($1, '첫째', '2015-01-01') RETURNING id::text AS id", [U1])).rows[0] as { id: string };
+  const reg = await call("등록", instrumentsRoute.POST(post("/instruments", { quoteCode: "SCHD.K" })), 201);
+  await call("자녀 외화 보유", childHoldingsRoute.POST(post(`/children/${child.id}/holdings`, {
+    instrumentId: (reg.instrument as Record<string, string>).id, shares: "1.5", avgPrice: "25",
+  }), { params: Promise.resolve({ id: child.id }) }), 201);
+  const [ch] = await getJson("child holdings", childHoldingsRoute.GET(get(`/children/${child.id}/holdings`), { params: Promise.resolve({ id: child.id }) }));
+  assert.deepEqual([ch.shares, ch.current_price, ch.currency, ch.shares_dec, ch.avg_price_dec, ch.current_price_dec], [null, null, "USD", "1.5", "25", "27.81"]);
+  assert.deepEqual([ch.valuation.market_value_krw, ch.valuation.cost_krw_basis, ch.valuation.fx_pnl_krw, ch.valuation.fee_other_krw], ["58401", "current_fx", null, null]);
+
+  // 환율 없음: 원화 합계에서 빼고(valuation_included false) 원화 값은 null, 원본 통화 값은 남는다
+  fxClose = null;
+  fxModule.clearFxCache();
+  valuationData.clearFxFailureGrace();
+  await db.sql`DELETE FROM fx_rates`;
+  const [h2] = await getJson("holdings(환율 없음)", holdingsRoute.GET(get("/holdings")));
+  assert.deepEqual([h2.valuation.valuation_included, h2.valuation.fx_status, h2.valuation.market_value_krw, h2.valuation.price_pnl_krw], [false, "unavailable", null, null]);
+  assert.equal(h2.valuation.market_value_original, "421");
+  const summary2 = await getJson("summary(환율 없음)", mobileSummaryRoute.GET(get("/mobile/portfolio-summary")));
+  assert.deepEqual([summary2.valuationIncomplete, summary2.excludedHoldingCount], [true, 1]);
 });

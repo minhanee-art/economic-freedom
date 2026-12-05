@@ -13,6 +13,10 @@ const req = createRequire(`${TREE}/package.json`);
 process.env.JWT_SECRET ||= "equiv-only-secret";
 process.env.TELEGRAM_BOT_TOKEN = "x";
 process.env.TELEGRAM_CHAT_ID = "1";
+// 외부 조회(환율·시세)를 막아 두 트리가 같은 입력(저장된 fx_rates)으로 평가하게 한다.
+globalThis.fetch = (async () => {
+  throw new Error("equiv: offline");
+}) as typeof fetch;
 
 const { createPgTestDb } = await import(u("src/test/pg-sql.ts"));
 const db = await createPgTestDb(process.env.EQUIV_DB_URL!);
@@ -52,6 +56,8 @@ mock.module(u("src/components/onboarding/first-run-guide.tsx"), {
 mock.module(u("src/components/portfolio/no-holdings-state.tsx"), { namedExports: { NoHoldingsState: stub("NoHoldingsState") } });
 
 const holdingsRoute = await import(u("src/app/api/holdings/route.ts"));
+const purchasesRoute = await import(u("src/app/api/purchases/route.ts"));
+const childHoldingsRoute = await import(u("src/app/api/children/[id]/holdings/route.ts"));
 const dividendsRoute = await import(u("src/app/api/dividends/route.ts"));
 const mobileRoute = await import(u("src/app/api/mobile/portfolio-summary/route.ts"));
 const returnsRoute = await import(u("src/app/api/portfolio-returns/route.ts"));
@@ -95,6 +101,7 @@ for (const userId of users) {
     perAccount[accountId] = {
       holdings: await json(await holdingsRoute.GET(new Request(`https://e.test/api/holdings${q}`))),
       dividends: await json(await dividendsRoute.GET(new Request(`https://e.test/api/dividends${q}`))),
+      purchases: await json(await purchasesRoute.GET(new Request(`https://e.test/api/purchases${q}&limit=100`))),
       mobileSummary: await json(await mobileRoute.GET(new Request(`https://e.test/api/mobile/portfolio-summary${q}`))),
       portfolioReturns: await json(await returnsRoute.GET(new Request(`https://e.test/api/portfolio-returns${q}`))),
       dashboardPage: JSON.parse(JSON.stringify(element(await dashboardPage()))),
@@ -104,6 +111,13 @@ for (const userId of users) {
   }
   state.accountCookie = undefined;
   const pension = await json(await pensionRoute.GET(new Request("https://e.test/api/pension/summary")));
+  const children = (await db.pool.query("SELECT id::text FROM children WHERE user_id = $1 ORDER BY created_at, id", [userId])).rows;
+  const childHoldings: Record<string, unknown> = {};
+  for (const { id } of children as { id: string }[]) {
+    childHoldings[id] = await json(
+      await childHoldingsRoute.GET(new Request(`https://e.test/api/children/${id}/holdings`), { params: Promise.resolve({ id }) })
+    );
+  }
 
   // 리포트: messages = 사용자에게 실제로 보내는 메시지(쿠키 없음), perAccount = 계좌마다 그 계좌 하나로 만든 메시지.
   //  - 기준 코드: 활성 계좌 쿠키를 계좌마다 바꿔 loadPortfolio → sendReport (예전 코드는 쿠키 계좌 하나만 보고했다)
@@ -133,7 +147,7 @@ for (const userId of users) {
     }
     state.accountCookie = undefined;
   }
-  result[userId] = { accounts: perAccount, pension, reports: { accountCount: accounts.length, messages, perAccountMessages } };
+  result[userId] = { accounts: perAccount, pension, childHoldings, reports: { accountCount: accounts.length, messages, perAccountMessages } };
 }
 writeFileSync(OUT, JSON.stringify(result));
 await db.pool.end();

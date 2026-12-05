@@ -29,13 +29,35 @@ beforeEach(() => {
   db.reset();
 });
 
-test("GET: 현재 계좌 배당 내역을 조회한다", async () => {
-  const rows = [{ id: "d1", amount: 10_000, date: "2026-01-15", holding_name: "ACE 코스피" }];
+test("GET: 현재 계좌 배당 내역을 조회한다 — 기존 필드는 그대로, 다중 통화 필드를 더한다", async () => {
+  const legacy = { id: "d1", amount: 10_000, date: "2026-01-15", holding_name: "ACE 코스피" };
+  const rows = [
+    {
+      ...legacy, currency_code: "KRW", amount_dec: "10000", amount_basis: "unknown", gross_amount: null, withholding_tax: null,
+      net_amount: null, pay_fx_rate: null, received_krw: null, source: null,
+    },
+    {
+      id: "d2", amount: null, date: "2026-01-10", holding_name: "SCHD", currency_code: "USD", amount_dec: "8.5", amount_basis: "net",
+      gross_amount: "10", withholding_tax: "1.5", net_amount: "8.5", pay_fx_rate: "1400", received_krw: "11800", source: "manual",
+    },
+  ];
   db.setHandler((query) => (query.includes("FROM dividends d") ? rows : []));
 
   const response = await dividends.GET(jsonRequest("GET"));
   assert.equal(response.status, 200);
-  assert.deepEqual(await readJson(response), rows);
+  const body = await readJson<Record<string, unknown>[]>(response);
+  assert.deepEqual(body[0], {
+    ...legacy, currency: "KRW", amount_dec: "10000", basis: "unknown", gross_amount: null, withholding_tax: null, net_amount: null,
+    pay_fx_rate: null, received_krw: null, source: null, amount_krw: 10_000, amount_krw_basis: "original",
+  });
+  // 외화: 실제 원화 입금액이 있으면 그 값(환율 조회 없음), 세전·원천징수·세후는 원본 그대로
+  assert.equal(body[1].currency, "USD");
+  assert.equal(body[1].amount_krw, 11_800);
+  assert.equal(body[1].amount_krw_basis, "received");
+  assert.equal(body[1].gross_amount, "10");
+  assert.equal(body[1].basis, "net");
+  assert.equal(body[1].amount, null);
+  assert.equal("currency_code" in body[1], false);
   assert.deepEqual(db.find("FROM dividends d")[0].values, ["user-1", "acc-1"]);
 });
 

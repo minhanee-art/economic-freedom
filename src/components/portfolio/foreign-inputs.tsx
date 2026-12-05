@@ -1,19 +1,72 @@
 "use client";
-// 외화 입력 공용 조각 — 소수 입력 정리, 거래 당시(지급일) 환율 입력 + "그날 고시 환율 불러오기".
+// 외화 입력 공용 조각 — 소수 입력 검사(값을 고치지 않고 오류로 막는다), 거래 당시(지급일) 환율 입력 + "그날 고시 환율 불러오기".
 // 외화 입력 화면은 서버 플래그(foreign_writes_enabled)가 켜졌을 때만 보인다(부르는 쪽이 확인한다).
 // 값은 문자열 그대로 서버에 보낸다(Decimal 문자열) — 화면에서 반올림·환산 계산을 하지 않는다.
 import { useEffect, useRef, useState } from "react";
 import { formatFxAsOf } from "@/lib/currency-format";
 
-/** 숫자와 소수점 하나만 남기고, 소수 자릿수를 maxDecimals 로 자른다(0 이면 정수만). */
-export function sanitizeDecimal(raw: string, maxDecimals: number): string {
-  const cleaned = raw.replace(/,/g, "").replace(/[^0-9.]/g, "");
-  if (maxDecimals <= 0) return cleaned.replace(/\./g, "");
-  const dot = cleaned.indexOf(".");
-  if (dot < 0) return cleaned;
-  const int = cleaned.slice(0, dot);
-  const frac = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, maxDecimals);
-  return `${int}.${frac}`;
+/**
+ * 소수 입력 검사 — 앱 mobile/src/utils/records.ts 의 parseDecimalInput 과 같은 규칙.
+ * 쉼표·공백을 지우고 "123", "0.5", "12.3456" 꼴만 받는다. 끝의 0 은 자릿수에 세지 않는다("1000.00" 은 정수).
+ * 입력값을 고쳐 받지 않는다 — 자릿수를 넘거나 꼴이 틀리면 오류로 돌려준다(조용히 자르지 않는다).
+ */
+export type DecimalCheck = { ok: true; value: string } | { ok: false; reason: "empty" | "format" | "decimals" | "zero" };
+
+export function parseDecimalInput(value: string, maxDecimals: number, options: { allowZero?: boolean } = {}): DecimalCheck {
+  const text = value.replace(/[,\s]/g, "");
+  if (!text) return { ok: false, reason: "empty" };
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(text);
+  if (!match) return { ok: false, reason: "format" };
+  const frac = (match[2] ?? "").replace(/0+$/, "");
+  if (frac.length > maxDecimals) return { ok: false, reason: "decimals" };
+  const int = match[1].replace(/^0+(?=\d)/, "");
+  const normalized = frac ? `${int}.${frac}` : int;
+  if (!options.allowZero && /^0+$/.test(int) && !frac) return { ok: false, reason: "zero" };
+  return { ok: true, value: normalized };
+}
+
+/** parseDecimalInput 실패 사유를 사용자 문구로(앱과 같은 문구). */
+export function decimalInputError(label: string, check: DecimalCheck, maxDecimals: number): string | null {
+  if (check.ok) return null;
+  if (check.reason === "empty") return `${label}을(를) 입력해주세요.`;
+  if (check.reason === "decimals") return maxDecimals === 0 ? `${label}은(는) 정수로 입력해주세요.` : `${label}은(는) 소수 ${maxDecimals}자리까지 입력할 수 있습니다.`;
+  if (check.reason === "zero") return `${label}은(는) 0보다 커야 합니다.`;
+  return `${label}은(는) 숫자로 입력해주세요.`;
+}
+
+/** 환율 소수 자릿수(서버 NUMERIC(18,8)) */
+export const FX_RATE_DECIMALS = 8;
+
+/**
+ * 입력 칸에서 표시용 문자(쉼표·공백)만 지운다. 숫자·점·그 밖의 글자는 그대로 둔다 — 값을 바꾸지 않고,
+ * 틀린 입력은 decimalFieldError 가 칸 아래 오류로 보인다. (maxDecimals 는 예전 호출 모양을 위해 받기만 한다.)
+ */
+export function sanitizeDecimal(raw: string, maxDecimals?: number): string {
+  void maxDecimals;
+  return raw.replace(/[,\s]/g, "");
+}
+
+/** "단가 (USD)" → "단가": 오류 문구에 쓸 칸 이름 */
+function fieldName(label: string): string {
+  return label.replace(/\s*\([^)]*\)\s*$/, "").trim() || label;
+}
+
+/**
+ * 칸 아래 오류. 비어 있으면 없음(필수 여부는 폼이 따로 본다), 0 도 여기서는 허용(0보다 큰지도 폼이 본다).
+ * 꼴이 틀리거나(점 둘 이상 등) 소수 자릿수를 넘으면(0 이면 정수만) 문구를 돌려준다.
+ */
+export function decimalFieldError(label: string, value: string, maxDecimals: number): string | null {
+  if (!value.trim()) return null;
+  return decimalInputError(fieldName(label), parseDecimalInput(value, maxDecimals, { allowZero: true }), maxDecimals);
+}
+
+/** 제출 직전 검사: [라벨, 값, 소수 자릿수] 중 첫 오류 문구(없으면 null). 오류가 있으면 저장하지 않는다. */
+export function firstDecimalError(fields: ReadonlyArray<readonly [label: string, value: string, maxDecimals: number]>): string | null {
+  for (const [label, value, maxDecimals] of fields) {
+    const error = decimalFieldError(label, value, maxDecimals);
+    if (error) return error;
+  }
+  return null;
 }
 
 /** 입력 문자열이 0보다 큰 수인지 */
@@ -148,6 +201,7 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
   }
 
   const stale = value.source === "naver_daily" && (value.currency !== currency || value.date !== date);
+  const rateError = decimalFieldError(label, value.rate, FX_RATE_DECIMALS);
   return (
     <div>
       <label htmlFor={inputId} className="mb-1 block text-xs font-semibold text-ink-mute">
@@ -158,13 +212,15 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
           id={inputId}
           inputMode="decimal"
           value={value.rate}
+          aria-invalid={rateError ? true : undefined}
+          aria-describedby={rateError ? `${inputId}-error` : undefined}
           onChange={(e) => {
             // 직접 고친 값은 진행 중 조회가 덮어쓰지 않는다
             requestSeq.current += 1;
             inFlight.current?.abort();
             inFlight.current = null;
             setLoading(false);
-            onChange(manualFx(sanitizeDecimal(e.target.value, 8)));
+            onChange(manualFx(sanitizeDecimal(e.target.value)));
           }}
           placeholder="모르면 비워 두세요"
           className="h-11 min-w-0 flex-1 border border-hairline bg-surface px-3 text-sm tabular-nums text-ink outline-none focus:border-brand dark:border-zinc-700"
@@ -178,6 +234,11 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
           {loading ? "불러오는 중" : "그날 고시 환율 불러오기"}
         </button>
       </div>
+      {rateError && (
+        <p id={`${inputId}-error`} className="mt-1 text-xs font-semibold text-caution" role="alert">
+          {rateError}
+        </p>
+      )}
       {stale ? (
         <p className="mt-1 text-xs font-semibold text-caution" role="status" data-testid={`${idPrefix}-fx-stale`}>
           {STALE_FX_MESSAGE}
@@ -209,6 +270,7 @@ export function DecimalField({
   maxDecimals: number;
   placeholder?: string;
 }) {
+  const error = decimalFieldError(label, value, maxDecimals);
   return (
     <div>
       <label htmlFor={id} className="mb-1 block text-xs font-semibold text-ink-mute">
@@ -218,10 +280,17 @@ export function DecimalField({
         id={id}
         inputMode={maxDecimals > 0 ? "decimal" : "numeric"}
         value={value}
-        onChange={(e) => onChange(sanitizeDecimal(e.target.value, maxDecimals))}
+        onChange={(e) => onChange(sanitizeDecimal(e.target.value))}
         placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
         className="h-11 w-full border border-hairline bg-surface px-3 text-sm tabular-nums text-ink outline-none focus:border-brand dark:border-zinc-700"
       />
+      {error && (
+        <p id={`${id}-error`} className="mt-1 text-xs font-semibold text-caution" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

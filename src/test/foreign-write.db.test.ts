@@ -369,7 +369,7 @@ test("플래그 ON: USD 보유 추가 → 소수 매수(결제액 있음/없음)
     total_cost: null, total_shares: null, total_cost_dec: money(c, 4), total_shares_dec: money(s, 8), total_settled_krw: toDecimalString(k), currency_code: "USD",
   });
   h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [a]);
-  assert.deepEqual(h, { shares_dec: money(s, 8), current_price_dec: "220.100000" });
+  assert.deepEqual(h, { shares_dec: money(s, 8), current_price_dec: "210.500000" }, "매도 체결가가 시세 현재가를 덮어쓰지 않는다");
 
   // 결제액 없는 매수 → 결제액 합은 모름(NULL)
   await call("결제액 없는 매수", tradesRoute.POST(post("/trades", {
@@ -396,6 +396,36 @@ test("플래그 ON: USD 보유 추가 → 소수 매수(결제액 있음/없음)
   await call("수수료 3자리", tradesRoute.POST(post("/trades", { holdingId: a, action: "buy", quantity: "1", price: "1", fee: "0.001", currency: "USD" })), 400);
   await call("출처만", tradesRoute.POST(post("/trades", { holdingId: a, action: "buy", quantity: "1", price: "1", fxSource: "user", currency: "USD" })), 400);
   await assertForeignLegacyNull("매수·매도");
+});
+
+test("플래그 ON: 외화 즉시 매수·매도는 시세 현재가를 그대로 두고, 현재가가 0(모름)이면 체결가로 채운다", { skip }, async () => {
+  flagOn();
+  const { id: a } = await createForeignHolding("AAPL.O", { shares: "2", avg_price: "150" });
+  const price = async () => (await one("SELECT current_price_dec::text FROM holdings WHERE id = $1", [a])).current_price_dec;
+  assert.equal(await price(), "210.500000", "시세 현재가");
+  // 현재가가 있으면 매수·매도 뒤에도 유지(응답의 foreign.current_price 도 같은 값)
+  const bought = await call("매수(시세 있음)", tradesRoute.POST(post("/trades", {
+    holdingId: a, action: "buy", quantity: "1", price: "200", date: "2026-11-21", currency: "USD",
+  })), 200);
+  assert.equal(await price(), "210.500000");
+  assert.equal((bought.foreign as Record<string, unknown>).current_price, "210.500000");
+  const sold = await call("매도(시세 있음)", tradesRoute.POST(post("/trades", {
+    holdingId: a, action: "sell", quantity: "0.5", price: "345", date: "2026-11-22", currency: "USD",
+  })), 200);
+  assert.equal(await price(), "210.500000");
+  assert.equal((sold.foreign as Record<string, unknown>).current_price, "210.500000");
+  // 현재가 0(보유 추가 때 시세를 받지 못해 모름 — 컬럼이 NOT NULL 이라 모름은 0 이다)이면 체결가로 채운다
+  await db.pool.query("UPDATE holdings SET current_price_dec = 0 WHERE id = $1", [a]);
+  await call("매수(현재가 0)", tradesRoute.POST(post("/trades", {
+    holdingId: a, action: "buy", quantity: "1", price: "205", date: "2026-11-25", currency: "USD",
+  })), 200);
+  assert.equal(await price(), "205.000000");
+  await db.pool.query("UPDATE holdings SET current_price_dec = 0 WHERE id = $1", [a]);
+  await call("매도(현재가 0)", tradesRoute.POST(post("/trades", {
+    holdingId: a, action: "sell", quantity: "0.5", price: "206", date: "2026-11-26", currency: "USD",
+  })), 200);
+  assert.equal(await price(), "206.000000");
+  await assertForeignLegacyNull("현재가 유지");
 });
 
 test("플래그 ON: 외화 매수 기록 삭제는 원본통화 원가·결제액 합을 되돌리고, 이후 매도가 있으면 409", { skip }, async () => {

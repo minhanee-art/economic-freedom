@@ -57,8 +57,15 @@ for side in base head; do
   cp -al "$NODE_MODULES" "$WORK/$side/node_modules"
   cp "$ROOT/scripts/verify-read-switch/collect.mts" "$WORK/$side/equiv-collect.mts"
   echo "▶ 수집: $side ($(git -C "$ROOT" rev-parse --short "$ref"))"
-  (cd "$WORK/$side" && TREE="$PWD" OUT="$WORK/$side.json" \
-    node --import tsx --experimental-test-module-mocks equiv-collect.mts 2>&1 | grep -v "ExperimentalWarning\|trace-warnings")
+  # 수집이 실패하면 멈춘다(경고 줄만 걸러 보여 준다)
+  if ! (cd "$WORK/$side" && TREE="$PWD" OUT="$WORK/$side.json" \
+    node --import tsx --experimental-test-module-mocks equiv-collect.mts >"$WORK/$side.log" 2>&1); then
+    grep -v "ExperimentalWarning\|trace-warnings" "$WORK/$side.log" | tail -20 >&2
+    echo "수집 실패: $side" >&2
+    exit 1
+  fi
+  grep -v "ExperimentalWarning\|trace-warnings" "$WORK/$side.log" || true
 done
 
+# diff 가 있으면 compare.mjs 가 종료 코드 1 → set -e 로 이 스크립트도 실패한다
 node "$ROOT/scripts/verify-read-switch/compare.mjs" "$WORK/base.json" "$WORK/head.json"

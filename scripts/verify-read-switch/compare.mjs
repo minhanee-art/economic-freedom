@@ -1,5 +1,6 @@
 // 동등성 비교(다중 통화 PR4) — 기준 코드 출력에 있는 키만 비교한다(새 코드가 더한 키는 추가로만 센다). 값은 출력하지 않는다.
-// 리포트: 새 코드는 종류마다 한 통. 계좌가 하나인 사용자는 문구가 같아야 하고, 여럿이면 전체 합계 + 계좌별 구간이라 다를 수 있다(multiCombined).
+// 리포트: 모든 계좌의 계좌별 메시지는 같아야 하고, 계좌 하나인 사용자의 실제 메시지도 같아야 한다. 계좌가 여럿이면
+// 허용 목록(ALLOWED_MULTI_ACCOUNT: 전체 합계 + 계좌별 구간)에 맞을 때만 차이를 허용한다. 차이가 있으면 종료 코드 1.
 import { readFileSync } from "node:fs";
 const [oldPath, newPath] = process.argv.slice(2);
 const oldData = JSON.parse(readFileSync(oldPath, "utf8"));
@@ -39,7 +40,13 @@ function cmp(a, b, path) {
 }
 const users = Object.keys(oldData);
 let calls = 0;
-const report = { singleSame: 0, multiSame: 0, multiCombined: 0, other: 0 };
+const report = { perAccountSame: 0, singleSame: 0, multiAllowed: 0 };
+// 계좌가 여럿인 사용자의 새 메시지에 허용하는 차이(의도된 변경): 전체 합계 줄과 계좌 수만큼의 계좌 구간
+const ALLOWED_MULTI_ACCOUNT = {
+  monthly: (text, count) => text.includes(`총 평가금액(계좌 ${count}개 합계)`) && (text.match(/^🏦 /gm) ?? []).length === count,
+  weekly: (text, count) => text.includes(`총 평가금액(계좌 ${count}개 합계)`) && (text.match(/^🏦 /gm) ?? []).length === count,
+  reminder: (text, count) => text.includes(`현재 총 평가금액(계좌 ${count}개 합계)`),
+};
 users.forEach((uid, ui) => {
   const o = oldData[uid], n = newData[uid];
   const accs = Object.keys(o.accounts);
@@ -49,18 +56,28 @@ users.forEach((uid, ui) => {
   calls++; cmp(o.pension, n.pension, `u${ui}.pension`);
   const multi = o.reports.accountCount > 1;
   for (const type of ["monthly", "weekly", "reminder"]) {
+    // 1) 계좌마다 만든 메시지는 모든 사용자·모든 계좌에서 같아야 한다
+    const oldEach = o.reports.perAccountMessages[type];
+    const newEach = n.reports.perAccountMessages[type];
+    calls++;
+    if (oldEach.length !== newEach.length) diffs.push(`u${ui}.reports.${type}.perAccount (개수 ${newEach.length}/${oldEach.length})`);
+    else oldEach.forEach((text, ai) => {
+      if (text === newEach[ai]) report.perAccountSame++;
+      else diffs.push(`u${ui}.reports.${type}.perAccount[${ai}] (텍스트)`);
+    });
+    // 2) 실제로 보내는 메시지: 종류마다 한 통
     calls++;
     const newMsgs = n.reports.messages[type];
-    if (newMsgs.length !== 1) { report.other++; diffs.push(`u${ui}.reports.${type} (메시지 수 ${newMsgs.length})`); continue; }
-    if (newMsgs[0] === o.reports.messages[type][0]) {
-      if (multi) report.multiSame++;
-      else report.singleSame++;
-    } else if (multi) {
-      report.multiCombined++; // 계좌 여럿: 전체 합계 + 계좌별 구간(설계상 다름)
-    } else {
-      report.other++;
-      diffs.push(`u${ui}.reports.${type} (텍스트)`);
+    if (newMsgs.length !== 1) { diffs.push(`u${ui}.reports.${type} (메시지 수 ${newMsgs.length})`); continue; }
+    if (!multi) {
+      if (newMsgs[0] === o.reports.messages[type][0]) report.singleSame++;
+      else diffs.push(`u${ui}.reports.${type} (텍스트)`);
+      continue;
     }
+    // 3) 계좌가 여럿: 허용된 차이만 — 전체 합계 줄 + 계좌별 구간(계좌 수만큼). 그 밖의 모양이면 diff
+    const allowed = ALLOWED_MULTI_ACCOUNT[type](newMsgs[0], o.reports.accountCount);
+    if (allowed) report.multiAllowed++;
+    else diffs.push(`u${ui}.reports.${type} (계좌 여럿 — 허용 목록 밖 차이)`);
   }
 });
 console.log(JSON.stringify({ users: users.length, comparedCalls: calls, comparedLeafValues: leaves, diffCount: diffs.length, orderOnlyArrays: orderOnly.length, reports: report }, null, 1));
@@ -68,3 +85,7 @@ console.log("diffs:", diffs.slice(0, 40));
 console.log("orderOnly(동률 정렬 순서만 다른 배열):", [...new Set(orderOnly.map((p) => p.replace(/^u\d+\.a\d+\./, "").replace(/^u\d+\./, "")))]);
 if (process.env.DIFF_GROUPS) { const g = {}; for (const d of diffs) { const k = d.replace(/^u\d+\.a\d+\./, "").replace(/\[\d+\]/g, "[]").replace(/^u\d+\./, ""); g[k] = (g[k] ?? 0) + 1; } console.log(g); }
 console.log("added fields:", [...added].slice(0, 80));
+if (diffs.length > 0) {
+  console.error(`기존 필드·리포트 차이 ${diffs.length}건 — 실패`);
+  process.exit(1);
+}

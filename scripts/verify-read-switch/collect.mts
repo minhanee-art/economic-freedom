@@ -105,15 +105,35 @@ for (const userId of users) {
   state.accountCookie = undefined;
   const pension = await json(await pensionRoute.GET(new Request("https://e.test/api/pension/summary")));
 
+  // 리포트: messages = 사용자에게 실제로 보내는 메시지(쿠키 없음), perAccount = 계좌마다 그 계좌 하나로 만든 메시지.
+  //  - 기준 코드: 활성 계좌 쿠키를 계좌마다 바꿔 loadPortfolio → sendReport (예전 코드는 쿠키 계좌 하나만 보고했다)
+  //  - 새 코드: loadPortfolios 결과를 계좌 하나씩 buildReportMessage
+  const types = ["monthly", "weekly", "reminder"] as const;
   const messages: Record<string, string[]> = {};
+  const perAccountMessages: Record<string, string[]> = {};
   const isNew = typeof reports.loadPortfolios === "function";
   const data = isNew ? await reports.loadPortfolios(userId) : await reports.loadPortfolio(userId);
-  for (const type of ["monthly", "weekly", "reminder"]) {
+  for (const type of types) {
     state.messages = [];
     await reports.sendReport(type, data);
     messages[type] = [...state.messages];
+    perAccountMessages[type] = [];
   }
-  result[userId] = { accounts: perAccount, pension, reports: { accountCount: accounts.length, messages } };
+  if (isNew) {
+    for (const type of types) perAccountMessages[type] = data.map((d: unknown) => reports.buildReportMessage(type, [d]));
+  } else {
+    for (const accountId of accounts) {
+      state.accountCookie = accountId;
+      const one = await reports.loadPortfolio(userId);
+      for (const type of types) {
+        state.messages = [];
+        await reports.sendReport(type, one);
+        perAccountMessages[type].push(...state.messages);
+      }
+    }
+    state.accountCookie = undefined;
+  }
+  result[userId] = { accounts: perAccount, pension, reports: { accountCount: accounts.length, messages, perAccountMessages } };
 }
 writeFileSync(OUT, JSON.stringify(result));
 await db.pool.end();

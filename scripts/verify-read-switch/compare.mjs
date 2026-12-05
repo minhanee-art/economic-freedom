@@ -1,5 +1,5 @@
 // 동등성 비교(다중 통화 PR4) — 기준 코드 출력에 있는 키만 비교한다(새 코드가 더한 키는 추가로만 센다). 값은 출력하지 않는다.
-// 리포트: 단일 계좌는 같아야 한다. 계좌가 여럿이면 새 코드는 계좌마다 보내고 제목 줄에 계좌 이름을 붙이며(첫 계좌 메시지를 이름 뺀 뒤 비교), 투자알림은 전체 합계라 다를 수 있다.
+// 리포트: 새 코드는 종류마다 한 통. 계좌가 하나인 사용자는 문구가 같아야 하고, 여럿이면 전체 합계 + 계좌별 구간이라 다를 수 있다(multiCombined).
 import { readFileSync } from "node:fs";
 const [oldPath, newPath] = process.argv.slice(2);
 const oldData = JSON.parse(readFileSync(oldPath, "utf8"));
@@ -39,7 +39,7 @@ function cmp(a, b, path) {
 }
 const users = Object.keys(oldData);
 let calls = 0;
-const report = { singleSame: 0, multiRawSame: 0, multiLabelOnly: 0, other: 0, reminderDiffMulti: 0, reminderDiffSingle: 0 };
+const report = { singleSame: 0, multiSame: 0, multiCombined: 0, other: 0 };
 users.forEach((uid, ui) => {
   const o = oldData[uid], n = newData[uid];
   const accs = Object.keys(o.accounts);
@@ -48,30 +48,19 @@ users.forEach((uid, ui) => {
   });
   calls++; cmp(o.pension, n.pension, `u${ui}.pension`);
   const multi = o.reports.accountCount > 1;
-  for (const type of ["monthly", "weekly"]) {
+  for (const type of ["monthly", "weekly", "reminder"]) {
     calls++;
-    const oldMsg = o.reports.messages[type][0];
     const newMsgs = n.reports.messages[type];
-    const first = newMsgs[0];
-    if (newMsgs.length !== o.reports.accountCount) { report.other++; diffs.push(`u${ui}.reports.${type} (메시지 수 ${newMsgs.length}/${o.reports.accountCount})`); continue; }
-    if (first === oldMsg) {
-      if (multi) report.multiRawSame++;
+    if (newMsgs.length !== 1) { report.other++; diffs.push(`u${ui}.reports.${type} (메시지 수 ${newMsgs.length})`); continue; }
+    if (newMsgs[0] === o.reports.messages[type][0]) {
+      if (multi) report.multiSame++;
       else report.singleSame++;
-      continue;
+    } else if (multi) {
+      report.multiCombined++; // 계좌 여럿: 전체 합계 + 계좌별 구간(설계상 다름)
+    } else {
+      report.other++;
+      diffs.push(`u${ui}.reports.${type} (텍스트)`);
     }
-    const stripped = first.split("\n").map((line, i) => (i === 1 ? line.replace(/ · .*$/, "") : line)).join("\n");
-    if (multi && stripped === oldMsg) report.multiLabelOnly++;
-    else { report.other++; diffs.push(`u${ui}.reports.${type} (텍스트)`); }
-  }
-  calls++;
-  if (o.reports.messages.reminder[0] === n.reports.messages.reminder[0]) {
-    if (multi) report.multiRawSame++;
-    else report.singleSame++;
-  } else if (multi) {
-    report.reminderDiffMulti++;
-  } else {
-    report.reminderDiffSingle++;
-    diffs.push(`u${ui}.reports.reminder (텍스트)`);
   }
 });
 console.log(JSON.stringify({ users: users.length, comparedCalls: calls, comparedLeafValues: leaves, diffCount: diffs.length, orderOnlyArrays: orderOnly.length, reports: report }, null, 1));

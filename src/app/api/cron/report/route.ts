@@ -1,7 +1,8 @@
 // 텔레그램 리포트 디스패처 — 매일 09:00(KST) Vercel Cron이 호출 (vercel.json 참고)
-//  · 매월 1일  → 월간 리포트(계좌마다)
-//  · 매주 월요일 → 주간 리포트(계좌마다, 손익 상위 3종목)
-//  · 매월 5일  → 투자 알림(한 번, 모든 계좌 합계)
+//  · 매월 1일  → 월간 리포트
+//  · 매주 월요일 → 주간 리포트(손익 상위 3종목)
+//  · 매월 5일  → 투자 알림
+//  종류마다 한 통 — 계좌가 여럿이면 전체 합계와 계좌별 구간을 한 메시지에 넣는다.
 // 수동 테스트: Authorization: Bearer <CRON_SECRET> 헤더 + ?type=monthly|weekly|reminder|all
 //   curl -H "Authorization: Bearer $CRON_SECRET" "https://<도메인>/api/cron/report?type=all"
 import { NextResponse, type NextRequest } from "next/server";

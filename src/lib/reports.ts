@@ -1,9 +1,9 @@
 // 텔레그램 리포트 — 월간(1일)/주간(월요일)/투자알림(5일) 메시지 생성 및 전송
 //
 // 계좌: 예전에는 계좌를 넘기지 않아 활성 계좌 쿠키를 읽었고, 쿠키가 없는 cron 에서는 첫 계좌만 보고했다.
-// 이제 계좌를 명시한다 — loadPortfolios 가 사용자의 모든 계좌를 계좌별로 평가하고, 월간·주간은 계좌마다 보낸다.
-// (계좌가 여럿이면 제목 아래에 계좌 이름을 붙인다. 하나면 예전 메시지와 같다.)
-// 투자 알림은 월 적립금(사용자 단위) 안내라 한 번만 보내고 평가금액은 모든 계좌 합계다.
+// 이제 계좌를 명시한다 — loadPortfolios 가 사용자의 모든 계좌를 계좌별로 평가한다.
+// 리포트는 종류마다 사용자 한 명당 한 통이다. 계좌가 여럿이면 전체 합계 뒤에 계좌별 구간을 넣고,
+// 계좌가 하나면 예전 메시지와 같은 모양이다. 투자 알림의 평가금액은 모든 계좌 합계다.
 // 평가: 새 NUMERIC 컬럼과 환율로 원화 환산(src/lib/valuation-data.ts). 금액 합산은 money.ts.
 import { sql } from "@/lib/db";
 import { getProfile } from "@/lib/queries";
@@ -55,8 +55,8 @@ export interface PortfolioData {
   monthlyBudget: number;
   /** 계좌 id */
   accountId: string;
-  /** 메시지에 붙일 계좌 이름. 사용자 계좌가 하나면 null(예전 메시지와 같다) */
-  accountLabel: string | null;
+  /** 계좌 이름(계좌가 여럿일 때 계좌별 구간 제목) */
+  accountName: string;
   /** 환율이 없어 원화 합계에서 뺀 외화 보유 수 */
   excludedHoldingCount: number;
 }
@@ -64,7 +64,7 @@ export interface PortfolioData {
 /** 평가 결과(계좌 하나) → 리포트 데이터 (대시보드와 같은 계산) */
 export function toPortfolioData(
   valuation: PortfolioValuation,
-  meta: { accountId: string; accountLabel: string | null; monthlyBudget: number }
+  meta: { accountId: string; accountName: string; monthlyBudget: number }
 ): PortfolioData {
   const withPnL = computeHoldingsWithPnL(
     valuation.holdings.map((h) => h.holding),
@@ -89,7 +89,7 @@ export function toPortfolioData(
     totalDividend,
     monthlyBudget: meta.monthlyBudget,
     accountId: meta.accountId,
-    accountLabel: meta.accountLabel,
+    accountName: meta.accountName,
     excludedHoldingCount: valuation.totals.excludedCount,
   };
 }
@@ -108,18 +108,13 @@ export async function loadPortfolios(userId: string, options: { fxResolver?: FxR
   return accounts.map((account) =>
     toPortfolioData(byAccount.get(account.id) ?? emptyValuation(valuation.fx), {
       accountId: account.id,
-      accountLabel: accounts.length > 1 ? account.name : null,
+      accountName: account.name,
       monthlyBudget,
     })
   );
 }
 
 // ── 메시지 빌더 ───────────────────────────────────────────
-
-/** 제목 아래 날짜 줄. 계좌가 여럿이면 계좌 이름을 붙인다(하나면 예전과 같다). */
-function labelLine(label: string, d: Pick<PortfolioData, "accountLabel">): string {
-  return d.accountLabel ? `${label} · ${esc(d.accountLabel)}` : label;
-}
 
 /** 환율이 없어 합계에서 뺀 외화 보유가 있을 때만 붙는 안내(원화만 있으면 예전 메시지와 같다) */
 function incompleteLines(d: Pick<PortfolioData, "excludedHoldingCount">): string[] {
@@ -128,24 +123,33 @@ function incompleteLines(d: Pick<PortfolioData, "excludedHoldingCount">): string
     : [];
 }
 
-/** 월간 리포트 (매월 1일) — 전체 요약 + 자산군 비중 + 리밸런싱 */
-function buildMonthlyMessage(d: PortfolioData): string {
-  const kst = kstNow();
-  const label = `${kst.getUTCFullYear()}년 ${kst.getUTCMonth() + 1}월`;
-  const pnlEmoji = d.pnl >= 0 ? "📈" : "📉";
+/** 여러 계좌의 전체 합계(금액 합산은 Decimal) */
+export type PortfolioTotals = Pick<PortfolioData, "totalValue" | "totalCost" | "pnl" | "pnlPct" | "totalDividend" | "monthlyBudget" | "excludedHoldingCount">;
+
+export function sumPortfolios(list: PortfolioData[]): PortfolioTotals {
+  const totalValueDec = sumDecimals(list.map((d) => d.totalValue));
+  const totalCostDec = sumDecimals(list.map((d) => d.totalCost));
+  const totalCost = totalCostDec.toNumber();
+  const pnl = totalValueDec.minus(totalCostDec).toNumber();
+  return {
+    totalValue: totalValueDec.toNumber(),
+    totalCost,
+    pnl,
+    pnlPct: totalCost > 0 ? (pnl / totalCost) * 100 : 0,
+    totalDividend: sumDecimals(list.map((d) => d.totalDividend)).toNumber(),
+    monthlyBudget: list[0]?.monthlyBudget ?? 0,
+    excludedHoldingCount: list.reduce((count, d) => count + d.excludedHoldingCount, 0),
+  };
+}
+
+function pnlLine(d: Pick<PortfolioData, "pnl" | "pnlPct">, label = "총 손익"): string {
+  return `${d.pnl >= 0 ? "📈" : "📉"} ${label}: <b>${formatKRW(d.pnl)}</b> (${formatPercent(d.pnlPct)})`;
+}
+
+/** 계좌 하나의 자산군 비중·조정안 줄 */
+function rebalanceLines(d: PortfolioData): string[] {
+  const lines: string[] = [];
   const { categories, categoryAlerts, holdingAlerts } = computeRebalance(d.active);
-
-  const lines: string[] = [
-    `📊 <b>연금 포트폴리오 월간 리포트</b>`,
-    labelLine(label, d),
-    "",
-    `💰 총 평가금액: <b>${formatKRW(d.totalValue)}</b>`,
-    `${pnlEmoji} 총 손익: <b>${formatKRW(d.pnl)}</b> (${formatPercent(d.pnlPct)})`,
-    `💵 누적 배당: ${formatKRW(d.totalDividend)}`,
-    `🗓 월 적립금: ${d.monthlyBudget > 0 ? formatKRW(d.monthlyBudget) : "미설정"}`,
-    ...incompleteLines(d),
-  ];
-
   if (categories.length > 0) {
     lines.push("", `<b>자산군별 비중</b> (현재 / 목표)`);
     for (const c of categories) {
@@ -174,42 +178,107 @@ function buildMonthlyMessage(d: PortfolioData): string {
       );
     }
   }
-
-  return lines.join("\n");
+  return lines;
 }
 
-/** 주간 리포트 (매주 월요일) — 간단 요약 + 손익 상위 3종목 */
-function buildWeeklyMessage(d: PortfolioData): string {
-  const kst = kstNow();
-  const label = `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 (${WEEKDAY_KR[kst.getUTCDay()]})`;
-  const pnlEmoji = d.pnl >= 0 ? "📈" : "📉";
-
+/** 계좌 하나의 손익 상위 3종목 줄 */
+function top3Lines(d: PortfolioData): string[] {
   const top3 = d.holdings
     .filter((h) => h.shares > 0 && h.total_cost > 0)
     .sort((a, b) => b.profit_loss_pct - a.profit_loss_pct)
     .slice(0, 3);
-
-  const lines: string[] = [
-    `📅 <b>주간 포트폴리오 리포트</b>`,
-    labelLine(label, d),
+  if (top3.length === 0) return ["", `보유 종목이 없습니다.`];
+  const medal = ["🥇", "🥈", "🥉"];
+  return [
     "",
-    `💰 총 평가금액: <b>${formatKRW(d.totalValue)}</b>`,
-    `${pnlEmoji} 총 손익: <b>${formatKRW(d.pnl)}</b> (${formatPercent(d.pnlPct)})`,
-    ...incompleteLines(d),
+    `🏆 <b>손익 상위 ${top3.length}종목</b>`,
+    ...top3.map(
+      (h, i) => `${medal[i]} ${esc(h.name)}  <b>${formatPercent(h.profit_loss_pct)}</b> (${formatKRW(h.profit_loss)})`
+    ),
   ];
+}
 
-  if (top3.length > 0) {
-    lines.push("", `🏆 <b>손익 상위 ${top3.length}종목</b>`);
-    const medal = ["🥇", "🥈", "🥉"];
-    top3.forEach((h, i) => {
-      lines.push(
-        `${medal[i]} ${esc(h.name)}  <b>${formatPercent(h.profit_loss_pct)}</b> (${formatKRW(h.profit_loss)})`
-      );
-    });
-  } else {
-    lines.push("", `보유 종목이 없습니다.`);
+/** 계좌별 구간 제목 */
+function accountHeader(d: PortfolioData): string {
+  return `🏦 <b>${esc(d.accountName)}</b>`;
+}
+
+/** 월간 리포트 (매월 1일) — 전체 요약 + 자산군 비중 + 리밸런싱. 계좌가 여럿이면 전체 합계 + 계좌별 구간 */
+function buildMonthlyMessage(list: PortfolioData[]): string {
+  const kst = kstNow();
+  const label = `${kst.getUTCFullYear()}년 ${kst.getUTCMonth() + 1}월`;
+  const head = [`📊 <b>연금 포트폴리오 월간 리포트</b>`, label, ""];
+
+  if (list.length === 1) {
+    const d = list[0];
+    return [
+      ...head,
+      `💰 총 평가금액: <b>${formatKRW(d.totalValue)}</b>`,
+      pnlLine(d),
+      `💵 누적 배당: ${formatKRW(d.totalDividend)}`,
+      `🗓 월 적립금: ${d.monthlyBudget > 0 ? formatKRW(d.monthlyBudget) : "미설정"}`,
+      ...incompleteLines(d),
+      ...rebalanceLines(d),
+    ].join("\n");
   }
 
+  const total = sumPortfolios(list);
+  const lines = [
+    ...head,
+    `💰 총 평가금액(계좌 ${list.length}개 합계): <b>${formatKRW(total.totalValue)}</b>`,
+    pnlLine(total),
+    `💵 누적 배당: ${formatKRW(total.totalDividend)}`,
+    `🗓 월 적립금: ${total.monthlyBudget > 0 ? formatKRW(total.monthlyBudget) : "미설정"}`,
+    ...incompleteLines(total),
+  ];
+  for (const d of list) {
+    lines.push(
+      "",
+      accountHeader(d),
+      `💰 평가금액: <b>${formatKRW(d.totalValue)}</b>`,
+      pnlLine(d, "손익"),
+      `💵 누적 배당: ${formatKRW(d.totalDividend)}`,
+      ...incompleteLines(d),
+      ...rebalanceLines(d)
+    );
+  }
+  return lines.join("\n");
+}
+
+/** 주간 리포트 (매주 월요일) — 간단 요약 + 손익 상위 3종목. 계좌가 여럿이면 전체 합계 + 계좌별 구간 */
+function buildWeeklyMessage(list: PortfolioData[]): string {
+  const kst = kstNow();
+  const label = `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 (${WEEKDAY_KR[kst.getUTCDay()]})`;
+  const head = [`📅 <b>주간 포트폴리오 리포트</b>`, label, ""];
+
+  if (list.length === 1) {
+    const d = list[0];
+    return [
+      ...head,
+      `💰 총 평가금액: <b>${formatKRW(d.totalValue)}</b>`,
+      pnlLine(d),
+      ...incompleteLines(d),
+      ...top3Lines(d),
+    ].join("\n");
+  }
+
+  const total = sumPortfolios(list);
+  const lines = [
+    ...head,
+    `💰 총 평가금액(계좌 ${list.length}개 합계): <b>${formatKRW(total.totalValue)}</b>`,
+    pnlLine(total),
+    ...incompleteLines(total),
+  ];
+  for (const d of list) {
+    lines.push(
+      "",
+      accountHeader(d),
+      `💰 평가금액: <b>${formatKRW(d.totalValue)}</b>`,
+      pnlLine(d, "손익"),
+      ...incompleteLines(d),
+      ...top3Lines(d)
+    );
+  }
   return lines.join("\n");
 }
 
@@ -217,10 +286,11 @@ function buildWeeklyMessage(d: PortfolioData): string {
 export type ReminderData = Pick<PortfolioData, "monthlyBudget" | "totalValue" | "excludedHoldingCount"> & { accountCount: number };
 
 export function toReminderData(list: PortfolioData[]): ReminderData {
+  const total = sumPortfolios(list);
   return {
-    monthlyBudget: list[0]?.monthlyBudget ?? 0,
-    totalValue: sumDecimals(list.map((d) => d.totalValue)).toNumber(),
-    excludedHoldingCount: list.reduce((count, d) => count + d.excludedHoldingCount, 0),
+    monthlyBudget: total.monthlyBudget,
+    totalValue: total.totalValue,
+    excludedHoldingCount: total.excludedHoldingCount,
     accountCount: list.length,
   };
 }
@@ -249,34 +319,22 @@ export type ReportType = "monthly" | "weekly" | "reminder";
 
 export const REPORT_TYPES: ReportType[] = ["monthly", "weekly", "reminder"];
 
-/** 리포트 메시지 텍스트 — 월간·주간은 계좌 하나, 투자알림은 모든 계좌 합계 */
-export function buildReportMessage(type: "monthly" | "weekly", d: PortfolioData): string;
-export function buildReportMessage(type: "reminder", d: ReminderData): string;
-export function buildReportMessage(type: ReportType, d: PortfolioData | ReminderData): string {
-  if (type === "monthly") return buildMonthlyMessage(d as PortfolioData);
-  if (type === "weekly") return buildWeeklyMessage(d as PortfolioData);
-  return buildReminderMessage(d as ReminderData);
+/** 리포트 메시지 텍스트 — 사용자 한 명당 한 통(계좌가 여럿이면 전체 합계 + 계좌별 구간). list 는 비어 있지 않아야 한다. */
+export function buildReportMessage(type: ReportType, list: PortfolioData[]): string {
+  if (list.length === 0) throw new Error("리포트를 만들 계좌가 없습니다.");
+  if (type === "monthly") return buildMonthlyMessage(list);
+  if (type === "weekly") return buildWeeklyMessage(list);
+  return buildReminderMessage(toReminderData(list));
 }
 
-/**
- * 리포트 전송. 월간·주간은 계좌마다 한 통, 투자알림은 한 통(모든 계좌 합계).
- * 계좌가 하나도 없으면 보내지 않는다.
- */
+/** 리포트 전송 — 종류마다 한 통. 계좌가 하나도 없으면 보내지 않는다. */
 export async function sendReport(type: ReportType, list: PortfolioData[]): Promise<void> {
   if (list.length === 0) return;
-  if (type === "reminder") {
-    await sendTelegramMessage(buildReportMessage("reminder", toReminderData(list)), {
-      buttonUrl: `${APP_URL}/dashboard/buy`,
-      buttonText: "🧮 적립 배분 계산 보기",
-    });
-    return;
-  }
-  for (const d of list) {
-    await sendTelegramMessage(buildReportMessage(type, d), {
-      buttonUrl: `${APP_URL}/dashboard`,
-      buttonText: "📊 대시보드 열기",
-    });
-  }
+  const button =
+    type === "reminder"
+      ? { buttonUrl: `${APP_URL}/dashboard/buy`, buttonText: "🧮 적립 배분 계산 보기" }
+      : { buttonUrl: `${APP_URL}/dashboard`, buttonText: "📊 대시보드 열기" };
+  await sendTelegramMessage(buildReportMessage(type, list), button);
 }
 
 /** 오늘(KST) 발송해야 할 리포트 종류 — 1일=월간, 월요일=주간, 5일=투자알림 */

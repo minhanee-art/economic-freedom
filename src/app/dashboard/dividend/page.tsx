@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { sql } from "@/lib/db";
 import { NoHoldingsState } from "@/components/portfolio/no-holdings-state";
-import { DividendClient } from "./dividend-client";
+import { DividendClient, type DividendHoldingOption, type DividendListRow } from "./dividend-client";
+import { loadClientConfig, withDividendFields, type ClientConfig } from "@/lib/read-contract";
 import { getActivePortfolioAccountId } from "@/lib/portfolio-accounts";
 
 export const metadata: Metadata = { title: "배당 기록 · 가족연금계획" };
@@ -15,19 +16,38 @@ export default async function DividendPage() {
   const userId = session.userId;
   const accountId = await getActivePortfolioAccountId(userId);
 
-  let holdingsWithShares: { id: string; code: string; name: string; category: string; shares: number }[] = [];
-  let dividends: {
-    id: string; holding_id: string; amount: number; date: string; memo: string | null;
-    created_at: string; holding_name: string | null; holding_code: string | null;
-  }[] = [];
+  let holdingsWithShares: DividendHoldingOption[] = [];
+  let dividends: DividendListRow[] = [];
+  let config: ClientConfig = { foreign_writes_enabled: false, base_currency: "KRW", currencies: [] };
 
   try {
-    const [h, d] = await Promise.all([
-      sql`SELECT id, code, name, category, shares FROM holdings WHERE user_id = ${userId} AND account_id = ${accountId} AND shares > 0 ORDER BY name`,
-      sql`SELECT d.id, d.holding_id, d.amount, d.memo, d.date::text, d.created_at::text, h.name AS holding_name, h.code AS holding_code FROM dividends d LEFT JOIN holdings h ON h.id = d.holding_id WHERE d.user_id = ${userId} AND d.account_id = ${accountId} ORDER BY d.date DESC`,
+    // 수량은 새 컬럼(shares_dec)으로 거른다 — 외화 보유는 옛 shares 가 NULL 이라 예전 조건(shares > 0)에서 빠졌다.
+    // 원화 보유는 두 값이 같아 목록이 바뀌지 않는다. 배당 행은 GET /api/dividends 와 같은 추가 필드를 붙인다.
+    const [h, d, c] = await Promise.all([
+      sql`
+        SELECT id, code, name, category, shares, currency_code AS currency,
+               trim_scale(COALESCE(shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN shares END))::text AS shares_dec
+        FROM holdings
+        WHERE user_id = ${userId} AND account_id = ${accountId}
+          AND COALESCE(shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN shares END) > 0
+        ORDER BY name
+      `,
+      sql`
+        SELECT d.id, d.holding_id, d.amount, d.memo, d.date::text, d.created_at::text, h.name AS holding_name, h.code AS holding_code,
+               d.currency_code,
+               trim_scale(COALESCE(d.amount_dec, CASE WHEN d.currency_code = mc_legacy_currency_code() THEN d.amount END))::text AS amount_dec,
+               d.amount_basis,
+               trim_scale(d.gross_amount)::text AS gross_amount, trim_scale(d.withholding_tax)::text AS withholding_tax,
+               trim_scale(d.net_amount)::text AS net_amount, trim_scale(d.pay_fx_rate)::text AS pay_fx_rate,
+               trim_scale(d.received_krw)::text AS received_krw, to_jsonb(d) ->> 'source' AS source
+        FROM dividends d LEFT JOIN holdings h ON h.id = d.holding_id
+        WHERE d.user_id = ${userId} AND d.account_id = ${accountId} ORDER BY d.date DESC
+      `,
+      loadClientConfig(),
     ]);
     holdingsWithShares = h as unknown as typeof holdingsWithShares;
-    dividends = d as unknown as typeof dividends;
+    dividends = (await withDividendFields(d as Record<string, unknown>[])) as unknown as typeof dividends;
+    config = c;
   } catch (err) {
     console.error("[dividend/page] DB error:", err);
   }
@@ -48,6 +68,8 @@ export default async function DividendPage() {
       holdings={holdingsWithShares}
       initialDividends={dividends}
       userId={userId}
+      foreignWritesEnabled={config.foreign_writes_enabled}
+      currencies={config.currencies}
     />
   );
 }

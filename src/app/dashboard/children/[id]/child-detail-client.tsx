@@ -10,6 +10,9 @@ import { presentValueOfInstallments } from "@/lib/gift-tax";
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { failureMessage } from "@/components/dashboard/inline-error";
 import { formatKRW, formatKRWFull, formatPnlKRW, pnlTextClass, cn, missingFields } from "@/lib/utils";
+import { FxStatusNote, isForeignValuation, MoneyProvider, PnlSplit } from "@/components/portfolio/money";
+import { formatMoney, formatQuantity, formatUnitPrice } from "@/lib/currency-format";
+import type { HoldingValuationFields } from "@/lib/valuation";
 
 interface Props {
   child: ChildRow;
@@ -606,6 +609,8 @@ function HoldingsTab({
       ) : (
         <div className="space-y-2">
           {holdings.map((h) => {
+            const fv = isForeignValuation(h.valuation) ? h.valuation : null;
+            if (fv) return <ForeignChildHoldingRow key={h.id} h={h} v={fv} onDelete={() => handleDelete(h.id)} />;
             const currentValue = h.shares * h.current_price;
             const costValue = h.shares * h.avg_price;
             const pnl = currentValue - costValue;
@@ -642,5 +647,42 @@ function HoldingsTab({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 자녀 외화 보유 한 줄 — 원본 통화 평가액·수량×현재가와 원화 평가(환율 기준). 자녀 보유는 결제액 기록이 없어
+ * 환율 손익·수수료·기타는 "알 수 없음"으로 보인다(서버 값 그대로).
+ */
+function ForeignChildHoldingRow({ h, v, onDelete }: { h: ChildHoldingRow; v: HoldingValuationFields; onDelete: () => void }) {
+  return (
+    <MoneyProvider>
+      <div className="flex items-center border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3" data-testid="child-foreign-holding">
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold">{h.name}</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+            {h.code} · {formatQuantity(v.shares_dec)}주 × {formatUnitPrice(v.current_price_original, v.currency_code)}
+          </p>
+          {v.valuation_included && <PnlSplit compact parts={{ price: v.price_pnl_krw, fx: v.fx_pnl_krw, feeOther: v.fee_other_krw }} />}
+        </div>
+        <div className="text-right mx-3">
+          <p className="text-sm font-semibold tabular-nums">{formatMoney(v.market_value_original, v.currency_code)}</p>
+          <p className="text-xs tabular-nums text-ink-mute">
+            {v.valuation_included && v.market_value_krw !== null ? formatKRW(Number(v.market_value_krw)) : "환율 없음"}
+          </p>
+          <FxStatusNote status={v.fx_status} asOf={v.fx_as_of} isStale={v.fx_is_stale} />
+        </div>
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label={`${h.name} 종목 삭제`}
+          className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+        >
+          <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </MoneyProvider>
   );
 }

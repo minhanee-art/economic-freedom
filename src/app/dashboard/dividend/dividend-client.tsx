@@ -6,33 +6,73 @@ import { formatKRWFull, formatKRW, missingFields } from "@/lib/utils";
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { InlineError, failureMessage } from "@/components/dashboard/inline-error";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
+import { formatMoney, formatMoneyOrUnknown, formatQuantity, UNKNOWN_LABEL, type CurrencyField } from "@/lib/currency-format";
+import { DecimalField, FxRateField, isPositiveDecimal } from "@/components/portfolio/foreign-inputs";
 
-interface HoldingOption {
+export interface DividendHoldingOption {
   id: string;
   code: string;
   name: string;
   category: string;
-  shares: number;
+  /** 옛 정수 수량(외화 보유는 null) */
+  shares: number | null;
+  /** 보유 통화(없으면 원화로 본다) */
+  currency?: string;
+  /** 원본 통화 수량(Decimal 문자열) */
+  shares_dec?: string | null;
 }
+type HoldingOption = DividendHoldingOption;
 
-interface DividendRow {
+export interface DividendListRow {
   id: string;
   holding_id: string;
-  amount: number;
+  /** 옛 원화 금액(외화 배당은 null) */
+  amount: number | null;
   date: string;
   memo: string | null;
   created_at: string;
   holding_name: string | null;
   holding_code: string | null;
+  // ── 다중 통화 추가 필드(docs/multi-currency-api.md). 옛 POST 응답에는 없다 ──
+  currency?: string;
+  amount_dec?: string | null;
+  basis?: string;
+  gross_amount?: string | null;
+  withholding_tax?: string | null;
+  net_amount?: string | null;
+  pay_fx_rate?: string | null;
+  received_krw?: string | null;
+  source?: string | null;
+  amount_krw?: number | null;
+  amount_krw_basis?: string | null;
 }
+type DividendRow = DividendListRow;
 
 interface Props {
   holdings: HoldingOption[];
   initialDividends: DividendRow[];
   userId: string;
+  /** 외화 배당 입력(세전·세후·지급일 환율)이 열렸는지 — 서버 플래그 */
+  foreignWritesEnabled?: boolean;
+  currencies?: CurrencyField[];
 }
 
-export function DividendClient({ holdings, initialDividends }: Props) {
+const BASE = "KRW";
+/** 배당 한 건의 원화 금액: 새 필드(amount_krw)가 있으면 그 값(null = 알 수 없음), 없으면 옛 금액 */
+function krwOf(d: DividendRow): number | null {
+  return d.amount_krw !== undefined ? d.amount_krw : d.amount;
+}
+function isForeignRow(d: DividendRow): boolean {
+  return Boolean(d.currency && d.currency !== BASE);
+}
+function isForeignHolding(h: HoldingOption | undefined): boolean {
+  return Boolean(h?.currency && h.currency !== BASE);
+}
+function newRequestKey(): string {
+  return `web-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+}
+
+export function DividendClient({ holdings, initialDividends, foreignWritesEnabled = false, currencies = [] }: Props) {
   const [dividends, setDividends] = useState(initialDividends);
   const [holdingId, setHoldingId] = useState("");
   const [amount, setAmount] = useState("");
@@ -41,6 +81,16 @@ export function DividendClient({ holdings, initialDividends }: Props) {
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState<{ message: string; retry?: () => void } | null>(null);
   const { confirm, dialog } = useConfirmDialog();
+  // 외화 배당 입력값(문자열 그대로 서버에 보낸다)
+  const [gross, setGross] = useState("");
+  const [net, setNet] = useState("");
+  const [payFxRate, setPayFxRate] = useState("");
+  const [receivedKrw, setReceivedKrw] = useState("");
+  const [addAsNew, setAddAsNew] = useState(false);
+  const selectedHolding = holdings.find((h) => h.id === holdingId);
+  const foreignSelected = isForeignHolding(selectedHolding);
+  // 같은 종목·같은 날 기록이 이미 있을 때만 "새 기록으로 추가"를 고를 수 있다(없으면 기존 화면 그대로)
+  const sameDayExists = Boolean(holdingId) && dividends.some((d) => d.holding_id === holdingId && d.date === date);
 
   useEffect(() => {
     setDividends(initialDividends);
@@ -48,18 +98,20 @@ export function DividendClient({ holdings, initialDividends }: Props) {
   }, [initialDividends]);
 
   // 요약 계산
-  const totalAmount = dividends.reduce((s, d) => s + d.amount, 0);
+  // 합계는 원화 금액을 아는 배당만 더한다. 모르는 외화 배당이 있으면 "일부 배당 환율 없음"을 함께 보인다.
+  const totalAmount = dividends.reduce((s, d) => s + (krwOf(d) ?? 0), 0);
   const thisYear = new Date().getFullYear();
   const yearAmount = dividends
     .filter((d) => d.date.startsWith(String(thisYear)))
-    .reduce((s, d) => s + d.amount, 0);
+    .reduce((s, d) => s + (krwOf(d) ?? 0), 0);
+  const unknownKrwCount = dividends.filter((d) => krwOf(d) === null).length;
 
   // 월별 차트 데이터
   const monthlyData = useMemo(() => {
     const map = new Map<string, number>();
     dividends.forEach((d) => {
       const month = d.date.slice(0, 7); // YYYY-MM
-      map.set(month, (map.get(month) ?? 0) + d.amount);
+      map.set(month, (map.get(month) ?? 0) + (krwOf(d) ?? 0));
     });
     return Array.from(map.entries())
       .sort(([a], [b]) => a.localeCompare(b))
@@ -69,7 +121,58 @@ export function DividendClient({ holdings, initialDividends }: Props) {
       }));
   }, [dividends]);
 
+  const reloadDividends = async () => {
+    const res = await fetch("/api/dividends");
+    if (res.ok) setDividends(await res.json());
+  };
+
+  // 외화 보유 배당: 원본 통화 세전·세후(한쪽만 알면 다른 쪽은 비운다 — 계산해 채우지 않는다), 지급일 환율, 실제 원화 입금액
+  const handleAddForeign = async () => {
+    if (!selectedHolding) return;
+    if (!isPositiveDecimal(gross) && !isPositiveDecimal(net)) {
+      setError({ message: "세전 또는 세후 배당금 중 하나는 입력해 주세요." });
+      return;
+    }
+    setIsAdding(true);
+    setError(null);
+    try {
+      const body: Record<string, unknown> = {
+        holdingId,
+        date,
+        memo: memo || null,
+        currency: selectedHolding.currency,
+        mode: "add",
+        requestKey: newRequestKey(),
+      };
+      if (gross) body.grossAmount = gross;
+      if (net) body.netAmount = net;
+      if (payFxRate) body.payFxRate = payFxRate;
+      if (receivedKrw) body.receivedKrw = receivedKrw;
+      const res = await fetch("/api/dividends", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? `서버 응답 ${res.status}`);
+      }
+      await reloadDividends();
+      setHoldingId("");
+      setGross("");
+      setNet("");
+      setPayFxRate("");
+      setReceivedKrw("");
+      setMemo("");
+    } catch (err) {
+      setError({ message: failureMessage("배당 기록을 추가", err), retry: handleAddForeign });
+    } finally {
+      setIsAdding(false);
+    }
+  };
+
   const handleAdd = async () => {
+    if (foreignSelected) return handleAddForeign();
     const lack = missingFields([[Boolean(holdingId), "종목"], [Boolean(amount), "금액"]]);
     if (lack.length) { setError({ message: `${lack.join("·")}을(를) 입력해 주세요.` }); return; }
     setIsAdding(true);
@@ -84,6 +187,8 @@ export function DividendClient({ holdings, initialDividends }: Props) {
           amount: parseInt(amount.replace(/[^0-9]/g, "")),
           date,
           memo: memo || null,
+          // 같은 날 다른 배당으로 추가(고른 경우만): 덮어쓰지 않고 새 행, 재전송은 같은 행
+          ...(addAsNew && sameDayExists ? { mode: "add", requestKey: newRequestKey() } : {}),
         }),
       });
       if (!res.ok) {
@@ -92,10 +197,12 @@ export function DividendClient({ holdings, initialDividends }: Props) {
       }
       const data = await res.json();
 
-      setDividends([data, ...dividends]);
+      // 덮어쓴 경우 같은 id 의 옛 행은 지운다
+      setDividends([data, ...dividends.filter((d) => d.id !== data.id)]);
       setHoldingId("");
       setAmount("");
       setMemo("");
+      setAddAsNew(false);
     } catch (err) {
       setError({ message: failureMessage("배당 기록을 추가", err), retry: handleAdd });
     } finally {
@@ -107,7 +214,7 @@ export function DividendClient({ holdings, initialDividends }: Props) {
     const target = dividends.find((d) => d.id === id);
     const ok = await confirm({
       title: "이 배당 기록을 삭제하시겠습니까?",
-      body: target ? `${target.date} · ${target.holding_name ?? "알 수 없음"} · ${formatKRWFull(target.amount)}` : undefined,
+      body: target ? `${target.date} · ${target.holding_name ?? "알 수 없음"} · ${rowAmountLabel(target, currencies)}` : undefined,
       confirmLabel: "기록 삭제",
     });
     if (!ok) return;
@@ -152,6 +259,11 @@ export function DividendClient({ holdings, initialDividends }: Props) {
             <p className="text-lg font-semibold tabular-nums tracking-tight text-ink sm:text-2xl">{dividends.length}회</p>
           </div>
         </div>
+        {unknownKrwCount > 0 && (
+          <p className="mt-3 text-xs font-semibold text-caution" data-testid="dividend-fx-missing">
+            일부 배당 환율 없음 — 원화 금액을 알 수 없는 외화 배당 {unknownKrwCount}건은 합계에서 뺐습니다.
+          </p>
+        )}
       </div>
 
       {/* 입력 폼 */}
@@ -167,14 +279,33 @@ export function DividendClient({ holdings, initialDividends }: Props) {
               className="w-full h-10 border border-hairline bg-white px-3 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             >
               <option value="">종목 선택</option>
-              {holdings.map((h) => (
+              {holdings
+                // 외화 입력이 꺼져 있으면 외화 보유는 고를 수 없다(서버도 거절한다)
+                .filter((h) => foreignWritesEnabled || !isForeignHolding(h))
+                .map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.name} ({h.code})
+                  {h.name} ({h.code}){isForeignHolding(h) ? ` · ${h.currency}` : ""}
                 </option>
               ))}
             </select>
           </div>
 
+          {foreignSelected && selectedHolding?.currency ? (
+            <div className="sm:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="foreign-dividend-fields">
+              <DecimalField id="dividend-gross" label={`세전 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={gross} onChange={setGross}
+                maxDecimals={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2} />
+              <DecimalField id="dividend-net" label={`세후 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={net} onChange={setNet}
+                maxDecimals={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2} />
+              <p className="sm:col-span-2 -mt-1 text-xs text-ink-mute">
+                한쪽만 알면 다른 칸은 비워 두세요. 비운 값은 계산해 채우지 않고 &quot;알 수 없음&quot;으로 남깁니다.
+              </p>
+              <div className="sm:col-span-2">
+                <FxRateField idPrefix="dividend" label="지급일 환율" currency={selectedHolding.currency} date={date} value={payFxRate}
+                  onChange={(v: string) => setPayFxRate(v)} />
+              </div>
+              <DecimalField id="dividend-received" label="실제 원화 입금액 (원)" hint="선택" value={receivedKrw} onChange={setReceivedKrw} maxDecimals={0} />
+            </div>
+          ) : (
           <div>
             <label htmlFor="dividend-form-2" className="block text-xs text-ink-mute mb-1">배당금액 (원)</label>
             <input id="dividend-form-2"
@@ -189,6 +320,7 @@ export function DividendClient({ holdings, initialDividends }: Props) {
               className="w-full h-10 border border-hairline bg-white px-3 text-sm text-right tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />
           </div>
+          )}
 
           <div>
             <label htmlFor="dividend-form-3" className="block text-xs text-ink-mute mb-1">날짜</label>
@@ -212,6 +344,15 @@ export function DividendClient({ holdings, initialDividends }: Props) {
           </div>
         </div>
 
+        {sameDayExists && !foreignSelected && (
+          <label className="flex items-center gap-2 text-xs text-ink-mute" data-testid="dividend-add-as-new">
+            <input type="checkbox" checked={addAsNew} onChange={(e) => setAddAsNew(e.target.checked)} className="h-4 w-4 accent-brand" />
+            같은 날 이 종목 배당이 이미 있습니다. 덮어쓰지 않고 새 기록으로 추가
+          </label>
+        )}
+        {foreignSelected && sameDayExists && (
+          <p className="text-xs text-ink-mute">같은 날 기록이 있어도 덮어쓰지 않고 새 기록으로 추가합니다.</p>
+        )}
         <button
           onClick={handleAdd}
           disabled={isAdding}
@@ -222,7 +363,8 @@ export function DividendClient({ holdings, initialDividends }: Props) {
       </div>
 
       <DividendAutoFetch
-        holdings={holdings}
+        // 분배금 자동조회는 국내 ETF(원화) 출처라 외화 보유는 넣지 않는다
+        holdings={holdings.filter((h) => !isForeignHolding(h))}
         onDone={(newRows) => setDividends(newRows)}
       />
 
@@ -259,9 +401,10 @@ export function DividendClient({ holdings, initialDividends }: Props) {
                     {d.date}
                     {d.memo && ` · ${d.memo}`}
                   </p>
+                  {isForeignRow(d) && <ForeignDividendDetail d={d} currencies={currencies} />}
                 </div>
-                <p className="text-sm font-semibold tabular-nums text-ink mx-3">
-                  {formatKRWFull(d.amount)}
+                <p className={`text-sm font-semibold tabular-nums mx-3 ${krwOf(d) === null ? "text-ink-mute" : "text-ink"}`}>
+                  {isForeignRow(d) ? rowAmountLabel(d, currencies) : formatKRWFull(d.amount ?? 0)}
                 </p>
                 <button
                   type="button"
@@ -326,7 +469,7 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
       // 2. 금액 계산: perShareAmount × 보유수량 (amount는 정수 컬럼이므로 반올림)
       const items = distributions.map((d) => ({
         holdingId: holding.id,
-        amount: Math.round(d.perShareAmount * holding.shares),
+        amount: Math.round(d.perShareAmount * (holding.shares ?? 0)),
         date: d.date,
         memo: "자동조회",
       }));
@@ -387,7 +530,7 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{h.name}</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums tabular-nums">{h.code} · {h.shares.toLocaleString()}주</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums tabular-nums">{h.code} · {(h.shares ?? 0).toLocaleString()}주</p>
                 </div>
                 {msg && (
                   <span className={`text-xs tabular-nums ${statusColor[status]}`}>{msg}</span>
@@ -405,5 +548,29 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
         </ul>
       )}
     </section>
+  );
+}
+
+/** 목록 금액: 외화는 원화 금액(모르면 "알 수 없음"), 원화는 원화 */
+function rowAmountLabel(d: DividendRow, currencies: CurrencyField[]): string {
+  if (!isForeignRow(d)) return formatKRWFull(d.amount ?? 0);
+  const krw = krwOf(d);
+  return krw === null ? `원화 ${UNKNOWN_LABEL}` : formatMoney(krw, BASE, currencies);
+}
+
+const BASIS_LABEL: Record<string, string> = { gross: "세전", net: "세후", unknown: "세전·세후 모름" };
+const KRW_BASIS_LABEL: Record<string, string> = { received: "실제 입금액", pay_fx: "지급일 환율", current_fx: "현재 환율 환산" };
+
+/** 외화 배당 상세: 원본 금액(세전/세후), 지급일 환율, 원화 금액의 근거 */
+function ForeignDividendDetail({ d, currencies }: { d: DividendRow; currencies: CurrencyField[] }) {
+  const cur = d.currency ?? BASE;
+  return (
+    <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-ink-mute tabular-nums" data-testid="foreign-dividend-detail">
+      <span>세전 {formatMoneyOrUnknown(d.gross_amount, cur, currencies)}</span>
+      <span>세후 {formatMoneyOrUnknown(d.net_amount, cur, currencies)}</span>
+      {d.basis && <span>({BASIS_LABEL[d.basis] ?? d.basis} 기준 금액 {formatMoneyOrUnknown(d.amount_dec, cur, currencies)})</span>}
+      {d.pay_fx_rate && <span>지급일 환율 {formatQuantity(d.pay_fx_rate)}</span>}
+      {d.amount_krw_basis && KRW_BASIS_LABEL[d.amount_krw_basis] && <span>원화: {KRW_BASIS_LABEL[d.amount_krw_basis]}</span>}
+    </p>
   );
 }

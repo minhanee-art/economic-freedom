@@ -13,6 +13,8 @@ import { DialogFrame } from "@/components/dashboard/confirm-dialog";
 import { StatusLine } from "@/components/dashboard/status-line";
 import { EmojiLine, EmojiList, InfoTip } from "@/components/ui/info-tip";
 import Link from "next/link";
+import { useMoney } from "@/components/portfolio/money";
+import { ForeignHoldingForm } from "@/components/portfolio/foreign-holding-form";
 
 interface CategoryBalance {
   name: string;
@@ -40,6 +42,9 @@ type AddHoldingSearchItem = {
   /** unknown: 서버가 ETF 목록을 믿을 수 없어 구분하지 못했다 — 이름 키워드로만 분류한다 */
   kind: "etf" | "stock" | "unknown";
   market: string;
+  /** 해외 종목만(외화 입력이 열렸을 때): 등록 API 에 보낼 조회 코드 */
+  quoteCode?: string;
+  nationCode?: string;
 };
 
 function toSearchItems(data: unknown): AddHoldingSearchItem[] {
@@ -55,6 +60,7 @@ function toSearchItems(data: unknown): AddHoldingSearchItem[] {
         category: String(row?.category ?? ""),
         kind: row?.kind === "etf" || row?.kind === "stock" ? (row.kind as "etf" | "stock") : ("unknown" as const),
         market: String(row?.market ?? ""),
+        ...(typeof row?.quoteCode === "string" ? { quoteCode: row.quoteCode, nationCode: String(row?.nationCode ?? "") } : {}),
       };
     })
     .filter((row) => row.code && row.name);
@@ -82,6 +88,8 @@ interface Props {
   onAddHolding?: (payload: NewHoldingPayload) => Promise<void>;
   onDeleteHolding?: (holdingId: string) => Promise<void>;
   onHoldingDetailsChange?: (holdingId: string, patch: HoldingDetailsPatch) => Promise<void>;
+  /** 해외 종목을 추가한 뒤(폼이 저장까지 한다) */
+  onForeignHoldingAdded?: (name: string) => void;
   savingTargetPctId?: string | null;
   savingCategoryTarget?: string | null;
   /** 섹션 제목(h2) */
@@ -221,6 +229,7 @@ export function RebalanceAlert({
   onAddHolding,
   onDeleteHolding,
   onHoldingDetailsChange,
+  onForeignHoldingAdded,
   savingTargetPctId,
   savingCategoryTarget,
   title = "테마별 비중 현황",
@@ -421,7 +430,7 @@ export function RebalanceAlert({
           </EmojiList>
         </div>
         {onAddHolding ? (
-          <AddHoldingForm onAddHolding={onAddHolding} />
+          <AddHoldingForm onAddHolding={onAddHolding} onForeignAdded={onForeignHoldingAdded} />
         ) : (
           <p className="border border-zinc-200 bg-zinc-50 p-3 text-xs font-semibold text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
             종목 추가 권한이 없습니다.
@@ -526,7 +535,7 @@ export function RebalanceAlert({
                 닫기
               </button>
             </div>
-            <AddHoldingForm onAddHolding={onAddHolding} onClose={() => setShowAddHolding(false)} />
+            <AddHoldingForm onAddHolding={onAddHolding} onForeignAdded={onForeignHoldingAdded} onClose={() => setShowAddHolding(false)} />
         </DialogFrame>
       )}
 
@@ -1326,11 +1335,14 @@ function HiddenHoldingManager({
 
 function AddHoldingForm({
   onAddHolding,
+  onForeignAdded,
   onClose,
 }: {
   onAddHolding: (payload: NewHoldingPayload) => Promise<void>;
+  onForeignAdded?: (name: string) => void;
   onClose?: () => void;
 }) {
+  const { foreignWritesEnabled } = useMoney();
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<AddHoldingSearchItem[]>([]);
   const [selectedEtf, setSelectedEtf] = useState<AddHoldingSearchItem | null>(null);
@@ -1375,7 +1387,8 @@ function AddHoldingForm({
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setIsSearching(true);
-      const params = new URLSearchParams({ q: query });
+      // 외화 입력이 열렸을 때만 해외 종목도 검색한다(서버도 플래그를 다시 확인한다)
+      const params = new URLSearchParams(foreignWritesEnabled ? { q: query, include: "foreign" } : { q: query });
       fetch(`/api/market/search-stocks?${params}`, { signal: controller.signal })
         .then(async (res) => {
           const data = await res.json().catch(() => null);
@@ -1395,7 +1408,7 @@ function AddHoldingForm({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery]);
+  }, [searchQuery, foreignWritesEnabled]);
 
   async function submit() {
     if (isAdding) return;
@@ -1449,7 +1462,7 @@ function AddHoldingForm({
         <p className="text-sm font-semibold text-ink">
           종목 검색 후 추가
           <InfoTip label="종목 추가 설명" align="start">
-            국내 상장 ETF와 개별 주식을 검색합니다(해외 종목은 아직 지원하지 않습니다). 종목코드·종목명·현재가는 검색 결과에서 가져옵니다. 직접 넣는 값은 보유수량, 평균단가, 목표 비중뿐입니다.
+            {foreignWritesEnabled ? "국내 상장 ETF·개별 주식과 해외 종목을 검색합니다." : "국내 상장 ETF와 개별 주식을 검색합니다(해외 종목은 아직 지원하지 않습니다)."} 종목코드·종목명·현재가는 검색 결과에서 가져옵니다. 직접 넣는 값은 보유수량, 평균단가, 목표 비중뿐입니다.
           </InfoTip>
         </p>
       </div>
@@ -1496,7 +1509,7 @@ function AddHoldingForm({
                     </span>
                   </span>
                   <span className="shrink-0 text-right text-xs font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">
-                    {formatSearchPrice(etf.price)}
+                    {etf.quoteCode ? `해외 · ${etf.market}` : formatSearchPrice(etf.price)}
                   </span>
                 </button>
               ))
@@ -1504,7 +1517,21 @@ function AddHoldingForm({
           </div>
         )}
 
-        {selectedEtf && (
+        {selectedEtf?.quoteCode && (
+          <ForeignHoldingForm
+            key={selectedEtf.quoteCode}
+            quoteCode={selectedEtf.quoteCode}
+            displayName={selectedEtf.name}
+            onAdded={(name) => {
+              setSelectedEtf(null);
+              setSearchQuery("");
+              onForeignAdded?.(name);
+              onClose?.();
+            }}
+          />
+        )}
+
+        {selectedEtf && !selectedEtf.quoteCode && (
           <div className="grid gap-2 border border-zinc-200 bg-white p-3 text-xs dark:border-zinc-800 dark:bg-zinc-950 sm:grid-cols-3">
             <div>
               <p className="font-bold text-zinc-500 dark:text-zinc-400">종목코드</p>
@@ -1530,6 +1557,7 @@ function AddHoldingForm({
         )}
       </div>
 
+      {!selectedEtf?.quoteCode && (<>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
         <Field label="보유수량">
           <input
@@ -1595,6 +1623,7 @@ function AddHoldingForm({
       {status && (
         <StatusLine className="mt-2" ok={status.includes("추가했습니다")} message={status} />
       )}
+      </>)}
     </div>
   );
 }

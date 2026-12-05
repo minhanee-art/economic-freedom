@@ -3,6 +3,7 @@
 import { formatKRW, formatPercent, formatPnlKRW, pnlTextClass } from "@/lib/utils";
 import type { DailyChange, DividendYields } from "@/lib/dashboard-insights";
 import { InfoTip } from "@/components/ui/info-tip";
+import { PnlSplit } from "@/components/portfolio/money";
 
 interface SummaryHeaderProps {
   totalValue: number;
@@ -14,6 +15,10 @@ interface SummaryHeaderProps {
   dividendYields?: DividendYields;
   /** undefined: 아직 불러오는 중, null: 전일 기준 데이터 없음 */
   dailyChange?: DailyChange | null;
+  /** 외화 보유가 있을 때만: 손익 3분할 합계(서버 값, null = 알 수 없음) */
+  pnlSplit?: { price: number | null; fx: number | null; feeOther: number | null };
+  /** 환율이 없어 원화 합계에서 뺀 외화 보유가 있음 — 합계가 부분 값임을 표시 */
+  partialTotal?: boolean;
 }
 
 export function SummaryHeader({
@@ -25,6 +30,8 @@ export function SummaryHeader({
   isRefreshing,
   dividendYields,
   dailyChange,
+  pnlSplit,
+  partialTotal = false,
 }: SummaryHeaderProps) {
   const pnl = totalValue - totalCost;
   // 원가(매수 기록)가 없으면 손익을 계산할 수 없다 — "+0원 / +0.00%" 대신 "-"
@@ -41,6 +48,11 @@ export function SummaryHeader({
           <p className="text-2xl font-semibold tabular-nums tracking-tight text-ink">
             {formatKRW(totalValue)}
           </p>
+          {partialTotal && (
+            <p className="mt-0.5 text-xs font-semibold text-caution" data-testid="partial-total">
+              일부 자산 환율 없음 · 합계에서 빠진 종목이 있습니다
+            </p>
+          )}
           {dailyChange !== undefined && (
             <p className="mt-1 text-xs tabular-nums" data-testid="daily-change">
               {dailyChange ? (
@@ -85,6 +97,11 @@ export function SummaryHeader({
             <p className={`text-xs tabular-nums ${pnlTextClass(pnl)}`}>
               {formatPercent(pnlPct)}
             </p>
+          )}
+          {hasCost && pnlSplit && (
+            <div className="mt-1">
+              <PnlSplit parts={pnlSplit} testId="total-pnl-split" />
+            </div>
           )}
         </div>
         <div>

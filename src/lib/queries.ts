@@ -136,7 +136,14 @@ export type ChildGiftRow = {
 };
 export type ChildHoldingRow = {
   id: string; child_id: string; code: string; name: string;
+  /** 옛 정수 컬럼 — 외화 보유는 null */
   shares: number; avg_price: number; current_price: number; created_at: string; updated_at: string;
+  // ── 다중 통화 추가 필드(자녀 상세 화면, GET /api/children/:id/holdings 와 같다) ──
+  currency?: string;
+  shares_dec?: string | null;
+  avg_price_dec?: string | null;
+  current_price_dec?: string | null;
+  valuation?: import("@/lib/valuation").HoldingValuationFields;
 };
 
 export async function getChildren(userId: string): Promise<ChildRow[]> {

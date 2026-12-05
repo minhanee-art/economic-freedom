@@ -12,6 +12,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   DecimalField,
   EMPTY_FX,
+  firstDecimalError,
+  FX_RATE_DECIMALS,
   fxAfterContextChange,
   FxRateField,
   isPositiveDecimal,
@@ -58,13 +60,6 @@ export type ForeignTradeBody = {
   fee?: string;
 };
 
-/** 소수 자릿수가 max 이하인 0 이상 Decimal 문자열인지 */
-function fitsDecimals(value: string, max: number): boolean {
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
-  if (!m) return false;
-  return (m[2]?.length ?? 0) <= max;
-}
-
 /**
  * 입력을 검사해 POST /api/trades 본문을 만든다. 비어 있는 선택 값(환율·결제액·수수료)은 넣지 않는다(지어내지 않는다).
  */
@@ -75,12 +70,18 @@ export function buildForeignTradeBody(d: ForeignTradeDraft): { ok: true; body: F
   const fee = d.fee.trim();
   const settledKrw = d.settledKrw.trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return { ok: false, message: `${label}일을 입력해 주세요.` };
-  if (!isPositiveDecimal(quantity) || !fitsDecimals(quantity, FOREIGN_QUANTITY_DECIMALS)) {
-    return { ok: false, message: `수량은 0보다 크고 소수 ${FOREIGN_QUANTITY_DECIMALS}자리 이하로 입력해 주세요.` };
-  }
-  if (!isPositiveDecimal(price) || !fitsDecimals(price, FOREIGN_PRICE_DECIMALS)) {
-    return { ok: false, message: `단가(${d.currency})는 0보다 크고 소수 ${FOREIGN_PRICE_DECIMALS}자리 이하로 입력해 주세요.` };
-  }
+  // 소수 꼴·자릿수는 공통 검사(firstDecimalError)로 — 끝의 0 은 자릿수로 세지 않고, 점 둘·숫자 아닌 글자는 막는다.
+  // 값을 고쳐 보내지 않는다(칸 아래에도 같은 오류가 보인다). 비어 있는 선택 칸은 여기서 통과한다.
+  const decimalError = firstDecimalError([
+    ["수량", quantity, FOREIGN_QUANTITY_DECIMALS],
+    ["단가", price, FOREIGN_PRICE_DECIMALS],
+    ["거래 당시 환율", d.fx.rate.trim(), FX_RATE_DECIMALS],
+    ["수수료·세금", fee, d.minorUnit],
+    [`실제 원화 ${d.action === "buy" ? "결제액" : "수령액"}`, settledKrw, 0],
+  ]);
+  if (decimalError) return { ok: false, message: decimalError };
+  if (!isPositiveDecimal(quantity)) return { ok: false, message: "수량은 0보다 커야 합니다." };
+  if (!isPositiveDecimal(price)) return { ok: false, message: `단가(${d.currency})는 0보다 커야 합니다.` };
   if (d.action === "sell") {
     let over = true;
     try {
@@ -89,17 +90,6 @@ export function buildForeignTradeBody(d: ForeignTradeDraft): { ok: true; body: F
       over = true; // 보유 수량을 읽지 못하면 매도를 막는다
     }
     if (over) return { ok: false, message: "보유 수량보다 많이 매도할 수 없습니다." };
-  }
-  if (fee && !fitsDecimals(fee, d.minorUnit)) {
-    return {
-      ok: false,
-      message: d.minorUnit > 0
-        ? `수수료(${d.currency})는 0 이상, 소수 ${d.minorUnit}자리 이하로 입력해 주세요.`
-        : `수수료(${d.currency})는 0 이상 정수로 입력해 주세요.`,
-    };
-  }
-  if (settledKrw && !fitsDecimals(settledKrw, 0)) {
-    return { ok: false, message: `실제 원화 ${d.action === "buy" ? "결제액" : "수령액"}은 원 단위 정수로 입력해 주세요.` };
   }
   const tradeFx = resolveFxForSubmit(d.fx, d.currency, d.date);
   if (tradeFx === "stale") return { ok: false, message: STALE_FX_MESSAGE };

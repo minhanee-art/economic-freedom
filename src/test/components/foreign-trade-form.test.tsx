@@ -132,14 +132,38 @@ test("검증: 수량·단가 0·자릿수 초과, 수수료 통화 자릿수 초
   assert.match(msg({ quantity: "0.123456789" }), /소수 8자리/);
   assert.match(msg({ price: "0" }), /단가\(USD\)/);
   assert.match(msg({ price: "1.1234567" }), /소수 6자리/);
-  assert.match(msg({ fee: "1.234" }), /수수료\(USD\).*소수 2자리/);
-  assert.match(msg({ fee: "1.5", minorUnit: 0, currency: "JPY" }), /수수료\(JPY\).*정수/);
-  assert.match(msg({ settledKrw: "1000.5" }), /원 단위 정수/);
+  assert.match(msg({ fee: "1.234" }), /수수료.*소수 2자리/);
+  assert.match(msg({ fee: "1.5", minorUnit: 0, currency: "JPY" }), /수수료.*정수/);
+  assert.match(msg({ settledKrw: "1000.5" }), /수령액.*정수/);
   assert.match(msg({ date: "" }), /매도일/);
   assert.equal(
     msg({ fx: { rate: "1385.5", source: "naver_daily", currency: "USD", date: "2026-12-03" } }),
     inputs.STALE_FX_MESSAGE
   );
+});
+
+test("검증(재현): 환율 칸이 자릿수 초과·꼴이 틀리면 본문을 만들지 않는다(POST 안 보냄)", () => {
+  const over = form.buildForeignTradeBody(draft({ fx: inputs.manualFx("1388.123456789") }));
+  assert.equal(over.ok, false);
+  assert.match((over as { message: string }).message, /환율.*소수 8자리/);
+  const twoDots = form.buildForeignTradeBody(draft({ fx: inputs.manualFx("1388.1.2") }));
+  assert.equal(twoDots.ok, false);
+  assert.match((twoDots as { message: string }).message, /환율.*숫자/);
+  assert.equal(form.buildForeignTradeBody(draft({ quantity: "1.2.3" })).ok, false);
+  assert.equal(form.buildForeignTradeBody(draft({ price: "12a" })).ok, false);
+});
+
+test("검증(재현): 끝의 0 은 자릿수로 세지 않는다 — 공통 검사·서버와 같게 받는다(값은 그대로 보냄)", () => {
+  const r = form.buildForeignTradeBody(
+    draft({ quantity: "1.000000000", price: "200.0000000", fee: "1.000", settledKrw: "290000.0", fx: inputs.manualFx("1388.1234567800") })
+  );
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.body.quantity, "1.000000000");
+  assert.equal(r.body.price, "200.0000000");
+  assert.equal(r.body.fee, "1.000");
+  assert.equal(r.body.fxRate, "1388.1234567800");
+  const jpy = form.buildForeignTradeBody(draft({ fee: "15.00", minorUnit: 0, currency: "JPY" }));
+  assert.ok(jpy.ok);
 });
 
 // ── 카드 화면 ────────────────────────────────────────────────────────

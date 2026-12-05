@@ -46,15 +46,35 @@ const validBody = {
   avg_price: 0,
 };
 
-test("GET: 현재 계좌 종목만 조회한다", async () => {
-  const rows = [{ id: "h1", name: "ACE 코스피" }];
-  db.setHandler((query) => (query.includes("FROM holdings") ? rows : []));
+test("GET: 현재 계좌 종목만 조회한다 — 기존 필드 그대로 + currency·valuation", async () => {
+  const rows = [{ id: "h1", name: "ACE 코스피", current_price: 10_000, shares: 3, currency: "KRW", instrument_id: null }];
+  const valuationRows = [
+    { id: "h1", user_id: "user-1", account_id: "acc-1", code: "305050", name: "ACE 코스피", category: "주식", sub_category: "국장",
+      current_price: 10_000, shares: 3, target_pct: 0, expense_ratio: 0, created_at: "", updated_at: "",
+      currency_code: "KRW", shares_dec: "3", current_price_dec: "10000" },
+  ];
+  db.setHandler((query) => {
+    if (query.includes("currency_code AS currency")) return rows;
+    if (query.includes("FROM holdings")) return valuationRows;
+    if (query.includes("FROM cost_basis")) return [{ id: "c1", user_id: "user-1", account_id: "acc-1", holding_id: "h1", total_cost: 27_000,
+      total_shares: 3, updated_at: "", currency_code: "KRW", total_cost_dec: "27000", total_shares_dec: "3", total_settled_krw: null,
+      total_cost_at_trade_fx_krw: null }];
+    return [];
+  });
 
   const response = await route.GET(jsonRequest("GET"));
   assert.equal(response.status, 200);
-  assert.deepEqual(await readJson(response), rows);
+  const [body] = await readJson<Record<string, unknown>[]>(response);
+  const { valuation, ...legacy } = body as { valuation: Record<string, unknown> };
+  assert.deepEqual(legacy, rows[0]);
+  assert.equal(valuation.currency_code, "KRW");
+  assert.equal(valuation.price_pnl_krw, 3_000);
+  assert.equal(valuation.fx_pnl_krw, 0);
+  assert.equal(valuation.fee_other_krw, 0);
+  assert.equal(valuation.avg_price_original, "9000");
+  assert.equal(valuation.fx_status, "base");
 
-  const [select] = db.find("FROM holdings");
+  const [select] = db.find("currency_code AS currency");
   assert.match(select.query, /user_id = \? AND account_id = \?/);
   assert.deepEqual(select.values, ["user-1", "acc-1"]);
 });

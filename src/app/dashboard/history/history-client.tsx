@@ -8,6 +8,8 @@ import { NoHoldingsState, noHoldingsSecondaryClass } from "@/components/portfoli
 import { ImportClient } from "./import-client";
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { InlineError, failureMessage } from "@/components/dashboard/inline-error";
+import { ForeignPurchaseForm, type ForeignHoldingOption } from "@/components/portfolio/foreign-purchase-form";
+import { formatMoney, formatMoneyOrUnknown, formatQuantity, formatUnitPrice, type CurrencyField } from "@/lib/currency-format";
 
 interface RecordWithItems extends PurchaseRecord {
   purchase_items: PurchaseItem[] | null;
@@ -18,11 +20,17 @@ interface Props {
   totalCount: number;
   userId: string;
   holdings: Holding[];
+  /** 외화 보유(외화 입력이 열렸을 때만 서버가 채운다) — 있으면 외화 매수 입력을 보인다 */
+  foreignHoldings?: ForeignHoldingOption[];
+  currencies?: CurrencyField[];
 }
+
+const BASE = "KRW";
+const isForeignRecord = (r: RecordWithItems) => Boolean(r.currency && r.currency !== BASE);
 
 const PAGE_SIZE = 20;
 
-export function HistoryClient({ initialRecords, totalCount, userId, holdings }: Props) {
+export function HistoryClient({ initialRecords, totalCount, userId, holdings, foreignHoldings = [], currencies = [] }: Props) {
   const [records, setRecords] = useState(initialRecords);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -37,7 +45,9 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings }: 
   }, [initialRecords]);
 
   // 누적 통계
-  const totalSpent = records.reduce((s, r) => s + r.total_spent, 0);
+  // 원화 투입금액은 원화 기록만 더한다(외화 기록은 원화 금액이 없다 — 0 으로 섞지 않는다)
+  const totalSpent = records.reduce((s, r) => s + (isForeignRecord(r) ? 0 : r.total_spent ?? 0), 0);
+  const foreignRecordCount = records.filter(isForeignRecord).length;
   const totalRecords = totalCount;
   const monthlyAvg =
     totalRecords > 0 ? Math.round(totalSpent / totalRecords) : 0;
@@ -60,7 +70,9 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings }: 
 
   // 매수 기록 한 건 삭제 — 서버가 보유 수량·원가를 함께 되돌린다
   const deleteRecord = async (record: RecordWithItems) => {
-    const summary = (record.purchase_items ?? []).map((item) => `${item.name} ${item.quantity.toLocaleString()}주`).join(", ");
+    const summary = (record.purchase_items ?? [])
+      .map((item) => `${item.name} ${item.quantity_dec ? formatQuantity(item.quantity_dec) : (item.quantity ?? 0).toLocaleString()}주`)
+      .join(", ");
     const ok = await confirm({
       title: `${record.date} 매수 기록을 삭제할까요?`,
       body: `${summary}\n\n보유 수량과 원가에서도 이 매수분이 빠집니다.`,
@@ -133,7 +145,16 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings }: 
             </p>
           </div>
         </div>
+        {foreignRecordCount > 0 && (
+          <p className="mt-3 text-xs text-ink-mute" data-testid="foreign-records-note">
+            외화 매수 기록 {foreignRecordCount}건은 원화 투입금액 합계에 넣지 않았습니다(기록마다 원본 통화로 보입니다).
+          </p>
+        )}
       </div>
+
+      {foreignHoldings.length > 0 && (
+        <ForeignPurchaseForm holdings={foreignHoldings} currencies={currencies} onSaved={() => router.refresh()} />
+      )}
 
       {/* 가져오기 버튼 */}
       <button
@@ -167,6 +188,7 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings }: 
               record={record}
               isDeleting={deletingId === record.id}
               onDelete={() => deleteRecord(record)}
+              currencies={currencies}
             />
           ))}
 
@@ -189,12 +211,16 @@ function RecordCard({
   record,
   isDeleting,
   onDelete,
+  currencies,
 }: {
   record: RecordWithItems;
   isDeleting: boolean;
   onDelete: () => void;
+  currencies: CurrencyField[];
 }) {
   const items = record.purchase_items ?? [];
+  const foreign = isForeignRecord(record);
+  const cur = record.currency ?? BASE;
 
   return (
     <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-card transition-shadow hover:shadow-float">
@@ -203,7 +229,7 @@ function RecordCard({
         <span className="text-sm font-semibold text-ink dark:text-zinc-100 tabular-nums">{record.date}</span>
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center bg-indigo-50 dark:bg-indigo-900/30 px-3 py-0.5 text-xs font-semibold text-indigo-600 dark:text-indigo-300 tabular-nums">
-            {formatKRWFull(record.total_spent)}
+            {foreign ? formatMoneyOrUnknown(record.total_spent_dec, cur, currencies) : formatKRWFull(record.total_spent)}
           </span>
           <button
             type="button"
@@ -225,6 +251,20 @@ function RecordCard({
               <p className="text-sm font-medium truncate text-ink dark:text-zinc-100" title={item.name}>{item.name}</p>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">{item.code}</p>
             </div>
+            {foreign ? (
+              <div className="text-right shrink-0 ml-3" data-testid="foreign-purchase-item">
+                <p className="text-sm font-semibold tabular-nums text-ink dark:text-zinc-100">{formatQuantity(item.quantity_dec)}주</p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  {item.price_dec ? formatUnitPrice(item.price_dec, cur, currencies) : "-"} × {formatQuantity(item.quantity_dec)}주 ={" "}
+                  {formatMoneyOrUnknown(item.amount_dec, cur, currencies)}
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  환율 {item.fx_rate ? formatQuantity(item.fx_rate) : "알 수 없음"} · 원화 결제{" "}
+                  {item.settled_krw ? formatMoney(item.settled_krw, BASE, currencies) : "알 수 없음"} · 수수료{" "}
+                  {formatMoneyOrUnknown(item.fee, cur, currencies)}
+                </p>
+              </div>
+            ) : (
             <div className="text-right shrink-0 ml-3">
               <p className="text-sm font-semibold tabular-nums text-ink dark:text-zinc-100">{item.quantity.toLocaleString()}주</p>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
@@ -232,6 +272,7 @@ function RecordCard({
                 {formatKRWFull(item.cost)}
               </p>
             </div>
+            )}
           </div>
         ))}
       </div>

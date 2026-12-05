@@ -28,7 +28,7 @@ import { fetchNaverWorldQuotes } from "@/lib/naver-world-price";
 import { isUuid } from "@/lib/record-validation";
 import { parseDecimal, roundTo, toDecimalString, type DecimalInput } from "@/lib/money";
 import { guardBaseScalePrices, readHoldingQuoteCodes } from "@/lib/foreign-price-guard";
-import { resolveValueAfterFx, updateTotalValueAfter } from "@/lib/valuation-data";
+import { loadValuation, resolveValueAfterFx, updateTotalValueAfter } from "@/lib/valuation-data";
 
 const INT_MAX = 2_147_483_647;
 
@@ -38,14 +38,19 @@ export async function GET(request: Request) {
   const selected = await selectRequestAccount(request, session.userId);
   if (!selected.ok) return selected.response;
   const accountId = selected.accountId;
-  // 컬럼을 나열한다(SELECT * 금지): 다중 통화 마이그레이션이 더한 컬럼(currency_code, *_dec 등)이 응답에 섞이지 않게
-  // 기존 응답과 같은 컬럼만 돌려준다. 새 컬럼은 응답 형식을 정하는 뒤 PR 에서 추가한다.
-  const rows = await sql`
-    SELECT id, user_id, code, name, category, sub_category, current_price, shares, target_pct, expense_ratio,
-           created_at, updated_at, account_id
-    FROM holdings WHERE user_id = ${session.userId} AND account_id = ${accountId} ORDER BY target_pct DESC
-  `;
-  return NextResponse.json(rows);
+  // 컬럼을 나열한다(SELECT * 금지): 기존 필드는 예전 값 그대로(외화 보유의 옛 숫자 필드는 null) 두고,
+  // 다중 통화 필드는 정리한 이름으로만 더한다(docs/multi-currency-api.md):
+  //   currency, instrument_id, valuation(원본 통화 수량·단가·원가, 원화 평가액, 주가/환율/수수료·기타 손익, 환율 기준 시각)
+  const [rows, valuation] = await Promise.all([
+    sql`
+      SELECT id, user_id, code, name, category, sub_category, current_price, shares, target_pct, expense_ratio,
+             created_at, updated_at, account_id, currency_code AS currency, instrument_id
+      FROM holdings WHERE user_id = ${session.userId} AND account_id = ${accountId} ORDER BY target_pct DESC
+    `,
+    loadValuation(session.userId, accountId),
+  ]);
+  const byId = new Map(valuation.holdings.map((h) => [String(h.holding.id), h.holding.valuation ?? null]));
+  return NextResponse.json(rows.map((row) => ({ ...row, valuation: byId.get(String(row.id)) ?? null })));
 }
 
 export async function POST(request: Request) {

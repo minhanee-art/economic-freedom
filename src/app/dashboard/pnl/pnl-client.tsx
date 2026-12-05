@@ -7,6 +7,9 @@ import type { CSSProperties } from "react";
 import { formatKRW, formatKRWFull, formatPercent, formatPnlKRW, pnlTextClass, cn } from "@/lib/utils";
 import { getCategoryColor } from "@/lib/colors";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
+import { CurrencyModeToggle, FxStatusNote, isForeignValuation, MoneyProvider, PnlSplit, useMoney } from "@/components/portfolio/money";
+import { formatMoney, formatQuantity, formatUnitPrice } from "@/lib/currency-format";
+import type { HoldingValuationFields } from "@/lib/valuation";
 
 interface HoldingPnL {
   id: string;
@@ -19,7 +22,12 @@ interface HoldingPnL {
   totalCost: number;
   currentValue: number;
   profitLoss: number;
-  profitLossPct: number;
+  /** null = 알 수 없음(환율이 없어 원화로 평가하지 못한 외화 보유) */
+  profitLossPct: number | null;
+  /** 환율이 없어 원화 합계에서 뺀 외화 보유 */
+  fxMissing: boolean;
+  /** 외화 보유만: 서버 평가값(원본 통화·손익 3분할·환율 상태) */
+  foreign: HoldingValuationFields | null;
 }
 
 interface Props {
@@ -29,6 +37,8 @@ interface Props {
   costBases: CostBasis[];
   purchaseRecords: PurchaseRecord[];
   totalDividend: number;
+  /** 외화 입력이 열렸는지(서버 플래그) */
+  foreignWritesEnabled?: boolean;
 }
 
 function computePnL(holdings: Holding[], costBases: CostBasis[]): HoldingPnL[] {
@@ -38,12 +48,18 @@ function computePnL(holdings: Holding[], costBases: CostBasis[]): HoldingPnL[] {
     .filter((h) => h.shares > 0)
     .map((h) => {
       const cb = cbMap.get(h.id);
-      const totalCost = cb?.total_cost ?? 0;
+      // 외화 보유: 서버가 원화로 환산한 평가액·원가(환율이 없으면 0 — 합계에서 빠진다)를 쓴다
+      const foreign = isForeignValuation(h.valuation) ? h.valuation : null;
+      const totalCost = foreign ? (foreign.valuation_included ? Number(foreign.cost_krw ?? 0) : 0) : cb?.total_cost ?? 0;
       const totalShares = cb?.total_shares ?? 0;
       const avgPrice = totalShares > 0 ? Math.round(totalCost / totalShares) : 0;
-      const currentValue = h.current_price * h.shares;
+      const currentValue = foreign
+        ? foreign.valuation_included ? Number(foreign.market_value_krw ?? 0) : 0
+        : h.current_price * h.shares;
       const profitLoss = currentValue - totalCost;
-      const profitLossPct = totalCost > 0 ? (profitLoss / totalCost) * 100 : 0;
+      const fxMissing = foreign !== null && !foreign.valuation_included;
+      // 환율이 없는 외화 보유는 원화 원가·평가가 모두 0 이라 0.00% 로 보이면 안 된다 — 알 수 없음(null)
+      const profitLossPct = fxMissing ? null : totalCost > 0 ? (profitLoss / totalCost) * 100 : 0;
 
       return {
         id: h.id,
@@ -57,18 +73,29 @@ function computePnL(holdings: Holding[], costBases: CostBasis[]): HoldingPnL[] {
         currentValue,
         profitLoss,
         profitLossPct,
+        fxMissing,
+        foreign,
       };
     })
     .sort((a, b) => b.profitLoss - a.profitLoss);
 }
 
-export function PnLClient({
+export function PnLClient(props: Props) {
+  return (
+    <MoneyProvider currencies={props.valuationNotice?.currencies} foreignWritesEnabled={props.foreignWritesEnabled}>
+      <PnLView {...props} />
+    </MoneyProvider>
+  );
+}
+
+function PnLView({
   holdings,
   costBases,
   purchaseRecords,
   totalDividend,
   valuationNotice,
 }: Props) {
+  const { mode, currencies } = useMoney();
   const pnlList = computePnL(holdings, costBases);
 
   const totalCost = pnlList.reduce((s, h) => s + h.totalCost, 0);
@@ -79,18 +106,20 @@ export function PnLClient({
   // 자산군별 손익 요약
   const categoryMap = new Map<
     string,
-    { cost: number; value: number; pnl: number }
+    { cost: number; value: number; pnl: number; fxMissing: boolean }
   >();
   pnlList.forEach((h) => {
     const prev = categoryMap.get(h.category) ?? {
       cost: 0,
       value: 0,
       pnl: 0,
+      fxMissing: false,
     };
     categoryMap.set(h.category, {
       cost: prev.cost + h.totalCost,
       value: prev.value + h.currentValue,
       pnl: prev.pnl + h.profitLoss,
+      fxMissing: prev.fxMissing || h.fxMissing,
     });
   });
 
@@ -98,11 +127,23 @@ export function PnLClient({
   const chartData = buildChartData(purchaseRecords, holdings, costBases);
 
   const isEmpty = pnlList.length === 0;
+  // 외화 보유가 있을 때만 원본 통화 보기·손익 3분할을 보인다
+  const hasForeign = pnlList.some((h) => h.foreign !== null);
+  // 환율이 없어 합계에서 뺀 외화 보유가 있으면 합계·수익률은 부분 값이다
+  const anyFxMissing = pnlList.some((h) => h.fxMissing) || (valuationNotice?.excludedHoldingCount ?? 0) > 0;
+  const totals = valuationNotice?.totals;
+  const staleFx = hasForeign ? valuationNotice?.fxRates?.find((fx) => fx.status !== "unavailable" && (fx.is_stale || fx.status === "stored")) : undefined;
 
   return (
     <div className="space-y-5">
       <h1 className="text-xl font-bold tracking-tight text-ink">자산·손익</h1>
       <ValuationNotice notice={valuationNotice} />
+      {hasForeign && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CurrencyModeToggle show />
+          {staleFx && <FxStatusNote status={staleFx.status} asOf={staleFx.as_of} isStale />}
+        </div>
+      )}
       {/* 총 수익 현황 */}
       <div className="border border-hairline bg-surface px-6 py-6 shadow-card dark:border-zinc-800">
         <div className="grid grid-cols-2 gap-5">
@@ -137,6 +178,19 @@ export function PnLClient({
             >
               {formatPercent(totalPnLPct)}
             </p>
+            {anyFxMissing && (
+              <p className="text-xs font-semibold text-caution" data-testid="pnl-partial">
+                일부 자산 환율 없음 · 환율 없는 종목을 뺀 부분 합계입니다
+              </p>
+            )}
+            {hasForeign && totals && (
+              <div className="mt-1">
+                <PnlSplit
+                  parts={{ price: totals.total_price_pnl_krw, fx: totals.total_fx_pnl_krw, feeOther: totals.total_fee_other_krw }}
+                  testId="total-pnl-split"
+                />
+              </div>
+            )}
           </div>
           <div>
             <p className="text-xs font-medium text-ink-mute mb-1">누적 배당</p>
@@ -161,6 +215,7 @@ export function PnLClient({
                 투입 vs 평가 추이
                 <InfoTip label="추이 차트 설명" align="start">
                   과거 구간은 당시 시세가 없어 투입원금 기준선으로 그리고, 평가금액은 현재 시점 한 점만 보여 줍니다.
+                  {hasForeign && " 외화 매수 기록은 원화 투입액이 없어 과거 구간에서 빠지고, 현재 시점에만 원화로 환산해 들어갑니다."}
                 </InfoTip>
               </h2>
               <LazyPnLAreaChart data={chartData} />
@@ -193,7 +248,7 @@ export function PnLClient({
                       >
                         {formatPnlKRW(data.pnl)}{" "}
                         <span className="text-xs font-normal tabular-nums">
-                          ({formatPercent(pct)})
+                          ({formatPercent(pct)}{data.fxMissing ? " · 일부 환율 없음" : ""})
                         </span>
                       </p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
@@ -222,8 +277,10 @@ export function PnLClient({
                       <div>
                         <p className="text-sm font-semibold text-ink">{h.name}</p>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-                          {h.code} · {Number(h.shares).toLocaleString()}주
+                          {h.code} · {h.foreign ? formatQuantity(h.foreign.shares_dec) : Number(h.shares).toLocaleString()}주
+                          {h.foreign && <> · {h.foreign.currency_code}</>}
                         </p>
+                        {h.foreign && <FxStatusNote status={h.foreign.fx_status} asOf={h.foreign.fx_as_of} isStale={h.foreign.fx_is_stale} />}
                       </div>
                       <div className="text-right">
                         <p
@@ -232,7 +289,7 @@ export function PnLClient({
                             pnlTextClass(h.profitLoss)
                           )}
                         >
-                          {formatPnlKRW(h.profitLoss, true)}
+                          {h.foreign && !h.foreign.valuation_included ? "환율 없음" : formatPnlKRW(h.profitLoss, true)}
                         </p>
                         <p
                           className={cn(
@@ -240,10 +297,20 @@ export function PnLClient({
                             pnlTextClass(h.profitLoss)
                           )}
                         >
-                          {formatPercent(h.profitLossPct)}
+                          {h.profitLossPct === null ? "알 수 없음" : formatPercent(h.profitLossPct)}
                         </p>
                       </div>
                     </div>
+                    {h.foreign && (mode === "original" || !h.foreign.valuation_included) ? (
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums" data-testid="pnl-original">
+                        <span>
+                          평균단가 {h.foreign.avg_price_original === null ? "-" : formatUnitPrice(h.foreign.avg_price_original, h.foreign.currency_code, currencies)}
+                        </span>
+                        <span>→</span>
+                        <span>현재가 {formatUnitPrice(h.foreign.current_price_original, h.foreign.currency_code, currencies)}</span>
+                        <span>· 평가 {formatMoney(h.foreign.market_value_original, h.foreign.currency_code, currencies)}</span>
+                      </div>
+                    ) : (
                     <div className="mt-1.5 flex gap-3 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                       <span>
                         평균단가 {formatKRWFull(h.avgPrice)}
@@ -253,6 +320,12 @@ export function PnLClient({
                         현재가 {formatKRWFull(h.currentPrice)}
                       </span>
                     </div>
+                    )}
+                    {h.foreign && h.foreign.valuation_included && (
+                      <div className="mt-1">
+                        <PnlSplit compact parts={{ price: h.foreign.price_pnl_krw, fx: h.foreign.fx_pnl_krw, feeOther: h.foreign.fee_other_krw }} />
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

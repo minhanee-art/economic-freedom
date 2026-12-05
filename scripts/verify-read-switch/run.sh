@@ -7,7 +7,7 @@
 #
 #   ./scripts/verify-read-switch/run.sh ~/.mc-migrate/prod-before-0002.dump
 #
-# 비교 대상: GET /api/holdings, /api/dividends, /api/mobile/portfolio-summary, /api/portfolio-returns (계좌마다),
+# 비교 대상: GET /api/holdings, /api/dividends, /api/purchases, /api/children/:id/holdings, /api/mobile/portfolio-summary, /api/portfolio-returns (계좌마다),
 #   /api/pension/summary, 대시보드·손익·적립 계산 서버 페이지가 클라이언트에 넘기는 props, 리포트 메시지(월간·주간·투자알림).
 set -euo pipefail
 

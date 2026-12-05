@@ -7,6 +7,7 @@ import { getRetirementGoal } from "@/lib/pension-data";
 import { sumDecimals } from "@/lib/money";
 import { loadAccountValuation } from "@/lib/valuation-data";
 import { BASE_CURRENCY, toBaseAmount, toFxSnapshotFields } from "@/lib/valuation";
+import { loadClientConfig } from "@/lib/read-contract";
 
 /** 은퇴 목표를 아직 저장하지 않은 사용자에게 보여줄 기본 목표 월 현금흐름 (기존 앱 화면 유지용) */
 const DEFAULT_TARGET_MONTHLY_CASHFLOW = 3_000_000;
@@ -22,12 +23,13 @@ export async function GET(request: Request) {
   if (!selected.ok) return selected.response;
   const { account, accounts } = selected;
 
-  const [valuation, profile, dividendCalendar, retirementGoal] = await Promise.all([
+  const [valuation, profile, dividendCalendar, retirementGoal, config] = await Promise.all([
     // 새 컬럼·환율로 평가. 기존 숫자 필드는 원화(원화 보유는 원래 값), 환율이 없는 외화 보유는 합계에서 뺀다.
     loadAccountValuation(session.userId, account.id, { dividends: true }),
     getProfile(session.userId),
     getDividendCalendar(session.userId, account.id).catch(() => []),
     getRetirementGoal(session.userId).catch(() => null),
+    loadClientConfig(),
   ]);
   const dividends = valuation.dividends.map((d) => d.dividend);
 
@@ -100,6 +102,10 @@ export async function GET(request: Request) {
       pricePnL: item.price_pnl_krw ?? null,
       /** 환율 손익(원). null = 알 수 없음 */
       fxPnL: item.fx_pnl_krw ?? null,
+      /** 수수료·기타(원, +면 비용). null = 알 수 없음 */
+      feeOtherPnL: item.fee_other_krw ?? null,
+      /** 원화 원가를 정한 방법: original | settled(실제 결제액 합) | current_fx(원본 원가 × 현재 환율) | null */
+      costKrwBasis: item.valuation?.cost_krw_basis ?? null,
       fxRate: item.valuation?.fx_rate ?? null,
       fxStatus: item.valuation?.fx_status ?? "base",
       fxAsOf: item.valuation?.fx_as_of ?? null,
@@ -115,6 +121,8 @@ export async function GET(request: Request) {
     totalPricePnL: toBaseAmount(valuation.totals.pricePnlBase),
     /** 환율 손익 합(원). null = 결제액을 모르는 외화 보유가 있어 알 수 없음 */
     totalFxPnL: toBaseAmount(valuation.totals.fxPnlBase),
+    /** 수수료·기타 합(원, +면 비용). null = 하나라도 알 수 없음 */
+    totalFeeOtherPnL: toBaseAmount(valuation.totals.feeOtherBase),
     /** true = 환율이 없어 원화 합계에서 뺀 외화 보유가 있음 */
     valuationIncomplete: valuation.totals.incomplete,
     excludedHoldingCount: valuation.totals.excludedCount,
@@ -128,6 +136,10 @@ export async function GET(request: Request) {
       asOf: fx.as_of,
       isStale: fx.is_stale,
     })),
+    /** 외화 입력이 열렸는지(서버 플래그) */
+    foreignWritesEnabled: config.foreign_writes_enabled,
+    /** 켜진 통화와 소수 자릿수(minorUnit) */
+    currencies: config.currencies.map((c) => ({ code: c.code, minorUnit: c.minor_unit, name: c.name, symbol: c.symbol })),
     dividendCalendar: dividendCalendar.slice(0, 10).map((item) => ({
       id: item.id,
       date: item.date,

@@ -54,6 +54,7 @@ users.forEach((uid, ui) => {
     for (const key of Object.keys(o.accounts[aid])) { calls++; cmp(o.accounts[aid][key], n.accounts[aid][key], `u${ui}.a${ai}.${key}`); }
   });
   calls++; cmp(o.pension, n.pension, `u${ui}.pension`);
+  if (o.childHoldings) { calls++; cmp(o.childHoldings, n.childHoldings, `u${ui}.childHoldings`); }
   const multi = o.reports.accountCount > 1;
   for (const type of ["monthly", "weekly", "reminder"]) {
     // 1) 계좌마다 만든 메시지는 모든 사용자·모든 계좌에서 같아야 한다

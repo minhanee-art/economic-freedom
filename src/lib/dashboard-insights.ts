@@ -1,4 +1,6 @@
 // 대시보드 요약 지표(배당률·일간 변동·히트맵 배치) 순수 계산 함수
+// 금액 합산은 money.ts(Decimal)로 한다 — 배당 금액이 NUMERIC 문자열로 와도 이어붙이기가 되지 않는다.
+import { sumDecimals } from "@/lib/money";
 import type { HoldingWithPnL } from "@/types";
 
 export type DividendRecordLite = { date: string; amount: number | string };
@@ -57,9 +59,9 @@ export function computeDividendYields(
     .filter((r) => parseDateKey(r.date) && Number.isFinite(r.amount));
 
   const hasRecords = valid.length > 0;
-  const trailing12mTotal = valid
-    .filter((r) => r.date > windowStart && r.date <= todayKey)
-    .reduce((sum, r) => sum + r.amount, 0);
+  const trailing12mTotal = sumDecimals(
+    valid.filter((r) => r.date > windowStart && r.date <= todayKey).map((r) => r.amount)
+  ).toNumber();
 
   let coveredMonths = 0;
   let isPartialYear = false;
@@ -149,7 +151,7 @@ export type HeatmapGrouping = {
  */
 export function groupSmallHoldings(items: HeatmapItem[], belowPct = HEATMAP_OTHER_BELOW_PCT): HeatmapGrouping {
   const sorted = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
-  const total = sorted.reduce((s, i) => s + i.value, 0);
+  const total = sumDecimals(sorted.map((i) => i.value)).toNumber();
   const none: HeatmapGrouping = { tiles: sorted, grouped: [] };
   if (total <= 0) return none;
 
@@ -161,7 +163,7 @@ export function groupSmallHoldings(items: HeatmapItem[], belowPct = HEATMAP_OTHE
   const other: HeatmapItem = {
     id: HEATMAP_OTHER_ID,
     name: `기타 ${small.length}종목`,
-    value: small.reduce((s, i) => s + i.value, 0),
+    value: sumDecimals(small.map((i) => i.value)).toNumber(),
     returnPct: 0,
     hasCost: false,
     groupedCount: small.length,
@@ -196,7 +198,7 @@ export function heatmapLabelLevel(widthPx: number, heightPx: number): HeatmapLab
 /** 정사각형에 가깝게 쪼개는 squarify 배치. 결과 좌표는 0~100(%) */
 export function layoutHeatmap(items: HeatmapItem[], aspect = HEATMAP_DEFAULT_ASPECT): HeatmapRect[] {
   const sorted = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
-  const total = sorted.reduce((s, i) => s + i.value, 0);
+  const total = sumDecimals(sorted.map((i) => i.value)).toNumber();
   if (total <= 0) return [];
 
   const out: HeatmapRect[] = [];

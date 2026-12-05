@@ -2,6 +2,7 @@
 // 스키마는 neon-schema.sql 끝과 같다. 기존 패턴대로 코드에서도 CREATE/ALTER IF NOT EXISTS로 보장한다.
 import { ensureProfile } from "@/lib/profile";
 import { sql } from "@/lib/db";
+import { loadValuation, splitByAccount } from "@/lib/valuation-data";
 import { ensurePortfolioAccountSchema } from "@/lib/portfolio-accounts";
 import { normalizeAccountType, type AccountType } from "@/lib/account-types";
 import type { FamilyMember, IncomeSourceType } from "@/lib/pension-planning";
@@ -289,29 +290,44 @@ export type AccountSnapshotRow = {
   name: string;
   owner_type: string;
   account_type: AccountType;
+  /** 계좌 평가액(원화 환산). 환율이 없는 외화 보유는 빠져 있다(value_incomplete) */
   value: number;
+  /** 최근 1년 배당(원화 환산). 환산하지 못한 외화 배당은 빠져 있다(annual_dividend_incomplete) */
   annual_dividend: number;
+  /** true = 환율이 없어 평가액에서 뺀 외화 보유가 있음 */
+  value_incomplete?: boolean;
+  /** true = 원화로 환산하지 못해 뺀 외화 배당이 있음 */
+  annual_dividend_incomplete?: boolean;
 };
 
+/**
+ * 계좌별 평가액·최근 1년 배당(은퇴 현금흐름 계산 입력). 다중 통화 PR4 부터 새 NUMERIC 컬럼과 환율로 원화 환산한다
+ * (src/lib/valuation-data.ts). 원화만 있는 계좌는 예전 SQL 합계와 같은 값이다.
+ */
 export async function getAccountSnapshots(userId: string): Promise<AccountSnapshotRow[]> {
   await ensurePensionSchema();
-  const rows = await sql`
-    SELECT pa.id, pa.name, pa.owner_type, pa.account_type,
-           COALESCE((SELECT SUM(h.current_price::bigint * h.shares) FROM holdings h
-                     WHERE h.account_id = pa.id AND h.user_id = pa.user_id), 0) AS value,
-           COALESCE((SELECT SUM(d.amount) FROM dividends d
-                     WHERE d.account_id = pa.id AND d.user_id = pa.user_id
-                       AND d.date > CURRENT_DATE - INTERVAL '1 year'), 0) AS annual_dividend
-    FROM portfolio_accounts pa
-    WHERE pa.user_id = ${userId}
-    ORDER BY pa.display_order ASC, pa.created_at ASC
-  `;
-  return rows.map((row) => ({
-    id: String(row.id),
-    name: String(row.name),
-    owner_type: String(row.owner_type),
-    account_type: normalizeAccountType(row.account_type),
-    value: Number(row.value),
-    annual_dividend: Number(row.annual_dividend),
-  }));
+  const [accounts, valuation] = await Promise.all([
+    sql`
+      SELECT pa.id, pa.name, pa.owner_type, pa.account_type
+      FROM portfolio_accounts pa
+      WHERE pa.user_id = ${userId}
+      ORDER BY pa.display_order ASC, pa.created_at ASC
+    `,
+    // 모든 계좌를 한 번에 읽어(환율도 한 번) 계좌별로 나눈다. 배당은 예전과 같은 최근 1년(DB 기준 날짜)
+    loadValuation(userId, null, { dividends: "last-year" }),
+  ]);
+  const byAccount = splitByAccount(valuation);
+  return accounts.map((row) => {
+    const account = byAccount.get(String(row.id));
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      owner_type: String(row.owner_type),
+      account_type: normalizeAccountType(row.account_type),
+      value: account ? account.totals.marketValueBase.toNumber() : 0,
+      annual_dividend: account ? account.dividendTotal.total.toNumber() : 0,
+      value_incomplete: account?.totals.incomplete ?? false,
+      annual_dividend_incomplete: account?.dividendTotal.incomplete ?? false,
+    };
+  });
 }

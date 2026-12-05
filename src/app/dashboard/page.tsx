@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
-import { getHoldings, getCostBases, getProfile, getDividends, getDividendCalendar } from "@/lib/queries";
+import { getProfile, getDividendCalendar } from "@/lib/queries";
+import { loadAccountValuation } from "@/lib/valuation-data";
 import { getOnboardingFacts } from "@/lib/onboarding";
 import {
   buildOnboardingSteps,
@@ -22,11 +23,10 @@ export default async function DashboardPage() {
   if (!session) redirect("/login");
   const userId = session.userId;
 
-  const [holdings, costBases, profile, dividends, dividendCalendar, onboardingFacts, cookieStore] = await Promise.all([
-    getHoldings(userId),
-    getCostBases(userId),
+  const [valuation, profile, dividendCalendar, onboardingFacts, cookieStore] = await Promise.all([
+    // 새 컬럼·환율로 평가 — current_price/total_cost 는 원화 환산값(원화 보유는 원래 값), 배당 amount 도 원화
+    loadAccountValuation(userId, undefined, { dividends: true }),
     getProfile(userId),
-    getDividends(userId),
     getDividendCalendar(userId).catch(() => []),
     // 안내를 못 그려도 홈은 떠야 한다
     getOnboardingFacts(userId).catch(() => null),
@@ -42,7 +42,10 @@ export default async function DashboardPage() {
     cookieStore.get(ONBOARDING_STARTED_COOKIE)?.value === "1" &&
     cookieStore.get(ONBOARDING_DONE_SEEN_COOKIE)?.value !== "1";
 
-  const totalDividend = dividends.reduce((s, d) => s + Number(d.amount), 0);
+  const holdings = valuation.holdings.map((h) => h.holding);
+  const costBases = valuation.costBases;
+  const dividends = valuation.dividends.map((d) => d.dividend);
+  const totalDividend = valuation.dividendTotal.total.toNumber();
 
   return (
     <DashboardClient
@@ -60,6 +63,10 @@ export default async function DashboardPage() {
         dividendRecords={dividends.map((d) => ({ date: d.date, amount: Number(d.amount) }))}
         lastPriceUpdate={profile?.last_price_update ?? null}
         dividendCalendar={dividendCalendar}
+        valuationNotice={{
+        excludedHoldingCount: valuation.totals.excludedCount,
+        dividendIncomplete: valuation.dividendTotal.incomplete,
+      }}
       />
   );
 }

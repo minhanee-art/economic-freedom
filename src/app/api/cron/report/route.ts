@@ -2,13 +2,14 @@
 //  · 매월 1일  → 월간 리포트
 //  · 매주 월요일 → 주간 리포트(손익 상위 3종목)
 //  · 매월 5일  → 투자 알림
+//  종류마다 한 통 — 계좌가 여럿이면 전체 합계와 계좌별 구간을 한 메시지에 넣는다.
 // 수동 테스트: Authorization: Bearer <CRON_SECRET> 헤더 + ?type=monthly|weekly|reminder|all
 //   curl -H "Authorization: Bearer $CRON_SECRET" "https://<도메인>/api/cron/report?type=all"
 import { NextResponse, type NextRequest } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import {
   resolveUserId,
-  loadPortfolio,
+  loadPortfolios,
   sendReport,
   dueReports,
   REPORT_TYPES,
@@ -52,7 +53,8 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ success: true, sent: [], note: "오늘 발송할 리포트 없음" });
   }
 
-  const data = await loadPortfolio(userId);
+  // 계좌를 명시해 모든 계좌를 계좌별로 평가한다(쿠키가 없는 cron 에서 첫 계좌만 보던 문제)
+  const data = await loadPortfolios(userId);
   // 타입별로 격리 — 한 리포트 전송 실패가 나머지를 막지 않도록
   const sent: ReportType[] = [];
   const failed: { type: ReportType; error: string }[] = [];
@@ -65,7 +67,7 @@ async function handle(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ success: failed.length === 0, sentTo: userId, sent, failed });
+  return NextResponse.json({ success: failed.length === 0, sentTo: userId, sent, failed, accounts: data.length });
 }
 
 // Vercel Cron은 GET으로 호출. 수동 트리거도 GET.

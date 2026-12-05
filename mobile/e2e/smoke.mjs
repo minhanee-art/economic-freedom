@@ -947,7 +947,7 @@ if (FOREIGN_ON) {
     s.notes.push(`instrument=${mcInstrumentId}, 해외 계좌=${mcAccountId}`);
   });
 
-  await step("다중 통화: 해외 종목 추가(검색 include=foreign → 등록 → 0주)", async (s) => {
+  await step("다중 통화: 해외 종목 추가(검색 include=foreign → 등록 → 0주)", async () => {
     await page.reload({ waitUntil: "networkidle" });
     await openTab("자산");
     await radio(/해외 계좌/).click();

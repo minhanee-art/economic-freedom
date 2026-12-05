@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 마이그레이션 0001(다중 통화 기반)·0002(배당 같은 날 여러 건)·0003(외화 행 옛 컬럼 NULL 허용) 전후 비교 검증.
+# 마이그레이션 0001(다중 통화 기반)·0002(배당 같은 날 여러 건)·0003(외화 행 옛 컬럼 NULL 허용)·0004(거래 당시 환율 원가·
+# 매수 후 평가액 환율 누락 표시) 전후 비교 검증.
 #
 #   ./scripts/verify-migration.sh                  # 일회용 Docker Postgres 로 전 과정 (기본)
 #   ./scripts/verify-migration.sh --readonly-capture <URL> <before.json>
@@ -28,8 +29,11 @@
 #        새 neon-schema.sql 로 만든 빈 DB 와 스키마가 같은지 본다. 같은 날 배당이 2건이면 down 이 멈추고(아무것도
 #        안 바뀜), 정리하면 down 뒤 스키마가 0002 전과 같고 다시 up 이 되는지 본다.
 #   (자) 0003: 7개 표의 옛·새 컬럼 체크섬이 그대로인지, 옛 컬럼 14개가 NULL 허용이 되고 원화 행 CHECK 7개가 생겼는지,
-#        원화 행의 옛 컬럼 NULL 은 거절되는지, 재실행 안전·새 neon-schema.sql 과 스키마 동일(0001+0002+0003)·0003 뒤
-#        실제 라우트(새 코드)를 본다. 외화 행이 있으면 down 이 멈추고, 정리하면 down 뒤 스키마가 0003 전과 같고 다시 up 이 된다.
+#        원화 행의 옛 컬럼 NULL 은 거절되는지, 재실행 안전을 본다. 외화 행이 있으면 down 이 멈추고, 정리하면 down 뒤
+#        스키마가 0003 전과 같고 다시 up 이 된다.
+#   (차) 0004: 행 값이 그대로인지(체크섬), 새 컬럼 3개가 NULL 허용·DEFAULT 없음·기존 행 NULL 인지, 재실행 안전·
+#        새 neon-schema.sql 과 스키마 동일(0001~0004)·0004 뒤 실제 라우트(새 코드)를 본다. 새 컬럼에 값이 있으면 down 이
+#        멈추고(fx_missing = false 는 통과), --force-discard-new-data 로만 지우며, 정리하면 down 뒤 스키마가 0004 전과 같다.
 #
 # BASE_REF 는 0001 이전 스키마가 있는 커밋이다(0001 이 main 에 병합되었으므로 기본값을 그 직전 커밋으로 고정한다).
 #
@@ -119,10 +123,9 @@ node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --
 step "(마) 옛 방식 INSERT/UPDATE 뒤 트리거 (ROLLBACK)"
 node "$CHECK" trigger-test --database-url "$LEGACY_URL"
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect applied | tail -1
-echo "-- 적용된 DB 의 사본(routes)에서 실제 API 라우트 호출"
+echo "-- 적용된 DB 의 사본(routes) — 아래 (사)의 down 거부 검사에 쓴다"
+echo "   (새 코드는 0004 의 새 컬럼을 읽고 쓰므로 실제 API 라우트 호출은 0004 까지 적용한 뒤 (차)에서 한다)"
 docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes
-(cd "$ROOT" && TEST_DATABASE_URL="$(url routes)" node --import tsx --test --experimental-test-module-mocks \
-  --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
 
 step "(바) 두 번 적용"
 node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0001
@@ -242,9 +245,11 @@ check_eq "중복 방지 유니크 인덱스·조회 인덱스가 있다" "$(q "S
 echo "-- 0002 up SQL 을 도구 없이 한 번 더 실행(재실행 안전)"
 { echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP2_SQL"; echo "COMMIT;"; } | psql_db legacy
 check_eq "재실행 뒤에도 배당 체크섬 같음" "$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")" "$DIV_SUM_BEFORE"
-echo "-- (새 neon-schema.sql 과의 스키마 비교는 0003 까지 적용한 뒤 (자)에서 한다)"
+echo "-- (새 neon-schema.sql 과의 스키마 비교는 0004 까지 적용한 뒤 (차)에서 한다)"
 echo "-- 0002 를 적용한 DB 의 사본(routes2)에서 실제 API 라우트 호출(새 코드의 0002 뒤 경로)"
+echo "   (새 코드는 0004 의 새 컬럼을 읽고 쓰므로 사본에만 남은 마이그레이션(0003·0004)을 먼저 적용한다 — 배포 순서와 같다)"
 docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes2
+node "$MIGRATE" up --database-url "$(url routes2)" | tail -1
 (cd "$ROOT" && TEST_DATABASE_URL="$(url routes2)" node --import tsx --test --experimental-test-module-mocks \
   --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
 docker exec "$CONTAINER" dropdb -U "$DB_USER" routes2
@@ -293,8 +298,8 @@ CHECKS_SQL="SELECT COUNT(*) FROM pg_constraint WHERE conname LIKE '%_legacy_valu
 dump_schema legacy > "$WORK/schema-before-0003.sql"
 LEGACY_SUM_BEFORE="$(legacy_sum)"
 check_eq "0003 전: 옛 컬럼 NULL 허용 0개·CHECK 0개" "$(q "$NULLABLE_SQL")/$(q "$CHECKS_SQL")" "0/0"
-node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run
-node "$MIGRATE" up --database-url "$LEGACY_URL"
+node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run --to 0003
+node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0003
 node "$MIGRATE" status --database-url "$LEGACY_URL"
 check_eq "0003 뒤 7개 표 옛·새 컬럼·통화 체크섬이 0003 전과 같다(행 값 그대로)" "$(legacy_sum)" "$LEGACY_SUM_BEFORE"
 check_eq "옛 컬럼 14개 NULL 허용·원화 행 CHECK 7개" "$(q "$NULLABLE_SQL")/$(q "$CHECKS_SQL")" "14/7"
@@ -309,23 +314,6 @@ expect_exit 1 "원화 배당의 옛 amount NULL INSERT 거절" \
 echo "-- 0003 up SQL 을 도구 없이 한 번 더 실행(재실행 안전)"
 { echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP3_SQL"; echo "COMMIT;"; } | psql_db legacy
 check_eq "재실행 뒤에도 체크섬·NULL 허용·CHECK 그대로" "$(legacy_sum)|$(q "$NULLABLE_SQL")/$(q "$CHECKS_SQL")" "$LEGACY_SUM_BEFORE|14/7"
-echo "-- 새 neon-schema.sql 로 만든 빈 DB 와 스키마 비교(pg_dump, 0001+0002+0003)"
-docker exec "$CONTAINER" createdb -U "$DB_USER" fresh
-psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
-psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
-dump_schema legacy > "$WORK/schema-migrated.sql"
-dump_schema fresh > "$WORK/schema-fresh.sql"
-if diff -u "$WORK/schema-migrated.sql" "$WORK/schema-fresh.sql"; then
-  echo "  OK   옛 스키마+마이그레이션(0001·0002·0003) = 새 neon-schema.sql (pg_dump $(wc -l < "$WORK/schema-fresh.sql")줄 동일)"
-else
-  echo "  FAIL 옛 스키마+마이그레이션과 새 neon-schema.sql 의 스키마가 다르다" >&2
-  exit 1
-fi
-echo "-- 0003 을 적용한 DB 의 사본(routes3)에서 실제 API 라우트 호출(새 코드, 기능 플래그 꺼짐)"
-docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes3
-(cd "$ROOT" && TEST_DATABASE_URL="$(url routes3)" node --import tsx --test --experimental-test-module-mocks \
-  --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
-docker exec "$CONTAINER" dropdb -U "$DB_USER" routes3
 echo "-- 외화 행(옛 컬럼 NULL)이 있으면 down 이 멈춘다(도구·psql 직접 모두, 아무것도 안 바뀜)"
 USD_ID="$(q "INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares, current_price, shares_dec, current_price_dec, currency_code)
   SELECT user_id, account_id, 'VERIFY0003', '검증용 외화', '해외주식', '해외주식', NULL, NULL, 0.5, 210.5, 'USD' FROM holdings ORDER BY id LIMIT 1 RETURNING id" | head -1)"
@@ -347,8 +335,69 @@ else
 fi
 check_eq "down 0003 뒤 체크섬 같음·NULL 허용 0개·CHECK 0개" "$(legacy_sum)|$(q "$NULLABLE_SQL")/$(q "$CHECKS_SQL")" "$LEGACY_SUM_BEFORE|0/0"
 echo "-- down 뒤 다시 up"
-node "$MIGRATE" up --database-url "$LEGACY_URL" | tail -1
+node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0003 | tail -1
 check_eq "다시 up 뒤 NULL 허용 14개·CHECK 7개·체크섬 같음" "$(q "$NULLABLE_SQL")/$(q "$CHECKS_SQL")|$(legacy_sum)" "14/7|$LEGACY_SUM_BEFORE"
+
+step "(차) 0004 — 거래 당시 환율 원가·매수 후 평가액 환율 누락 표시(추가 전용, 기존 행 NULL)"
+UP4_SQL="$ROOT/scripts/migrations/0004_trade_fx_cost_and_value_fx_missing.up.sql"
+DOWN4_SQL="$ROOT/scripts/migrations/0004_trade_fx_cost_and_value_fx_missing.down.sql"
+NEW4_SQL="SELECT COUNT(*) || '/' || COUNT(*) FILTER (WHERE is_nullable = 'YES' AND column_default IS NULL) FROM information_schema.columns WHERE table_schema = 'public' AND (table_name, column_name) IN (('cost_basis','total_cost_at_trade_fx_krw'),('sell_items','removed_cost_at_trade_fx_krw'),('purchase_records','fx_missing'))"
+dump_schema legacy > "$WORK/schema-before-0004.sql"
+LEGACY_SUM_BEFORE4="$(legacy_sum)"
+VALUE_AFTER_SUM="$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || total_value_after, ',' ORDER BY id)), '-') FROM purchase_records")"
+check_eq "0004 전: 새 컬럼 없음" "$(q "$NEW4_SQL")" "0/0"
+node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run
+node "$MIGRATE" up --database-url "$LEGACY_URL"
+node "$MIGRATE" status --database-url "$LEGACY_URL"
+check_eq "0004 뒤 새 컬럼 3개 · 모두 NULL 허용·DEFAULT 없음" "$(q "$NEW4_SQL")" "3/3"
+check_eq "0004 뒤 7개 표 체크섬·매수 후 평가액 그대로" "$(legacy_sum)|$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || total_value_after, ',' ORDER BY id)), '-') FROM purchase_records")" "$LEGACY_SUM_BEFORE4|$VALUE_AFTER_SUM"
+check_eq "기존 행의 새 컬럼은 모두 NULL" "$(q "SELECT (SELECT COUNT(*) FROM cost_basis WHERE total_cost_at_trade_fx_krw IS NOT NULL) + (SELECT COUNT(*) FROM sell_items WHERE removed_cost_at_trade_fx_krw IS NOT NULL) + (SELECT COUNT(*) FROM purchase_records WHERE fx_missing IS NOT NULL)")" "0"
+echo "-- 0004 up SQL 을 도구 없이 한 번 더 실행(재실행 안전)"
+{ echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP4_SQL"; echo "COMMIT;"; } | psql_db legacy
+check_eq "재실행 뒤에도 체크섬·새 컬럼 그대로" "$(legacy_sum)|$(q "$NEW4_SQL")" "$LEGACY_SUM_BEFORE4|3/3"
+echo "-- 새 neon-schema.sql 로 만든 빈 DB 와 스키마 비교(pg_dump, 0001+0002+0003+0004)"
+docker exec "$CONTAINER" createdb -U "$DB_USER" fresh
+psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
+psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
+dump_schema legacy > "$WORK/schema-migrated.sql"
+dump_schema fresh > "$WORK/schema-fresh.sql"
+if diff -u "$WORK/schema-migrated.sql" "$WORK/schema-fresh.sql"; then
+  echo "  OK   옛 스키마+마이그레이션(0001·0002·0003·0004) = 새 neon-schema.sql (pg_dump $(wc -l < "$WORK/schema-fresh.sql")줄 동일)"
+else
+  echo "  FAIL 옛 스키마+마이그레이션과 새 neon-schema.sql 의 스키마가 다르다" >&2
+  exit 1
+fi
+echo "-- 0004 를 적용한 DB 의 사본(routes4)에서 실제 API 라우트 호출(새 코드, 기능 플래그 꺼짐)"
+docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes4
+(cd "$ROOT" && TEST_DATABASE_URL="$(url routes4)" node --import tsx --test --experimental-test-module-mocks \
+  --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
+echo "-- 사본(routes4)에서: 새 컬럼에 값이 있으면 down 이 멈춘다(도구·psql 직접), fx_missing = false 는 통과, --force-discard-new-data 로만 지운다"
+psql_db routes4 -c "UPDATE purchase_records SET fx_missing = true WHERE id = (SELECT id FROM purchase_records ORDER BY id LIMIT 1)"
+expect_exit 1 "fx_missing = true 가 있을 때 down 0004 거부" node "$MIGRATE" down 0004 --database-url "$(url routes4)"
+expect_exit 3 "fx_missing = true 가 있을 때 psql 직접 down 거부" \
+  docker exec -i "$CONTAINER" psql -U "$DB_USER" -d routes4 -v ON_ERROR_STOP=1 -q -1 -f - < "$DOWN4_SQL"
+psql_db routes4 -c "UPDATE purchase_records SET fx_missing = false"
+psql_db routes4 -c "UPDATE cost_basis SET total_cost_at_trade_fx_krw = 1000 WHERE id = (SELECT id FROM cost_basis ORDER BY id LIMIT 1)"
+expect_exit 1 "거래 당시 환율 원가가 있을 때 down 0004 거부" node "$MIGRATE" down 0004 --database-url "$(url routes4)"
+check_eq "거부 뒤 새 컬럼·이력 그대로" "$(psql_db routes4 -tAc "$NEW4_SQL")/$(psql_db routes4 -tAc "SELECT COUNT(*) FROM schema_migrations WHERE version = '0004'")" "3/3/1"
+node "$MIGRATE" down 0004 --database-url "$(url routes4)" --force-discard-new-data | tail -1
+check_eq "--force-discard-new-data 뒤 새 컬럼 없음" "$(psql_db routes4 -tAc "$NEW4_SQL")" "0/0"
+docker exec "$CONTAINER" dropdb -U "$DB_USER" routes4
+echo "-- 정상 down 0004 (fx_missing = false 뿐이면 잃는 정보가 없어 통과)"
+psql_db legacy -c "UPDATE purchase_records SET fx_missing = false WHERE id = (SELECT id FROM purchase_records ORDER BY id LIMIT 1)"
+node "$MIGRATE" down 0004 --database-url "$LEGACY_URL" --dry-run
+node "$MIGRATE" down 0004 --database-url "$LEGACY_URL"
+dump_schema legacy > "$WORK/schema-after-down-0004.sql"
+if diff -u "$WORK/schema-before-0004.sql" "$WORK/schema-after-down-0004.sql"; then
+  echo "  OK   down 0004 뒤 스키마 = 0004 전 스키마 (pg_dump 동일)"
+else
+  echo "  FAIL down 0004 뒤 스키마가 0004 전과 다르다" >&2
+  exit 1
+fi
+check_eq "down 0004 뒤 체크섬 같음·새 컬럼 없음" "$(legacy_sum)|$(q "$NEW4_SQL")" "$LEGACY_SUM_BEFORE4|0/0"
+echo "-- down 뒤 다시 up"
+node "$MIGRATE" up --database-url "$LEGACY_URL" | tail -1
+check_eq "다시 up 뒤 새 컬럼 3개·체크섬 같음" "$(q "$NEW4_SQL")|$(legacy_sum)" "3/3|$LEGACY_SUM_BEFORE4"
 
 echo
 echo "모든 검증 통과"

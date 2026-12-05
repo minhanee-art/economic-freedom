@@ -1,6 +1,6 @@
 // verify-migration.sh (마) 단계 — 마이그레이션을 적용한 "기존 데이터 복제본"에서 실제 API 라우트 핸들러를 호출해
 // 옛 코드가 옛 INTEGER 컬럼만 써도 새 NUMERIC 컬럼이 따라가는지 확인한다. 라우트의 SQL 을 그대로 실행한다.
-//   - 충돌을 일으키는 upsert: 보유 중복 코드(409), 배당 같은 날 덮어쓰기, 가져오기 재실행
+//   - 충돌을 일으키는 upsert: 보유 중복 코드(409), 배당 같은 날 두 번(덮어쓰기)·0002 뒤 mode add, 가져오기 재실행
 //   - 매수(일괄)·즉시 매수·평균원가 매도·평단 수정·현재가 수정·매수 기록 삭제·가져오기(import)
 //   - danger 초기화(매수 기록 전체·배당 전체), 자녀 보유 추가·수정
 //   - 계좌 삭제 CASCADE(계좌 삭제 라우트는 없어 DB 의 DELETE 로), 회원 탈퇴(DELETE /api/me) CASCADE
@@ -57,7 +57,9 @@ const MUST_BE_NULL: Record<string, string[]> = {
   holdings: ["instrument_id"],
   cost_basis: ["total_settled_krw"],
   purchase_items: ["fx_rate", "fx_rate_id", "settled_krw", "fee", "fx_source"],
-  sell_items: ["amount_dec", "fx_rate", "fx_rate_id", "settled_krw", "fee", "fx_source", "removed_cost_dec", "removed_cost_krw", "tax"],
+  // 이중 기록(PR2)부터 새 매도 행은 체결금액(amount_dec)과 줄인 원가(removed_cost_dec)를 남긴다 — 아래에서 따로 본다.
+  // 실제 결제액 합을 모르므로 줄인 결제액(removed_cost_krw)은 NULL 이어야 한다.
+  sell_items: ["fx_rate", "fx_rate_id", "settled_krw", "fee", "fx_source", "removed_cost_krw", "tax"],
   dividends: ["gross_amount", "withholding_tax", "net_amount", "pay_fx_rate", "pay_fx_rate_id", "received_krw"],
   child_holdings: ["instrument_id"],
 };
@@ -83,6 +85,17 @@ async function assertInvariants(step: string) {
     assert.equal(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${cond}`), 0, `${step}: ${table} 지어낸 값`);
   }
   assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE amount_basis <> 'unknown'"), 0, `${step}: amount_basis`);
+  // 매도 행의 체결금액은 수량 × 단가(옛 행은 NULL), 제거 원가는 0 이상이고 체결금액과 함께 생긴다
+  assert.equal(
+    await count("SELECT COUNT(*) AS n FROM sell_items WHERE amount_dec IS NOT NULL AND amount_dec <> quantity::numeric * price"),
+    0,
+    `${step}: sell_items 체결금액`
+  );
+  assert.equal(
+    await count("SELECT COUNT(*) AS n FROM sell_items WHERE removed_cost_dec < 0 OR (removed_cost_dec IS NOT NULL AND amount_dec IS NULL)"),
+    0,
+    `${step}: sell_items 제거 원가`
+  );
 }
 
 const withAccount = (accountId: string) => ({ "x-portfolio-account-id": accountId });
@@ -138,10 +151,18 @@ test("실제 라우트로 쓴 뒤에도 새 컬럼 = 옛 컬럼", { skip }, asyn
   await call("평단·수량 수정", holdings.PATCH(authRequest("PATCH", { url: "https://pension.test/api/holdings", body: { id: AAPL, shares: 5, avg_price: 231234 }, headers: withAccount(ACC_MAIN) })), 200);
   await call("현재가 수정", holdings.PATCH(authRequest("PATCH", { url: "https://pension.test/api/holdings", body: { id: vti, current_price: 312345 }, headers: withAccount(ACC_MAIN) })), 200);
 
-  // 배당 같은 날 두 번(ON CONFLICT (holding_id, date) DO UPDATE)
+  // 배당 같은 날 두 번(옵션 없는 POST — 배포된 앱 방식) — 0002 전후 모두 덮어쓰기. 0002 뒤에는 mode "add" 로만 같은 날 추가.
+  const after0002 = (await count("SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_name = 'dividends' AND column_name = 'source_key'")) === 1;
   await call("배당 저장", dividends.POST(post("/api/dividends", { holdingId: KODEX, amount: 4000, date: "2026-11-30" })), 201);
   await call("배당 같은 날 덮어쓰기", dividends.POST(post("/api/dividends", { holdingId: KODEX, amount: 4100, date: "2026-11-30" })), 201);
   assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE holding_id = $1 AND date = '2026-11-30' AND amount_dec = 4100", [KODEX]), 1);
+  assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE holding_id = $1 AND date = '2026-11-30'", [KODEX]), 1);
+  if (after0002) {
+    const add = { holdingId: KODEX, amount: 900, date: "2026-11-30", mode: "add", requestKey: "verify-add-1" };
+    await call("같은 날 추가(mode add)", dividends.POST(post("/api/dividends", add)), 201);
+    await call("같은 요청 키 재전송", dividends.POST(post("/api/dividends", add)), 200);
+    assert.equal(await count("SELECT COUNT(*) AS n FROM dividends WHERE holding_id = $1 AND date = '2026-11-30'", [KODEX]), 2);
+  }
 
   // 정확히 되돌릴 수 없는 옛 기록(뒤에 매수·매도가 있음)은 409 로 거절하고 아무것도 바꾸지 않는다
   await call("매수 기록 삭제 거절", purchaseItem.DELETE(authRequest("DELETE", { url: `https://pension.test/api/purchases/${RECORD_2}`, headers: withAccount(ACC_MAIN) }), { params: Promise.resolve({ id: RECORD_2 }) }), 409);

@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
+import { dual } from "@/lib/dual-write";
 
 const INT_MAX = 2_147_483_647;
 
@@ -24,11 +25,18 @@ export async function PATCH(
     }
   }
 
+  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 함께 쓴다(보내지 않은 값은 그대로).
+  const qty = shares !== undefined ? dual(shares) : null;
+  const avg = avgPrice !== undefined ? dual(avgPrice) : null;
+  const price = currentPrice !== undefined ? dual(currentPrice) : null;
   const [row] = await sql`
     UPDATE child_holdings
-    SET shares = COALESCE(${shares !== undefined ? Math.round(shares) : null}, shares),
-        avg_price = COALESCE(${avgPrice !== undefined ? Math.round(avgPrice) : null}, avg_price),
-        current_price = COALESCE(${currentPrice !== undefined ? Math.round(currentPrice) : null}, current_price)
+    SET shares = COALESCE(${qty?.legacy ?? null}, shares),
+        avg_price = COALESCE(${avg?.legacy ?? null}, avg_price),
+        current_price = COALESCE(${price?.legacy ?? null}, current_price),
+        shares_dec = COALESCE(${qty?.dec ?? null}::numeric, shares_dec),
+        avg_price_dec = COALESCE(${avg?.dec ?? null}::numeric, avg_price_dec),
+        current_price_dec = COALESCE(${price?.dec ?? null}::numeric, current_price_dec)
     WHERE id = ${hid} AND child_id = ${childId} AND user_id = ${session.userId}
     RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text
   `;

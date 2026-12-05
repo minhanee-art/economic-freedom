@@ -146,7 +146,8 @@ test("holdings POST: 정상 입력은 반올림해 저장하고 201", async () =
   assert.equal(response.status, 201);
 
   const insert = db.find("INSERT INTO child_holdings")[0];
-  assert.deepEqual(insert.values, ["c1", "user-1", "305050", "KODEX 200", 11, 50000, 57001]);
+  // 옛 정수 컬럼 값 뒤에 새 NUMERIC 컬럼(shares_dec, avg_price_dec, current_price_dec) 값이 같은 값의 Decimal 문자열로 온다
+  assert.deepEqual(insert.values, ["c1", "user-1", "305050", "KODEX 200", 11, 50000, 57001, "11", "50000", "57001"]);
 });
 
 test("holdings[hid] PATCH: 검증 400, 없는 종목 404, 정상 수정", async () => {
@@ -162,7 +163,7 @@ test("holdings[hid] PATCH: 검증 400, 없는 종목 404, 정상 수정", async 
   assert.equal(ok.status, 200);
 
   const update = db.find("UPDATE child_holdings").at(-1);
-  assert.deepEqual(update?.values.slice(0, 3), [3, null, 58000], "지정하지 않은 값은 null → COALESCE로 유지");
+  assert.deepEqual(update?.values.slice(0, 6), [3, null, 58000, "3", null, "58000"], "지정하지 않은 값은 null → COALESCE로 유지(옛·새 컬럼 같은 값)");
   assert.deepEqual(update?.values.slice(-3), ["h1", "c1", "user-1"]);
 });
 

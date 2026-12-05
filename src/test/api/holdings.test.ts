@@ -117,13 +117,15 @@ test("POST: 수량이 있으면 원가와 매수기록을 함께 만든다", asy
 
   const costBasis = db.find("INSERT INTO cost_basis");
   assert.equal(costBasis.length, 1);
-  // 수량 10 × 반올림 평균단가 1235 = 12,350 / values: [user, account, holdingId, cost, shares]
+  // 수량 10 × 반올림 평균단가 1235 = 12,350 / values: [user, account, holdingId, cost, shares, cost_dec, shares_dec]
+  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 쓰고, 실제 원화 결제액 합은 NULL(모름)이다.
   assert.match(String(costBasis[0].values[2]), /^[0-9a-f-]{36}$/);
-  assert.deepEqual(costBasis[0].values.slice(3), [12_350, 10]);
+  assert.deepEqual(costBasis[0].values.slice(3), [12_350, 10, "12350", "10"]);
+  assert.match(costBasis[0].query.replace(/\s+/g, " "), /total_settled_krw\) VALUES \(.*NULL\)/);
 
   const purchaseItems = db.find("INSERT INTO purchase_items");
   assert.equal(purchaseItems.length, 1);
-  assert.equal(purchaseItems[0].values.at(-1), 12_350);
+  assert.deepEqual(purchaseItems[0].values.slice(-6), [10, 1235, 12_350, "10", "1235", "12350"]);
 });
 
 test("POST: 분류를 생략하면 종목명으로 추론한다", async () => {
@@ -162,7 +164,7 @@ test("POST: 종목명과 종목코드만 보내도(모바일 종목 추가) 분�
   // values: [id, user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct]
   assert.deepEqual(insert.values.slice(3, 5), ["069500", "KODEX 200"]);
   assert.ok(insert.values[5], "자산군가 비어 있으면 안 된다");
-  assert.deepEqual(insert.values.slice(7), [0, 0, 0]);
+  assert.deepEqual(insert.values.slice(7), [0, 0, 0, "0", "0"]);
   assert.equal(db.find("INSERT INTO purchase_records").length, 0);
 });
 
@@ -254,7 +256,10 @@ test("PATCH: 평균단가만 보내면 수량을 읽어 되쓰지 않고 한 문
   assert.equal(db.find("UPDATE holdings SET shares").length, 0, "shares 를 다시 쓰지 않는다");
   const [stmt] = db.find("WITH h AS");
   assert.match(stmt.query, /FOR UPDATE/);
-  assert.match(stmt.query, /h\.shares::bigint \* \?::int/);
+  // 잠근 최신 수량 × 평단을 원본 통화 자릿수로 반올림한 한 값을 옛·새 원가 컬럼에 함께 쓴다
+  assert.match(stmt.query, /ROUND\(holdings\.shares_dec \* \?::numeric, cur\.minor_unit\) AS cost/);
+  assert.match(stmt.query, /FOR UPDATE OF holdings/);
+  assert.equal(stmt.values[0], "1200");
   assert.equal(db.find("SELECT shares FROM holdings").length, 0, "트랜잭션 밖 사전 조회 없음");
 });
 

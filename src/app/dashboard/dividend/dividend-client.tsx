@@ -338,9 +338,15 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
         body: JSON.stringify({ items }),
       });
       if (!batchRes.ok) throw new Error("저장 실패");
-      const { inserted, updated } = await batchRes.json() as { inserted: number; updated: number };
+      const { inserted, updated, skipped = 0 } = await batchRes.json() as { inserted: number; updated: number; skipped?: number };
 
-      setStatus(holding.id, "done", `${inserted + updated}건 저장 (신규 ${inserted}, 갱신 ${updated})`);
+      // skipped: 같은 날 직접 입력·가져오기 등 다른 출처 기록이 있어 덮어쓰지 않고 건너뛴 건수
+      setStatus(
+        holding.id,
+        "done",
+        `${inserted + updated}건 저장 (신규 ${inserted}, 갱신 ${updated})` +
+          (skipped > 0 ? ` · 같은 날 다른 기록이 있어 ${skipped}건 건너뜀` : "")
+      );
 
       // 4. 배당 목록 갱신 (새로 fetch)
       const newDivRes = await fetch("/api/dividends");

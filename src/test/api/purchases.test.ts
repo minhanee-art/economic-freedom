@@ -106,9 +106,9 @@ test("POST: 정상 입력은 201, 종목코드·이름은 서버 보유 종목 �
   assert.equal(db.find("<transaction>").length, 1);
 
   const [record] = db.find("INSERT INTO purchase_records");
-  assert.deepEqual(record.values.slice(3), [today, 30_015]);
+  assert.deepEqual(record.values.slice(3), [today, 30_015, "30015"]); // 옛 total_spent, 새 total_spent_dec
   const [item] = db.find("INSERT INTO purchase_items");
-  assert.deepEqual(item.values.slice(1), [H1, "305050", "ACE 코스피", 3, 10_000, 30_015]);
+  assert.deepEqual(item.values.slice(1), [H1, "305050", "ACE 코스피", 3, 10_000, 30_015, "3", "10000", "30015"]);
 });
 
 test("POST: 현재가가 0원인 종목만 기록 단가로 현재가를 채운다(이미 있는 현재가는 유지)", async () => {
@@ -117,8 +117,9 @@ test("POST: 현재가가 0원인 종목만 기록 단가로 현재가를 채운�
   assert.equal(response.status, 201);
   const [update] = db.find("UPDATE holdings");
   assert.match(update.query, /current_price = CASE WHEN current_price > 0 THEN current_price ELSE \? END/);
-  // values: [quantity, price, holdingId, user, account]
-  assert.deepEqual(update.values, [3, 10_000, H1, "user-1", "acc-1"]);
+  assert.match(update.query, /current_price_dec = CASE WHEN current_price > 0 THEN current_price_dec ELSE \?::numeric END/);
+  // values: [quantity, price, quantity_dec, price_dec, holdingId, user, account]
+  assert.deepEqual(update.values, [3, 10_000, "3", "10000", H1, "user-1", "acc-1"]);
 });
 
 test("POST: 현재 계좌에 없는 종목이 섞이면 400", async () => {

@@ -1,6 +1,11 @@
-// 배당금 배치 upsert API — 자동조회에서 사용
+// 배당금 배치 저장 API — 분배금 자동 조회에서 사용. 같은 종목·같은 기준일의 자동 조회 결과는 한 건으로 유지한다
+// (다시 조회해 넣어도 중복이 생기지 않고 금액이 갱신된다 — src/lib/dividend-write.ts).
+// 응답: { inserted, updated } 는 예전 그대로, skipped = 같은 날 다른 출처 배당이 있어 건너뛴 건수(새 필드).
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { toDecimalString } from "@/lib/money";
+import { autoEtfDividendKey, DIVIDEND_SOURCE, withDividendSchema } from "@/lib/dividend-write";
+import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 
@@ -21,7 +26,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { items?: BatchItem[] } | null;
   const items = body?.items;
   if (!Array.isArray(items) || items.length === 0) {
-    return NextResponse.json({ inserted: 0, updated: 0 });
+    return NextResponse.json({ inserted: 0, updated: 0, skipped: 0 });
   }
   // 입력 검증 — 비정상 amount/date로 인한 비-JSON 500·INTEGER 오버플로 방지
   for (const it of items) {
@@ -39,12 +44,32 @@ export async function POST(request: Request) {
   const ownedSet = new Set(ownedHoldings.map((h) => h.id));
 
   const validItems = items.filter((i) => ownedSet.has(i.holdingId));
-  if (validItems.length === 0) return NextResponse.json({ inserted: 0, updated: 0 });
+  if (validItems.length === 0) return NextResponse.json({ inserted: 0, updated: 0, skipped: 0 });
 
-  // 기존 (holding_id, date)를 한 번에 조회해 신규/갱신 수를 정확히 집계
+  // 금액은 옛 INTEGER 컬럼(amount)과 새 NUMERIC 컬럼(amount_dec)에 같은 값(문자열 하나)을 쓴다.
+  // 검증은 예전 그대로다 — 정수가 아닌 금액은 예전처럼 INTEGER 컬럼에서 거절된다.
+  const values = validItems.map((item) => toDecimalString(Number(item.amount)));
+
+  try {
+    const result = await withDeadlockRetry(() =>
+      withDividendSchema((ready) => (ready ? saveKeyed(session.userId, accountId, validItems, values) : saveLegacy(session.userId, accountId, holdingIds, validItems, values)))
+    );
+    return NextResponse.json(result);
+  } catch (err) {
+    if (isDeadlock(err)) return deadlockResponse();
+    throw err;
+  }
+}
+
+type BatchResult = { inserted: number; updated: number; skipped: number };
+
+/** 0002 적용 전: 예전 방식 — 같은 (종목, 날짜)는 UNIQUE 라 덮어쓴다. */
+async function saveLegacy(
+  userId: string, accountId: string, holdingIds: string[], validItems: BatchItem[], values: string[]
+): Promise<BatchResult> {
   const existing = await sql`
     SELECT holding_id, date::text AS date FROM dividends
-    WHERE user_id = ${session.userId} AND account_id = ${accountId} AND holding_id = ANY(${holdingIds}::uuid[])
+    WHERE user_id = ${userId} AND account_id = ${accountId} AND holding_id = ANY(${holdingIds}::uuid[])
   `;
   const existingSet = new Set(existing.map((e) => `${e.holding_id}|${e.date}`));
   let inserted = 0;
@@ -53,15 +78,75 @@ export async function POST(request: Request) {
     if (existingSet.has(`${item.holdingId}|${item.date}`)) updated++;
     else inserted++;
   }
-
-  // 모든 upsert를 하나의 트랜잭션으로 (원자성 + N+1 제거). (holding_id,date) UNIQUE 활용.
   await sql.transaction(
-    validItems.map((item) => sql`
-      INSERT INTO dividends (user_id, account_id, holding_id, amount, date, memo)
-      VALUES (${session.userId}, ${accountId}, ${item.holdingId}, ${item.amount}, ${item.date}, ${item.memo})
-      ON CONFLICT (holding_id, date) DO UPDATE SET amount = EXCLUDED.amount, memo = EXCLUDED.memo, account_id = EXCLUDED.account_id
+    validItems.map((item, index) => sql`
+      INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo)
+      VALUES (${userId}, ${accountId}, ${item.holdingId}, ${values[index]}, ${values[index]}, ${item.date}, ${item.memo})
+      ON CONFLICT (holding_id, date) DO UPDATE
+        SET amount = EXCLUDED.amount, amount_dec = EXCLUDED.amount_dec, memo = EXCLUDED.memo, account_id = EXCLUDED.account_id
     `)
   );
+  return { inserted, updated, skipped: 0 };
+}
 
-  return NextResponse.json({ inserted, updated });
+/**
+ * 0002 적용 후: 자동 조회 결과는 (종목, 출처 auto_etf, 키 = 기준일)로 한 건이다. 다시 넣으면 그 행을 갱신한다.
+ * 그 행이 없고 같은 종목·같은 날에 다른 출처 행(출처 모름·수동·가져오기)이 있으면 그 행을 덮어쓰지도, 자동 조회 행으로
+ * 바꾸지도 않고 건너뛴다(skipped) — 출처가 다른 같은 날 배당은 사람이 확인한다.
+ * 같은 키가 동시에 들어오면 유니크 인덱스가 한 건으로 합친다.
+ * 항목마다 먼저 자동 조회 행을 잠그는 문장을 따로 실행하고, 판단·쓰기 문장은 그 뒤 새 스냅샷에서 한다. 한 문장으로 하면
+ * 그 행을 수동으로 바꾸는 PATCH 가 커밋되기를 기다리는 동안 문장 시작 시점 스냅샷(아직 자동 조회 행)으로 "다른 출처 행"을
+ * 찾게 되어 target·other 가 모두 비고 새 자동 조회 행이 하나 더 생긴다(skipped 0).
+ */
+async function saveKeyed(userId: string, accountId: string, validItems: BatchItem[], values: string[]): Promise<BatchResult> {
+  const results = (await sql.transaction(
+    validItems.flatMap((item, index) => {
+      const key = autoEtfDividendKey(item.date);
+      const lock = sql`
+        SELECT id FROM dividends
+        WHERE holding_id = ${item.holdingId} AND source = ${DIVIDEND_SOURCE.autoEtf} AND source_key = ${key}
+        FOR UPDATE
+      `;
+      return [lock, sql`
+        WITH target AS (
+          SELECT id FROM dividends
+          WHERE holding_id = ${item.holdingId} AND source = ${DIVIDEND_SOURCE.autoEtf} AND source_key = ${key}
+          FOR UPDATE
+        ),
+        other AS (
+          SELECT 1 FROM dividends
+          WHERE holding_id = ${item.holdingId} AND date = ${item.date}::date
+            AND (source IS NULL OR source <> ${DIVIDEND_SOURCE.autoEtf})
+          LIMIT 1
+        ),
+        upd AS (
+          UPDATE dividends d
+          SET amount = ${values[index]}::int, amount_dec = ${values[index]}::numeric, memo = ${item.memo}, account_id = ${accountId}
+          FROM target WHERE d.id = target.id
+          RETURNING d.id
+        ),
+        ins AS (
+          INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source, source_key)
+          SELECT ${userId}, ${accountId}, ${item.holdingId}, ${values[index]}::int, ${values[index]}::numeric,
+                 ${item.date}::date, ${item.memo}, ${DIVIDEND_SOURCE.autoEtf}, ${key}
+          WHERE NOT EXISTS (SELECT 1 FROM target) AND NOT EXISTS (SELECT 1 FROM other)
+          ON CONFLICT (holding_id, source, source_key) WHERE source_key IS NOT NULL
+          DO UPDATE SET amount = EXCLUDED.amount, amount_dec = EXCLUDED.amount_dec, memo = EXCLUDED.memo,
+                        account_id = EXCLUDED.account_id
+          RETURNING (xmax = 0) AS fresh
+        )
+        SELECT (SELECT COUNT(*) FROM ins WHERE fresh)::int AS inserted,
+               ((SELECT COUNT(*) FROM upd) + (SELECT COUNT(*) FROM ins WHERE NOT fresh))::int AS updated,
+               (NOT EXISTS (SELECT 1 FROM target) AND EXISTS (SELECT 1 FROM other))::int AS skipped
+      `];
+    })
+  )) as Record<string, unknown>[][];
+  const total: BatchResult = { inserted: 0, updated: 0, skipped: 0 };
+  // 결과는 항목마다 [잠금, 쓰기] 두 개 — 쓰기 문장(홀수 번째) 결과만 센다
+  for (const rows of results.filter((_, i) => i % 2 === 1)) {
+    total.inserted += Number(rows[0]?.inserted ?? 0);
+    total.updated += Number(rows[0]?.updated ?? 0);
+    total.skipped += Number(rows[0]?.skipped ?? 0);
+  }
+  return total;
 }

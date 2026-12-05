@@ -5,11 +5,23 @@ const [oldPath, newPath] = process.argv.slice(2);
 const oldData = JSON.parse(readFileSync(oldPath, "utf8"));
 const newData = JSON.parse(readFileSync(newPath, "utf8"));
 const IGNORE = new Set(["asOf"]); // 호출 시각
-const diffs = []; let leaves = 0; const added = new Set();
+const diffs = []; let leaves = 0; const added = new Set(); const orderOnly = [];
 function cmp(a, b, path) {
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return diffs.push(`${path} (배열 길이)`);
+    const before = diffs.length;
+    const leavesBefore = leaves;
     a.forEach((x, i) => cmp(x, b[i], `${path}[${i}]`));
+    if (diffs.length === before) return;
+    // 같은 원소가 순서만 다른가(ORDER BY 동률 — 예: 같은 날 배당). 기존 키만 남겨 정렬해 비교한다.
+    const pick = (x, y) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).filter((k) => !IGNORE.has(k)).map((k) => [k, y?.[k]])) : y);
+    const sa = a.map((x) => JSON.stringify(pick(x, x))).sort();
+    const sb = b.map((y) => JSON.stringify(pick(a[0], y))).sort();
+    if (JSON.stringify(sa) === JSON.stringify(sb)) {
+      diffs.length = before;
+      leaves = leavesBefore + a.length;
+      orderOnly.push(path);
+    }
     return;
   }
   if (a && typeof a === "object") {
@@ -51,6 +63,8 @@ users.forEach((uid, ui) => {
   if (o.reports.messages.reminder[0] !== n.reports.messages.reminder[0]) multi ? report.reminderDiffMulti++ : (report.reminderDiffSingle++, diffs.push(`u${ui}.reports.reminder (텍스트)`));
   else if (multi) report.multiRawSame++;
 });
-console.log(JSON.stringify({ users: users.length, comparedCalls: calls, comparedLeafValues: leaves, diffCount: diffs.length, reports: report }, null, 1));
+console.log(JSON.stringify({ users: users.length, comparedCalls: calls, comparedLeafValues: leaves, diffCount: diffs.length, orderOnlyArrays: orderOnly.length, reports: report }, null, 1));
 console.log("diffs:", diffs.slice(0, 40));
+console.log("orderOnly(동률 정렬 순서만 다른 배열):", [...new Set(orderOnly.map((p) => p.replace(/^u\d+\.a\d+\./, "").replace(/^u\d+\./, "")))]);
+if (process.env.DIFF_GROUPS) { const g = {}; for (const d of diffs) { const k = d.replace(/^u\d+\.a\d+\./, "").replace(/\[\d+\]/g, "[]").replace(/^u\d+\./, ""); g[k] = (g[k] ?? 0) + 1; } console.log(g); }
 console.log("added fields:", [...added].slice(0, 80));

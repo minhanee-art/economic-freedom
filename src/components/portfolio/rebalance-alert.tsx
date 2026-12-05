@@ -13,7 +13,8 @@ import { DialogFrame } from "@/components/dashboard/confirm-dialog";
 import { StatusLine } from "@/components/dashboard/status-line";
 import { EmojiLine, EmojiList, InfoTip } from "@/components/ui/info-tip";
 import Link from "next/link";
-import { useMoney } from "@/components/portfolio/money";
+import { isForeignValuation, useMoney } from "@/components/portfolio/money";
+import { formatUnitPrice } from "@/lib/currency-format";
 import { ForeignHoldingForm } from "@/components/portfolio/foreign-holding-form";
 
 interface CategoryBalance {
@@ -987,8 +988,13 @@ export function HoldingCandlePanel({ holding, className = "" }: { holding: Holdi
   const [remoteCandles, setRemoteCandles] = useState<CandlePoint[]>([]);
   const [chartError, setChartError] = useState("");
   const code = holding.code || inferHoldingCode(holding.name);
-  const startPrice = holding.avg_price > 0 ? holding.avg_price : holding.current_price;
-  const endPrice = holding.current_price > 0 ? holding.current_price : startPrice;
+  // 외화 보유: 시세 차트는 원본 통화 가격이라 평단·현재가도 원본 통화 값으로 맞추고, 가격 표시는 그 통화로 한다
+  const fv = isForeignValuation(holding.valuation) ? holding.valuation : null;
+  const avgBase = fv ? Number(fv.avg_price_original ?? 0) : holding.avg_price;
+  const curBase = fv ? Number(fv.current_price_original) : holding.current_price;
+  const startPrice = avgBase > 0 ? avgBase : curBase;
+  const endPrice = curBase > 0 ? curBase : startPrice;
+  const fmtPrice = (v: number) => (fv ? formatUnitPrice(String(v), fv.currency_code) : formatKRWFull(Math.round(v)));
 
   useEffect(() => {
     if (!code) {
@@ -1136,16 +1142,16 @@ export function HoldingCandlePanel({ holding, className = "" }: { holding: Holdi
 
         <div className="mt-2 grid grid-cols-2 gap-1.5 text-xs font-bold tabular-nums">
           <span className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-            시가 {formatKRWFull(Math.round(lastCandle.open))}
+            시가 {fmtPrice(lastCandle.open)}
           </span>
           <span className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-            종가 {formatKRWFull(Math.round(lastCandle.close))}
+            종가 {fmtPrice(lastCandle.close)}
           </span>
           <span className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-            고가 {formatKRWFull(Math.round(high))}
+            고가 {fmtPrice(high)}
           </span>
           <span className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-            저가 {formatKRWFull(Math.round(low))}
+            저가 {fmtPrice(low)}
           </span>
         </div>
         <p className="mt-2 text-xs font-semibold leading-4 text-zinc-500 dark:text-zinc-400">

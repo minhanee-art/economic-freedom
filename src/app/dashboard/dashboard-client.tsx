@@ -533,12 +533,6 @@ export function DashboardClient({
     <MoneyProvider currencies={valuationNotice?.currencies} foreignWritesEnabled={foreignWritesEnabled}>
     <div className="space-y-5 md:space-y-6">
       <ValuationNotice notice={valuationNotice} />
-      {hasForeign && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CurrencyModeToggle show />
-          {staleFx && <FxStatusNote status={staleFx.status} asOf={staleFx.as_of} isStale />}
-        </div>
-      )}
       {refreshResult && (
         <div
           role={refreshResult.includes("실패") ? "alert" : "status"}
@@ -556,6 +550,12 @@ export function DashboardClient({
 
       {firstRun}
 
+      {hasForeign && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CurrencyModeToggle show />
+          {staleFx && <FxStatusNote status={staleFx.status} asOf={staleFx.as_of} isStale />}
+        </div>
+      )}
       <SummaryHeader
         totalValue={totalValue}
         totalCost={totalCost}

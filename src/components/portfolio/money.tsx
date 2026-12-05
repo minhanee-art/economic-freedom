@@ -40,7 +40,7 @@ export function MoneyProvider({
   baseCurrency = "KRW",
   foreignWritesEnabled = false,
 }: {
-  children: ReactNode;
+  children?: ReactNode;
   currencies?: CurrencyField[];
   baseCurrency?: string;
   foreignWritesEnabled?: boolean;

@@ -3,6 +3,7 @@
 //   [P1] 같은 날 배당 추가 requestKey 는 재시도 동안 유지, 성공·입력 변경 때만 새로(해시 아님 — 직렬화 전체 비교)
 //   [P2] 늦게 온 환율 조회 응답은 버린다(날짜·통화 변경, 직접 입력)
 //   [P2] 환율 없는 외화 보유의 수익률은 0.00% 가 아니라 '알 수 없음', 합계는 부분 합계 표시
+//   [운영] 소수 입력을 고쳐 받지 않는다 — 정수 칸 1000.50 이 100050 으로, 8자리 칸 9자리가 잘려 저장되던 일
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -94,6 +95,33 @@ test("RequestKeyTracker: 32비트 해시가 같은 두 메모(memo1vefq07 / memo
   const a = t.keyFor(["foreign", "h1", "2026-12-04", "", "0.85", "", "", "memo1vefq07"]);
   const b = t.keyFor(["foreign", "h1", "2026-12-04", "", "0.85", "", "", "memo1qku1t5"]);
   assert.notEqual(a, b);
+});
+
+test("소수 입력: 쉼표·공백만 지우고 값은 그대로 둔다(점을 지우거나 자리를 자르지 않는다)", () => {
+  assert.equal(inputs.sanitizeDecimal("1,000"), "1000");
+  assert.equal(inputs.sanitizeDecimal(" 1,234.5 "), "1234.5");
+  assert.equal(inputs.sanitizeDecimal("1000.50", 0), "1000.50");
+  assert.equal(inputs.sanitizeDecimal("0.123456789", 8), "0.123456789");
+});
+
+test("소수 입력 검사: 앱(parseDecimalInput/decimalInputError)과 같은 규칙·문구", () => {
+  assert.deepEqual(inputs.parseDecimalInput("1,000", 0), { ok: true, value: "1000" });
+  assert.deepEqual(inputs.parseDecimalInput("1000.00", 0), { ok: true, value: "1000" });
+  assert.deepEqual(inputs.parseDecimalInput("1000.50", 0), { ok: false, reason: "decimals" });
+  assert.deepEqual(inputs.parseDecimalInput("0.12345678", 8), { ok: true, value: "0.12345678" });
+  assert.deepEqual(inputs.parseDecimalInput("0.123456789", 8), { ok: false, reason: "decimals" });
+  assert.deepEqual(inputs.parseDecimalInput("1.2.3", 8), { ok: false, reason: "format" });
+  assert.deepEqual(inputs.parseDecimalInput("0", 2), { ok: false, reason: "zero" });
+
+  assert.equal(inputs.decimalFieldError("실제 원화 결제액 (원)", "1000.50", 0), "실제 원화 결제액은(는) 정수로 입력해주세요.");
+  assert.equal(inputs.decimalFieldError("수량", "0.123456789", 8), "수량은(는) 소수 8자리까지 입력할 수 있습니다.");
+  assert.equal(inputs.decimalFieldError("단가 (USD)", "1.2.3", 6), "단가은(는) 숫자로 입력해주세요.");
+  assert.equal(inputs.decimalFieldError("수수료", "", 2), null, "빈 칸은 오류가 아니다(필수 여부는 폼이 본다)");
+  assert.equal(inputs.decimalFieldError("실제 원화 결제액", "1000", 0), null);
+  assert.equal(
+    inputs.firstDecimalError([["수량", "1", 8], ["실제 원화 결제액", "1000.5", 0]]),
+    "실제 원화 결제액은(는) 정수로 입력해주세요."
+  );
 });
 
 // ── 외화 매수 폼 ─────────────────────────────────────────────────────
@@ -232,6 +260,62 @@ test("환율 조회 중 직접 입력하면 늦게 온 응답이 덮어쓰지 �
   assert.deepEqual([item.fxRate, item.fxSource], ["1390", "user"]);
 });
 
+function fillPurchase(over: { quantity?: string; settled?: string } = {}) {
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/통화/), { target: { value: "USD" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목 1"), { target: { value: usdHoldings[0].id } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^수량/), { target: { value: over.quantity ?? "1" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^단가/), { target: { value: "200" } });
+  if (over.settled !== undefined) rtl.fireEvent.change(rtl.screen.getByLabelText(/^실제 원화 결제액/), { target: { value: over.settled } });
+}
+
+test("외화 매수: 정수 칸(실제 원화 결제액)에 1000.50 을 넣으면 값을 바꾸지 않고 칸 아래 오류, 저장하지 않는다", async () => {
+  handler = fxRoute;
+  rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
+  fillPurchase({ settled: "1000.50" });
+  const settled = rtl.screen.getByLabelText(/^실제 원화 결제액/) as HTMLInputElement;
+  assert.equal(settled.value, "1000.50", "100050 으로 바꾸지 않는다");
+  assert.equal(settled.getAttribute("aria-invalid"), "true");
+  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "실제 원화 결제액은(는) 정수로 입력해주세요."));
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(calls.some((c) => c.url === "/api/purchases"), false, "저장 요청을 보내지 않는다");
+});
+
+test("외화 매수: 8자리 칸(수량)에 소수 9자리를 넣으면 자르지 않고 오류, 저장하지 않는다", async () => {
+  handler = fxRoute;
+  rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
+  fillPurchase({ quantity: "0.123456789" });
+  assert.equal((rtl.screen.getByLabelText(/^수량/) as HTMLInputElement).value, "0.123456789");
+  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "수량은(는) 소수 8자리까지 입력할 수 있습니다."));
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(calls.some((c) => c.url === "/api/purchases"), false);
+});
+
+test("외화 매수: 환율 칸에 소수 9자리면 오류, 저장하지 않는다", async () => {
+  handler = fxRoute;
+  rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
+  fillPurchase();
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/거래 당시 환율/), { target: { value: "1388.123456789" } });
+  assert.equal((rtl.screen.getByLabelText(/거래 당시 환율/) as HTMLInputElement).value, "1388.123456789");
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(calls.some((c) => c.url === "/api/purchases"), false);
+  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "거래 당시 환율은(는) 소수 8자리까지 입력할 수 있습니다."));
+});
+
+test("외화 매수: 쉼표 1,000 은 1000 으로 받아 그대로 저장한다", async () => {
+  handler = fxRoute;
+  rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
+  fillPurchase({ settled: "1,000" });
+  assert.equal((rtl.screen.getByLabelText(/^실제 원화 결제액/) as HTMLInputElement).value, "1000");
+  assert.equal(rtl.screen.queryAllByRole("alert").length, 0);
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
+  await rtl.waitFor(() => assert.ok(calls.some((c) => c.url === "/api/purchases")));
+  const item = (calls.find((c) => c.url === "/api/purchases")!.body!.items as Record<string, unknown>[])[0];
+  assert.equal(item.settledKrw, "1000");
+});
+
 // ── 배당: requestKey ──────────────────────────────────────────────────
 
 const usdDividendHolding = { id: "22222222-0000-4000-8000-000000000001", code: "AAPL", name: "애플", category: "주식", shares: null, currency: "USD", shares_dec: "2" };
@@ -308,6 +392,21 @@ test("외화 배당: 지급일을 바꾸면 불러온 지급일 환율이 지워
   assert.equal(rate.value, "1400");
   rtl.fireEvent.change(rtl.screen.getByLabelText("날짜"), { target: { value: "2026-12-03" } });
   assert.equal(rate.value, "");
+});
+
+test("외화 배당: 실제 원화 입금액 1000.50 은 오류로 막고 저장하지 않는다", async () => {
+  handler = (call) => (call.url === "/api/dividends" && call.method === "POST" ? json({ id: "d1" }, 201) : json([]));
+  rtl.render(React.createElement(DividendClient, {
+    holdings: [usdDividendHolding], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies,
+  }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: usdDividendHolding.id } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/세후 배당금/), { target: { value: "0.85" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/실제 원화 입금액/), { target: { value: "1000.50" } });
+  assert.equal((rtl.screen.getByLabelText(/실제 원화 입금액/) as HTMLInputElement).value, "1000.50");
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(calls.some((c) => c.method === "POST"), false);
+  assert.match(document.body.textContent ?? "", /실제 원화 입금액은\(는\) 정수로 입력해주세요\./);
 });
 
 // ── 손익: 환율 없는 외화 보유 ─────────────────────────────────────────

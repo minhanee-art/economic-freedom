@@ -38,6 +38,7 @@ import {
   type HoldingCurrency,
 } from "@/lib/foreign-write";
 import { toDecimalString, type Dec } from "@/lib/money";
+import { withDividendFields } from "@/lib/read-contract";
 
 export async function GET(request: Request) {
   const session = await getRequestSession(request);
@@ -45,15 +46,24 @@ export async function GET(request: Request) {
   const selected = await selectRequestAccount(request, session.userId);
   if (!selected.ok) return selected.response;
   const accountId = selected.accountId;
+  // 기존 필드는 그대로, 다중 통화 필드(통화·원본 금액·세전/세후·지급일 환율·원화 입금액·출처·원화 금액)를 더한다
+  // (src/lib/read-contract.ts, docs/multi-currency-api.md). source 는 0002 전 DB 에서도 깨지지 않게 jsonb 로 읽는다.
   const rows = await sql`
     SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount, d.date::text AS date, d.memo, d.created_at,
-           h.name AS holding_name, h.code AS holding_code
+           h.name AS holding_name, h.code AS holding_code,
+           d.currency_code,
+           trim_scale(COALESCE(d.amount_dec, CASE WHEN d.currency_code = mc_legacy_currency_code() THEN d.amount END))::text AS amount_dec,
+           d.amount_basis,
+           trim_scale(d.gross_amount)::text AS gross_amount, trim_scale(d.withholding_tax)::text AS withholding_tax,
+           trim_scale(d.net_amount)::text AS net_amount, trim_scale(d.pay_fx_rate)::text AS pay_fx_rate,
+           trim_scale(d.received_krw)::text AS received_krw,
+           to_jsonb(d) ->> 'source' AS source
     FROM dividends d
     LEFT JOIN holdings h ON h.id = d.holding_id
     WHERE d.user_id = ${session.userId} AND d.account_id = ${accountId}
     ORDER BY d.date DESC
   `;
-  return NextResponse.json(rows);
+  return NextResponse.json(await withDividendFields(rows as Record<string, unknown>[]));
 }
 
 export async function POST(request: Request) {

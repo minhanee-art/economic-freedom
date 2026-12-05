@@ -17,6 +17,7 @@ import { findInstrument } from "@/lib/instruments";
 import { fetchNaverWorldQuotes } from "@/lib/naver-world-price";
 import { isUuid } from "@/lib/record-validation";
 import { roundTo, toDecimalString } from "@/lib/money";
+import { withChildValuation, type ChildHoldingRow } from "@/lib/read-contract";
 
 const INT_MAX = 2_147_483_647;
 
@@ -27,11 +28,17 @@ export async function GET(
   const session = await getRequestSession(request);
   if (!session) return NextResponse.json({ error: "인증 필요" }, { status: 401 });
   const { id } = await params;
+  // 기존 필드는 그대로(외화 보유의 옛 숫자 필드는 null), 다중 통화 필드를 더한다(docs/multi-currency-api.md):
+  // currency, instrument_id, shares_dec·avg_price_dec·current_price_dec(원본 통화), valuation(원화 평가·손익 분리·환율 기준 시각)
   const rows = await sql`
-    SELECT id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text
+    SELECT id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text,
+           currency_code AS currency, instrument_id,
+           trim_scale(COALESCE(shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN shares END))::text AS shares_dec,
+           trim_scale(COALESCE(avg_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN avg_price END))::text AS avg_price_dec,
+           trim_scale(COALESCE(current_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN current_price END))::text AS current_price_dec
     FROM child_holdings WHERE child_id = ${id} AND user_id = ${session.userId} ORDER BY created_at ASC
   `;
-  return NextResponse.json(rows);
+  return NextResponse.json(await withChildValuation(rows as ChildHoldingRow[]));
 }
 
 export async function POST(

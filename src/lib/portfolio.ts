@@ -41,6 +41,7 @@ export function computeHoldingsWithPnL(
     const isBase = !h.valuation || h.valuation.currency_code === BASE_CURRENCY.code;
     const pricePnl = isBase ? profitLoss : h.valuation!.price_pnl_krw;
     const fxPnl = isBase ? 0 : h.valuation!.fx_pnl_krw;
+    const feeOther = isBase ? 0 : h.valuation!.fee_other_krw;
 
     return {
       ...h,
@@ -52,6 +53,7 @@ export function computeHoldingsWithPnL(
       actual_pct: actualPct,
       price_pnl_krw: pricePnl,
       fx_pnl_krw: fxPnl,
+      fee_other_krw: feeOther,
     };
   });
 }

@@ -61,11 +61,17 @@ export async function getPurchaseRecords(userId: string, limit = 20, offset = 0,
   const activeAccountId = accountId ?? await getActivePortfolioAccountId(userId);
   const rows = await sql`
     SELECT pr.id, pr.user_id, pr.account_id, pr.total_spent, pr.total_value_after,
-           pr.fx_missing,
+           pr.fx_missing, pr.currency_code AS currency,
+           trim_scale(COALESCE(pr.total_spent_dec, CASE WHEN pr.currency_code = mc_legacy_currency_code() THEN pr.total_spent END))::text AS total_spent_dec,
            pr.date::text, pr.created_at::text,
            json_agg(json_build_object(
              'id', pi.id, 'record_id', pi.record_id, 'holding_id', pi.holding_id, 'code', pi.code, 'name', pi.name,
-             'quantity', pi.quantity, 'price_at_purchase', pi.price_at_purchase, 'cost', pi.cost
+             'quantity', pi.quantity, 'price_at_purchase', pi.price_at_purchase, 'cost', pi.cost,
+             'currency', pi.currency_code,
+             'quantity_dec', trim_scale(COALESCE(pi.quantity_dec, CASE WHEN pi.currency_code = mc_legacy_currency_code() THEN pi.quantity END))::text,
+             'price_dec', trim_scale(COALESCE(pi.price_dec, CASE WHEN pi.currency_code = mc_legacy_currency_code() THEN pi.price_at_purchase END))::text,
+             'amount_dec', trim_scale(COALESCE(pi.amount_dec, CASE WHEN pi.currency_code = mc_legacy_currency_code() THEN pi.cost END))::text,
+             'fx_rate', trim_scale(pi.fx_rate)::text, 'settled_krw', trim_scale(pi.settled_krw)::text, 'fee', trim_scale(pi.fee)::text, 'fx_source', pi.fx_source
            ) ORDER BY pi.id) FILTER (WHERE pi.id IS NOT NULL) AS purchase_items
     FROM purchase_records pr
     LEFT JOIN purchase_items pi ON pi.record_id = pr.id

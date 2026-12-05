@@ -50,7 +50,7 @@ if ! docker exec "$CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 
   exit 1
 fi
 
-for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/dual-write.db.test.ts src/test/fx-rates.db.test.ts src/test/valuation.db.test.ts; do
+for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/dual-write.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts; do
   # 테스트마다 스키마를 비워 서로의 테이블 정의가 섞이지 않게 한다.
   docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -q \
     -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null

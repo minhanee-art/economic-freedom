@@ -36,10 +36,12 @@ export async function POST(request: Request) {
     }
   }
 
-  // holding이 실제로 이 사용자 소유인지 검증
+  // holding이 실제로 이 사용자 소유인지 검증. 분배금 자동 조회는 국내 ETF 출처(원화 정수)라 외화 보유는 받지 않는다
+  // (소유하지 않은 종목처럼 건너뛴다 — 원화 금액이 외화 배당으로 저장되지 않게).
   const holdingIds = [...new Set(items.map((i) => i.holdingId))];
   const ownedHoldings = await sql`
     SELECT id FROM holdings WHERE id = ANY(${holdingIds}::uuid[]) AND user_id = ${session.userId} AND account_id = ${accountId}
+      AND currency_code = mc_legacy_currency_code()
   `;
   const ownedSet = new Set(ownedHoldings.map((h) => h.id));
 

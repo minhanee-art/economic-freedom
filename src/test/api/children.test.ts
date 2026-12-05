@@ -150,21 +150,27 @@ test("holdings POST: 정상 입력은 반올림해 저장하고 201", async () =
   assert.deepEqual(insert.values, ["c1", "user-1", "305050", "KODEX 200", 11, 50000, 57001, "11", "50000", "57001"]);
 });
 
+const HID = "33333333-3333-4333-8333-333333333333";
+
 test("holdings[hid] PATCH: 검증 400, 없는 종목 404, 정상 수정", async () => {
-  const bad = await holding.PATCH(jsonRequest("PATCH", { shares: -5 }), withParams({ id: "c1", hid: "h1" }) as never);
+  const nonStandard = await holding.PATCH(jsonRequest("PATCH", { currentPrice: 1 }), withParams({ id: "c1", hid: HID.replaceAll("-", "") }) as never);
+  assert.equal(nonStandard.status, 400, "비표준 id 는 400");
+  assert.equal(db.find("child_holdings").length, 0);
+
+  const bad = await holding.PATCH(jsonRequest("PATCH", { shares: -5 }), withParams({ id: "c1", hid: HID }) as never);
   assert.equal(bad.status, 400);
 
   db.setHandler(() => []);
-  const missing = await holding.PATCH(jsonRequest("PATCH", { shares: 3 }), withParams({ id: "c1", hid: "h1" }) as never);
+  const missing = await holding.PATCH(jsonRequest("PATCH", { shares: 3 }), withParams({ id: "c1", hid: HID }) as never);
   assert.equal(missing.status, 404);
 
   db.setHandler(() => [{ id: "h1", shares: 3 }]);
-  const ok = await holding.PATCH(jsonRequest("PATCH", { shares: 3.4, currentPrice: 58_000 }), withParams({ id: "c1", hid: "h1" }) as never);
+  const ok = await holding.PATCH(jsonRequest("PATCH", { shares: 3.4, currentPrice: 58_000 }), withParams({ id: "c1", hid: HID }) as never);
   assert.equal(ok.status, 200);
 
   const update = db.find("UPDATE child_holdings").at(-1);
   assert.deepEqual(update?.values.slice(0, 6), [3, null, 58000, "3", null, "58000"], "지정하지 않은 값은 null → COALESCE로 유지(옛·새 컬럼 같은 값)");
-  assert.deepEqual(update?.values.slice(-3), ["h1", "c1", "user-1"]);
+  assert.deepEqual(update?.values.slice(-3), [HID, "c1", "user-1"]);
 });
 
 test("holdings[hid] DELETE: 본인·자녀 범위로 지운다", async () => {

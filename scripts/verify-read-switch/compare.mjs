@@ -1,5 +1,6 @@
 // 동등성 비교(다중 통화 PR4) — 기준 코드 출력에 있는 키만 비교한다(새 코드가 더한 키는 추가로만 센다). 값은 출력하지 않는다.
 // 리포트: 단일 계좌는 같아야 한다. 계좌가 여럿이면 새 코드는 계좌마다 보내고 제목 줄에 계좌 이름을 붙이며(첫 계좌 메시지를 이름 뺀 뒤 비교), 투자알림은 전체 합계라 다를 수 있다.
+import { readFileSync } from "node:fs";
 const [oldPath, newPath] = process.argv.slice(2);
 const oldData = JSON.parse(readFileSync(oldPath, "utf8"));
 const newData = JSON.parse(readFileSync(newPath, "utf8"));

@@ -8,6 +8,8 @@ import {
   DecimalField,
   EMPTY_FX,
   fxAfterContextChange,
+  firstDecimalError,
+  FX_RATE_DECIMALS,
   FxRateField,
   isPositiveDecimal,
   resolveFxForSubmit,
@@ -52,6 +54,20 @@ export function ForeignPurchaseForm({
     const filled = rows.filter((r) => r.holdingId);
     if (filled.length === 0) {
       setStatus({ ok: false, message: "종목을 골라 주세요." });
+      return;
+    }
+    // 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(칸 아래에도 같은 오류가 보인다)
+    const decimalError = firstDecimalError([
+      ["거래 당시 환율", fx.rate, FX_RATE_DECIMALS],
+      ...filled.flatMap((r) => [
+        ["수량", r.quantity, 8] as const,
+        ["단가", r.price, 6] as const,
+        ["수수료", r.fee, minor] as const,
+        ["실제 원화 결제액", r.settledKrw, 0] as const,
+      ]),
+    ]);
+    if (decimalError) {
+      setStatus({ ok: false, message: decimalError });
       return;
     }
     if (filled.some((r) => !isPositiveDecimal(r.quantity) || !isPositiveDecimal(r.price))) {

@@ -59,6 +59,8 @@ export interface PortfolioData {
   accountName: string;
   /** 환율이 없어 원화 합계에서 뺀 외화 보유 수 */
   excludedHoldingCount: number;
+  /** 원화로 환산하지 못해 누적 배당에서 뺀 외화 배당이 있음 */
+  dividendIncomplete?: boolean;
 }
 
 /** 평가 결과(계좌 하나) → 리포트 데이터 (대시보드와 같은 계산) */
@@ -71,13 +73,14 @@ export function toPortfolioData(
     valuation.costBases
   );
   const active = withPnL.filter((h) => h.shares > 0 || h.target_pct > 0);
-  const totalValueDec = sumDecimals(withPnL.map((h) => h.current_value));
-  const totalCostDec = sumDecimals(withPnL.map((h) => h.total_cost));
+  // 합계는 평가 모듈의 Decimal 합을 그대로 쓰고 여기서만 number 로 바꾼다
+  const totalValueDec = valuation.totals.marketValueBase;
+  const totalCostDec = valuation.totals.costBase;
   const totalValue = totalValueDec.toNumber();
   const totalCost = totalCostDec.toNumber();
   const pnl = totalValueDec.minus(totalCostDec).toNumber();
   const pnlPct = totalCost > 0 ? (pnl / totalCost) * 100 : 0;
-  const totalDividend = sumDecimals(valuation.dividends.map((d) => d.dividend.amount)).toNumber();
+  const totalDividend = valuation.dividendTotal.total.toNumber();
 
   return {
     holdings: withPnL,
@@ -91,6 +94,7 @@ export function toPortfolioData(
     accountId: meta.accountId,
     accountName: meta.accountName,
     excludedHoldingCount: valuation.totals.excludedCount,
+    dividendIncomplete: valuation.dividendTotal.incomplete,
   };
 }
 
@@ -117,14 +121,18 @@ export async function loadPortfolios(userId: string, options: { fxResolver?: FxR
 // ── 메시지 빌더 ───────────────────────────────────────────
 
 /** 환율이 없어 합계에서 뺀 외화 보유가 있을 때만 붙는 안내(원화만 있으면 예전 메시지와 같다) */
-function incompleteLines(d: Pick<PortfolioData, "excludedHoldingCount">): string[] {
-  return d.excludedHoldingCount > 0
-    ? [`⚠️ 환율을 가져오지 못한 외화 종목 ${d.excludedHoldingCount}개는 평가금액에서 뺐습니다.`]
-    : [];
+function incompleteLines(d: Pick<PortfolioData, "excludedHoldingCount" | "dividendIncomplete">): string[] {
+  const lines: string[] = [];
+  if (d.excludedHoldingCount > 0) lines.push(`⚠️ 환율을 가져오지 못한 외화 종목 ${d.excludedHoldingCount}개는 평가금액에서 뺐습니다.`);
+  if (d.dividendIncomplete) lines.push(`⚠️ 원화로 환산하지 못한 외화 배당은 누적 배당에서 뺐습니다.`);
+  return lines;
 }
 
 /** 여러 계좌의 전체 합계(금액 합산은 Decimal) */
-export type PortfolioTotals = Pick<PortfolioData, "totalValue" | "totalCost" | "pnl" | "pnlPct" | "totalDividend" | "monthlyBudget" | "excludedHoldingCount">;
+export type PortfolioTotals = Pick<
+  PortfolioData,
+  "totalValue" | "totalCost" | "pnl" | "pnlPct" | "totalDividend" | "monthlyBudget" | "excludedHoldingCount" | "dividendIncomplete"
+>;
 
 export function sumPortfolios(list: PortfolioData[]): PortfolioTotals {
   const totalValueDec = sumDecimals(list.map((d) => d.totalValue));
@@ -139,6 +147,7 @@ export function sumPortfolios(list: PortfolioData[]): PortfolioTotals {
     totalDividend: sumDecimals(list.map((d) => d.totalDividend)).toNumber(),
     monthlyBudget: list[0]?.monthlyBudget ?? 0,
     excludedHoldingCount: list.reduce((count, d) => count + d.excludedHoldingCount, 0),
+    dividendIncomplete: list.some((d) => d.dividendIncomplete),
   };
 }
 
@@ -149,7 +158,11 @@ function pnlLine(d: Pick<PortfolioData, "pnl" | "pnlPct">, label = "총 손익")
 /** 계좌 하나의 자산군 비중·조정안 줄 */
 function rebalanceLines(d: PortfolioData): string[] {
   const lines: string[] = [];
-  const { categories, categoryAlerts, holdingAlerts } = computeRebalance(d.active);
+  const { categories, categoryAlerts, holdingAlerts, withheldReason } = computeRebalance(d.active);
+  if (withheldReason) {
+    // 환율 없는 외화 보유가 비중에서 빠져 있어 비중·조정안이 틀린다 → 보여 주지 않는다
+    return ["", `⏸ 환율을 가져오지 못한 종목이 있어 자산군 비중·조정안을 보류합니다.`];
+  }
   if (categories.length > 0) {
     lines.push("", `<b>자산군별 비중</b> (현재 / 목표)`);
     for (const c of categories) {

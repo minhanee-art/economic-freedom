@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { loadAccountValuation } from "@/lib/valuation-data";
-import { sumDecimals } from "@/lib/money";
 import { sql } from "@/lib/db";
 import { NoHoldingsState } from "@/components/portfolio/no-holdings-state";
 import { PnLClient } from "./pnl-client";
@@ -26,7 +25,7 @@ export default async function PnLPage() {
   const holdings = valuation.holdings.map((h) => h.holding);
   const costBases = valuation.costBases;
 
-  const totalDividend = sumDecimals(valuation.dividends.map((d) => d.dividend.amount)).toNumber();
+  const totalDividend = valuation.dividendTotal.total.toNumber();
 
   // 수량이 있는 종목이 없으면 손익이 전부 0원·0%가 되므로 계산 화면 대신 빈 상태를 보인다
   if (!holdings.some((h) => Number(h.shares) > 0)) {
@@ -48,6 +47,10 @@ export default async function PnLPage() {
       costBases={costBases}
       purchaseRecords={purchaseRecords as unknown as PurchaseRecord[]}
       totalDividend={totalDividend}
+      valuationNotice={{
+        excludedHoldingCount: valuation.totals.excludedCount,
+        dividendIncomplete: valuation.dividendTotal.incomplete,
+      }}
     />
   );
 }

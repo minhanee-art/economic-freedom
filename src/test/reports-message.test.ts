@@ -114,3 +114,19 @@ test("sendReport: 계좌 수와 관계없이 종류마다 한 통, 계좌가 없
   await reports.sendReport("monthly", []);
   assert.equal(sent.length, 3);
 });
+
+test("배당만 불완전해도 경고, 환율 없는 보유가 있으면 비중·조정안 보류", () => {
+  const dividendOnly = { ...pension, dividendIncomplete: true };
+  assert.match(reports.buildReportMessage("monthly", [dividendOnly]), /⚠️ 원화로 환산하지 못한 외화 배당은 누적 배당에서 뺐습니다\./);
+  assert.match(reports.buildReportMessage("weekly", [dividendOnly, general]), /외화 배당은 누적 배당에서 뺐습니다/);
+  const excluded = holding("hx", "SCHD", "주식", 0, 0, 30, 0);
+  excluded.valuation = {
+    currency_code: "USD", shares_dec: "1", current_price_original: "100", avg_price_original: "90", market_value_original: "100",
+    total_cost_original: "90", market_value_krw: null, cost_krw: null, price_pnl_krw: null, fx_pnl_krw: null, cost_krw_basis: null,
+    fx_rate: null, fx_status: "unavailable", fx_as_of: null, fx_is_stale: false, valuation_included: false,
+  };
+  const withExcluded = { ...pension, holdings: [...pension.holdings, excluded], active: [...pension.active, excluded], excludedHoldingCount: 1 };
+  const text = reports.buildReportMessage("monthly", [withExcluded]);
+  assert.match(text, /⏸ 환율을 가져오지 못한 종목이 있어 자산군 비중·조정안을 보류합니다\./);
+  assert.doesNotMatch(text, /자산군별 비중|조정안<\/b>/);
+});

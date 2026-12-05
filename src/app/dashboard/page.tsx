@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { getProfile, getDividendCalendar } from "@/lib/queries";
 import { loadAccountValuation } from "@/lib/valuation-data";
-import { sumDecimals } from "@/lib/money";
 import { getOnboardingFacts } from "@/lib/onboarding";
 import {
   buildOnboardingSteps,
@@ -46,7 +45,7 @@ export default async function DashboardPage() {
   const holdings = valuation.holdings.map((h) => h.holding);
   const costBases = valuation.costBases;
   const dividends = valuation.dividends.map((d) => d.dividend);
-  const totalDividend = sumDecimals(dividends.map((d) => d.amount)).toNumber();
+  const totalDividend = valuation.dividendTotal.total.toNumber();
 
   return (
     <DashboardClient
@@ -64,6 +63,10 @@ export default async function DashboardPage() {
         dividendRecords={dividends.map((d) => ({ date: d.date, amount: Number(d.amount) }))}
         lastPriceUpdate={profile?.last_price_update ?? null}
         dividendCalendar={dividendCalendar}
+        valuationNotice={{
+        excludedHoldingCount: valuation.totals.excludedCount,
+        dividendIncomplete: valuation.dividendTotal.incomplete,
+      }}
       />
   );
 }

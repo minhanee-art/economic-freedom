@@ -14,6 +14,7 @@ import {
   type BuyPlanItem,
   type AnnualPlanItem,
 } from "@/lib/buy-algorithm";
+import { buildBuyRecordGroups } from "@/lib/buy-record";
 import { formatKRW, formatKRWFull, cn } from "@/lib/utils";
 import { getCategoryColor } from "@/lib/colors";
 import { CATEGORIES } from "@/lib/constants";
@@ -323,23 +324,31 @@ export function BuyClient({
     }
 
     const date = new Date().toISOString().split("T")[0];
-    const items = rows.map(({ item, executionPrice, actualCost }) => ({
-      holdingId: item.holding.id,
-      code: item.holding.code,
-      name: item.holding.name,
-      quantity: item.quantity,
-      price: executionPrice,
-      cost: actualCost,
-    }));
+    // 외화 종목은 원화 환산 단가가 아니라 원본 통화 단가로 기록한다(src/lib/buy-record.ts). 통화별로 나눠 보낸다.
+    const built = buildBuyRecordGroups(
+      rows.map(({ item, executionPrice, actualCost }) => ({
+        holding: item.holding,
+        quantity: item.quantity,
+        executionPrice,
+        executionPriceOverridden: executionPriceOverrides[item.holding.id] !== undefined,
+        actualCost,
+      }))
+    );
+    if (!built.ok) {
+      setSaveError({ message: built.error });
+      return false;
+    }
 
-    const res = await fetch("/api/purchases", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, items }),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => null);
-      throw new Error(data?.error ?? "매수 실행 실패");
+    for (const group of built.groups) {
+      const res = await fetch("/api/purchases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(group.currency ? { date, currency: group.currency, items: group.items } : { date, items: group.items }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error ?? "매수 실행 실패");
+      }
     }
     return true;
   }

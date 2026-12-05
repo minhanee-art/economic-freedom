@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { ChildRow, ChildGiftRow, ChildHoldingRow } from "@/lib/queries";
 import { GiftProgressCard } from "@/components/gift/gift-progress-card";
@@ -509,6 +509,11 @@ function HoldingsTab({
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState("");
   const { confirm, dialog } = useConfirmDialog();
+  // 목록 세대: 화면에서 목록을 바꿀 때마다(국내 추가·삭제) 올린다. 재조회는 시작 때 세대를 적어 두고,
+  // 응답이 왔을 때 세대가 바뀌었으면 옛 목록이므로 버리고 다시 받는다.
+  const listVersionRef = useRef(0);
+  // 재조회 번호: 더 나중에 시작한 재조회가 있으면 앞선 재조회 응답은 버린다(나중 것이 적용한다).
+  const reloadSeqRef = useRef(0);
 
   const handleAdd = async () => {
     const lack = missingFields([[Boolean(code.trim()), "종목코드"], [Boolean(name.trim()), "종목명"]]);
@@ -529,6 +534,7 @@ function HoldingsTab({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "추가 실패");
+      listVersionRef.current += 1;
       setHoldings([...holdings.filter((h) => h.code !== data.code), data]);
       setCode("");
       setName("");
@@ -543,14 +549,23 @@ function HoldingsTab({
   };
 
   // 해외 종목은 POST 응답에 평가(valuation)가 없으므로 목록을 다시 받아 원본 통화·원화 평가를 그린다
+  // 늦게 온 응답이 그 사이의 삭제·추가를 옛 목록으로 덮어쓰지 않게, 세대가 바뀌었으면 다시 받는다(최대 3번).
   const reloadHoldings = async () => {
+    const seq = ++reloadSeqRef.current;
     try {
-      const res = await fetch(`/api/children/${childId}/holdings`);
-      if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
-      setHoldings((await res.json()) as ChildHoldingRow[]);
-      setError("");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const startVersion = listVersionRef.current;
+        const res = await fetch(`/api/children/${childId}/holdings`);
+        if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+        const rows = (await res.json()) as ChildHoldingRow[];
+        if (seq !== reloadSeqRef.current) return;
+        if (listVersionRef.current !== startVersion) continue;
+        setHoldings(rows);
+        setError("");
+        return;
+      }
     } catch (err) {
-      setError(failureMessage("보유 종목 목록을 새로고침", err as Error));
+      if (seq === reloadSeqRef.current) setError(failureMessage("보유 종목 목록을 새로고침", err as Error));
     }
   };
 
@@ -565,6 +580,7 @@ function HoldingsTab({
     const res = await fetch(`/api/children/${childId}/holdings/${id}`, { method: "DELETE" });
     if (res.ok) {
       setError("");
+      listVersionRef.current += 1;
       setHoldings(holdings.filter((h) => h.id !== id));
     } else setError(failureMessage(`${target?.name ?? "종목"}을(를) 삭제`, new Error(`서버 응답 ${res.status}`)));
   };
@@ -738,6 +754,13 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [notice, setNotice] = useState("");
+  // 지금 열린 폼의 종목(같은 검색 결과를 다시 골라도 새 객체 — 폼 세대). 저장 응답이 늦게 와도
+  // 그 사이 다른 종목을 골랐거나 검색어를 바꿨으면 현재 선택·검색어를 지우지 않는다.
+  const selectedRef = useRef<ForeignSearchItem | null>(null);
+  const choose = (item: ForeignSearchItem | null) => {
+    selectedRef.current = item;
+    setSelected(item);
+  };
 
   useEffect(() => {
     const q = query.trim();
@@ -780,7 +803,7 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
-          setSelected(null);
+          choose(null);
           setResults([]);
           setSearchError("");
           setNotice("");
@@ -802,7 +825,7 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
                 key={item.quoteCode}
                 type="button"
                 onClick={() => {
-                  setSelected(item);
+                  choose(item);
                   setQuery(`${item.code} ${item.name}`);
                   setResults([]);
                 }}
@@ -825,8 +848,10 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
           displayName={selected.name}
           childId={childId}
           onAdded={async (name) => {
-            setSelected(null);
-            setQuery("");
+            if (selectedRef.current === selected) {
+              choose(null);
+              setQuery("");
+            }
             setNotice(`${name}을(를) 추가했습니다.`);
             await onAdded();
           }}

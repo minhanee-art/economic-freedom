@@ -111,12 +111,12 @@ function route(call: Call) {
   return json({});
 }
 
-function renderChild(foreignWritesEnabled: boolean) {
+function renderChild(foreignWritesEnabled: boolean, initialHoldings: unknown[] = []) {
   rtl.render(
     React.createElement(ChildDetailClient, {
       child: { id: CHILD_ID, name: "첫째", birth_date: "2020-01-01", created_at: "2026-01-01" },
       initialGifts: [],
-      initialHoldings: [],
+      initialHoldings: initialHoldings as never,
       currencies,
       foreignWritesEnabled,
     }),
@@ -225,4 +225,76 @@ test("기존 사용처(childId 없음)는 그대로 POST /api/holdings {instrume
   const post = calls.find((c) => c.url === "/api/holdings")!;
   assert.deepEqual(post.body, { instrument_id: INSTRUMENT_ID, target_pct: 0, shares: "2", avg_price: "200" });
   assert.ok(!calls.some((c) => c.url.includes("/api/children/")));
+});
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+async function pickForeign(query: string) {
+  rtl.fireEvent.change(rtl.screen.getByLabelText("해외 종목 검색"), { target: { value: query } });
+  rtl.fireEvent.click(await rtl.screen.findByRole("button", { name: /AAPL/ }, { timeout: 2000 }));
+  await rtl.waitFor(() => assert.ok(rtl.screen.getByTestId("foreign-holding-form").textContent?.includes("AAPL")));
+}
+
+test("저장 중 다른 종목을 골라 입력하면, 늦게 온 앞 저장 응답이 지금 선택·검색어·입력을 지우지 않는다", async () => {
+  const post = deferred<Response>();
+  handler = (call) =>
+    call.method === "POST" && call.url === `/api/children/${CHILD_ID}/holdings` ? post.promise : route(call);
+  renderChild(true);
+  await pickForeign("애플");
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^보유수량/), { target: { value: "0.5" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^평균단가/), { target: { value: "180.5" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "해외 종목 추가" }));
+  await rtl.waitFor(() => assert.ok(calls.some((c) => c.method === "POST")));
+
+  // A 저장이 끝나기 전에 검색을 바꿔 다시 고르고(B 폼) 수량을 넣는다
+  await pickForeign("AAPL");
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^보유수량/), { target: { value: "3" } });
+
+  post.resolve(json({ id: foreignRow.id, code: "AAPL", name: "애플", currency_code: "USD" }, 201));
+  await rtl.screen.findByText("애플을(를) 추가했습니다.");
+  await rtl.waitFor(() => assert.ok(rtl.screen.queryByTestId("child-foreign-holding")));
+  assert.equal((rtl.screen.getByLabelText("해외 종목 검색") as HTMLInputElement).value, "AAPL 애플");
+  assert.ok(rtl.screen.getByTestId("foreign-holding-form"), "B 폼이 그대로 열려 있다");
+  assert.equal((rtl.screen.getByLabelText(/^보유수량/) as HTMLInputElement).value, "3");
+});
+
+test("추가 뒤 목록 재조회가 늦게 오는 사이 삭제하면, 옛 목록으로 덮어쓰지 않고 다시 받는다", async () => {
+  const krRow = {
+    id: "55555555-0000-4000-8000-000000000001", child_id: CHILD_ID, code: "005930", name: "삼성전자",
+    shares: 1, avg_price: 70000, current_price: 70000, created_at: "2026-01-01", updated_at: "2026-01-01",
+  };
+  const firstGet = deferred<Response>();
+  let gets = 0;
+  handler = (call) => {
+    if (call.url === `/api/children/${CHILD_ID}/holdings/${krRow.id}` && call.method === "DELETE") return json({ ok: true });
+    if (call.url === `/api/children/${CHILD_ID}/holdings` && call.method === "GET") {
+      gets += 1;
+      return gets === 1 ? firstGet.promise : json([foreignRow]);
+    }
+    return route(call);
+  };
+  renderChild(true, [krRow]);
+  await pickForeign("애플");
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^보유수량/), { target: { value: "0.5" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^평균단가/), { target: { value: "180.5" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "해외 종목 추가" }));
+  await rtl.waitFor(() => assert.equal(gets, 1));
+
+  // 재조회가 걸려 있는 동안 국내 종목을 지운다
+  rtl.fireEvent.click(rtl.screen.getByLabelText("삼성전자 종목 삭제"));
+  const confirmDelete = await rtl.screen.findByText("종목 삭제", { selector: "button" });
+  await rtl.act(async () => {
+    rtl.fireEvent.click(confirmDelete);
+  });
+  await rtl.waitFor(() => assert.equal(rtl.screen.queryByLabelText("삼성전자 종목 삭제"), null));
+
+  // 삭제 전에 읽힌 옛 목록이 이제 도착한다
+  firstGet.resolve(json([krRow, foreignRow]));
+  await rtl.waitFor(() => assert.equal(gets, 2, "세대가 바뀌었으니 다시 받는다"));
+  await rtl.waitFor(() => assert.ok(rtl.screen.queryByTestId("child-foreign-holding")));
+  assert.equal(rtl.screen.queryByLabelText("삼성전자 종목 삭제"), null, "지운 종목이 다시 보이지 않는다");
 });

@@ -171,6 +171,9 @@ export async function PATCH(request: Request) {
   const rawBody = await request.json().catch(() => ({}));
   const { id, current_price, target_pct, code, name, shares, avg_price, category, sub_category } = rawBody;
   if (!id) return NextResponse.json({ error: "id 필요" }, { status: 400 });
+  // 표준 형식(하이픈 있는 8-4-4-4-12)이 아닌 id 는 거절한다. PostgreSQL 은 하이픈 없는 UUID·중괄호 UUID 도 같은 값으로
+  // 받으므로, 여기서 거르지 않으면 아래 외화 보유 확인(isUuid)을 건너뛰고 UPDATE 만 실행되는 우회가 생긴다.
+  if (!isUuid(id)) return NextResponse.json({ error: "id 형식이 올바르지 않습니다." }, { status: 400 });
 
   // 외화 보유 보호: 금액·수량·코드를 바꾸는 요청이면 보유 통화를 먼저 읽는다. 외화 보유의 옛 방식 숫자 필드
   // (current_price·shares·avg_price — 원화 정수로 해석되던 값)와 코드 변경은 거절한다. 외화 보유의 수량·평단은
@@ -179,7 +182,7 @@ export async function PATCH(request: Request) {
   const body = (rawBody ?? {}) as Record<string, unknown>;
   let foreign: ReturnType<typeof readHoldingCurrency> | null = null;
   const touchesValues = [current_price, shares, avg_price, code, body.shares_dec, body.avg_price_dec].some((v) => v !== undefined);
-  if (touchesValues && typeof id === "string" && isUuid(id)) {
+  if (touchesValues) {
     const [current] = await sql`
       SELECT h.currency_code, (h.currency_code = mc_legacy_currency_code()) AS legacy, cur.minor_unit
       FROM holdings h JOIN currencies cur ON cur.code = h.currency_code
@@ -201,7 +204,8 @@ export async function PATCH(request: Request) {
     const p = Number(current_price);
     if (!Number.isFinite(p) || p < 0) return NextResponse.json({ error: "current_price는 0 이상이어야 합니다." }, { status: 400 });
     const price = dual(p);
-    queries.push(sql`UPDATE holdings SET current_price = ${price.legacy}, current_price_dec = ${price.dec} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}`);
+    // 이중 보호: 위 확인과 별개로, 원화(기준 통화) 보유만 이 옛 방식 현재가로 바꾼다(외화 보유는 서버 시세 저장으로만).
+    queries.push(sql`UPDATE holdings SET current_price = ${price.legacy}, current_price_dec = ${price.dec} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId} AND currency_code = mc_legacy_currency_code()`);
   }
   if (target_pct !== undefined) {
     const t = Number(target_pct);
@@ -213,7 +217,7 @@ export async function PATCH(request: Request) {
     if (nextCode && !/^[0-9A-Za-z]{1,12}$/.test(nextCode)) {
       return NextResponse.json({ error: "종목코드는 숫자/영문 12자 이하여야 합니다." }, { status: 400 });
     }
-    queries.push(sql`UPDATE holdings SET code = ${nextCode} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}`);
+    queries.push(sql`UPDATE holdings SET code = ${nextCode} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId} AND currency_code = mc_legacy_currency_code()`);
   }
   if (name !== undefined) {
     const nextName = String(name).trim();

@@ -27,10 +27,13 @@ export async function PATCH(
   if (!session) return NextResponse.json({ error: "인증 필요" }, { status: 401 });
   const { id: childId, hid } = await params;
 
+  // 표준 형식이 아닌 id(하이픈 없는 UUID 등)는 거절한다 — PostgreSQL 은 같은 UUID 로 받으므로 외화 확인을 건너뛰는 우회가 된다.
+  if (!isUuid(hid)) return NextResponse.json({ error: "id 형식이 올바르지 않습니다." }, { status: 400 });
+
   const body = await request.json().catch(() => null);
   // 외화(해외 종목) 자녀 보유: 옛 방식 숫자(원화 정수로 해석되던 shares·avgPrice·currentPrice)는 거절하고,
   // 새 필드(sharesDec·avgPriceDec, Decimal 문자열)와 보유 통화(currency)로만 바꾼다. 현재가는 서버가 받는다.
-  if (isUuid(hid)) {
+  {
     const [current] = await sql`
       SELECT ch.currency_code, (ch.currency_code = mc_legacy_currency_code()) AS legacy, cur.minor_unit
       FROM child_holdings ch JOIN currencies cur ON cur.code = ch.currency_code
@@ -61,7 +64,8 @@ export async function PATCH(
         shares_dec = COALESCE(${qty?.dec ?? null}::numeric, shares_dec),
         avg_price_dec = COALESCE(${avg?.dec ?? null}::numeric, avg_price_dec),
         current_price_dec = COALESCE(${price?.dec ?? null}::numeric, current_price_dec)
-    WHERE id = ${hid} AND child_id = ${childId} AND user_id = ${session.userId}
+    -- 이중 보호: 옛 방식 숫자는 원화(기준 통화) 보유에만 쓴다
+    WHERE id = ${hid} AND child_id = ${childId} AND user_id = ${session.userId} AND currency_code = mc_legacy_currency_code()
     RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text
   `;
   if (!row) return NextResponse.json({ error: "종목을 찾을 수 없습니다." }, { status: 404 });

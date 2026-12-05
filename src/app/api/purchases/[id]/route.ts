@@ -17,9 +17,10 @@
 // (매수 항목은 만든 뒤 바뀌지 않는다). 원가의 실제 원화 결제액 합(total_settled_krw)은 NULL(모름)이면 NULL 로 두고,
 // 값이 있어도 이 기록 항목 중 결제액을 모르는 것이 있으면 정확히 뺄 수 없으므로 NULL(모름)로 바꾼다 — 값을 지어내지 않는다.
 //
-// 외화 기록(다중 통화 PR5): 외화 행은 옛 INTEGER 컬럼이 NULL 이다. 검사는 COALESCE(옛 컬럼, 새 컬럼)으로 한다 — 원화 행은
-// 옛 컬럼에 늘 값이 있어(0003 CHECK) 예전과 같은 값을 비교하고, 외화 행은 새 컬럼을 비교한다. 옛 컬럼 갱신은 원래 NULL 이면
-// NULL 로 둔다(외화 행에 근사값을 쓰지 않는다). 원본통화 원가·결제액 합 되돌림 규칙은 원화와 같다(위 설명).
+// 외화 기록(다중 통화 PR5): 외화 행은 옛 INTEGER 컬럼이 NULL 이다. 비교 컬럼은 보유 통화로 고른다 — 원화 행은 옛 컬럼
+// (예전과 같은 값), 외화 행은 새 컬럼. COALESCE(옛, 새) 는 0001 시절 옛 컬럼 0 으로 들어간 외화 행에서 0 을 골라 틀린다.
+// 소수 매수로 체결금액이 0 으로 반올림된 외화 기록은, 남는 수량의 평균원가 몫이 통화 자릿수로 0 일 때 남는 원가 0 을 허용한다.
+// 차감도 같다 — 옛 컬럼은 원화 행에서만 빼고, 외화 행의 옛 컬럼은 건드리지 않는다(근사값을 쓰지 않는다). 원본통화 원가·결제액 합 되돌림 규칙은 원화와 같다(위 설명).
 //
 // 기록 삭제·보유 수량·원가 갱신은 하나의 SQL 문(데이터 변경 CTE)으로 처리해 원자적이다.
 // Neon HTTP 트랜잭션은 앞 쿼리 결과로 분기할 수 없으므로, 검사와 변경을 한 문장에 넣고 행을 FOR UPDATE로 잠근다.
@@ -78,7 +79,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         GROUP BY pi.holding_id
       ),
       locked_h AS (
-        SELECT h.id, h.shares, h.shares_dec
+        SELECT h.id, h.shares, h.shares_dec,
+               (h.currency_code = mc_legacy_currency_code()) AS legacy,
+               (SELECT cur.minor_unit FROM currencies cur WHERE cur.code = h.currency_code) AS minor_unit
         FROM holdings h
         WHERE h.id IN (SELECT holding_id FROM items) AND h.user_id = ${userId} AND h.account_id = ${accountId}
         ORDER BY h.id
@@ -92,8 +95,25 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         ORDER BY cb.holding_id
         FOR UPDATE
       ),
+      -- 비교에 쓸 값: 원화(기준 통화) 보유는 옛 INTEGER 컬럼(예전과 같은 값), 외화 보유는 새 NUMERIC 컬럼.
+      -- COALESCE(옛, 새) 는 0001 시절에 옛 컬럼 0 으로 들어간 외화 행에서 옛 값 0 을 골라 버리므로 쓰지 않는다.
+      cmp AS (
+        SELECT i.holding_id,
+               CASE WHEN h.legacy THEN h.shares::numeric ELSE h.shares_dec END AS h_shares,
+               CASE WHEN h.legacy THEN i.quantity::numeric ELSE i.quantity_dec END AS i_qty,
+               CASE WHEN h.legacy THEN i.cost::numeric ELSE i.cost_dec END AS i_cost,
+               CASE WHEN h.legacy THEN cb.total_shares::numeric ELSE cb.total_shares_dec END AS cb_shares,
+               CASE WHEN h.legacy THEN cb.total_cost::numeric ELSE cb.total_cost_dec END AS cb_cost,
+               -- 외화 보유에서 남는 수량의 평균원가 몫이 통화 자릿수로 0 이면, 남는 원가 0 은 소수 매수 반올림으로 생긴 정상 값이다
+               -- (예: 0.00000001주 × 1달러 = 0.00). 원화 보유는 예전 규칙 그대로.
+               (h.legacy IS FALSE AND cb.total_shares_dec > 0
+                 AND ROUND(cb.total_cost_dec * (cb.total_shares_dec - i.quantity_dec) / cb.total_shares_dec, h.minor_unit) = 0) AS rounding_zero
+        FROM items i
+        LEFT JOIN locked_h h ON h.id = i.holding_id
+        LEFT JOIN locked_cb cb ON cb.holding_id = i.holding_id
+      ),
       plan AS (
-        SELECT i.holding_id, i.code, i.name, i.quantity, i.cost, i.quantity_dec, i.cost_dec,
+        SELECT i.holding_id, h.legacy, i.code, i.name, i.quantity, i.cost, i.quantity_dec, i.cost_dec,
                cb.total_shares_dec - i.quantity_dec AS new_shares,
                CASE WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0 ELSE cb.total_cost_dec - i.cost_dec END AS new_cost,
                CASE WHEN cb.total_settled_krw IS NULL OR i.settled_krw IS NULL THEN NULL
@@ -106,16 +126,15 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
                    WHERE s.holding_id = i.holding_id AND s.user_id = ${userId}
                      AND (s.date >= rec.date OR s.created_at >= rec.created_at)
                  ) THEN 'sold_after'
-                 WHEN h.id IS NULL
-                   OR COALESCE(h.shares::numeric, h.shares_dec) < COALESCE(i.quantity::numeric, i.quantity_dec) THEN 'shares_short'
-                 WHEN cb.holding_id IS NULL
-                   OR COALESCE(cb.total_shares::numeric, cb.total_shares_dec) < COALESCE(i.quantity::numeric, i.quantity_dec)
-                   OR COALESCE(cb.total_cost::numeric, cb.total_cost_dec) < COALESCE(i.cost::numeric, i.cost_dec)
-                   -- 수량이 남는데 원가가 0 이하가 되면 평단이 깨진다
-                   OR (COALESCE(cb.total_shares::numeric, cb.total_shares_dec) > COALESCE(i.quantity::numeric, i.quantity_dec)
-                       AND COALESCE(cb.total_cost::numeric, cb.total_cost_dec) <= COALESCE(i.cost::numeric, i.cost_dec)) THEN 'cost_basis_mismatch'
+                 WHEN h.id IS NULL OR c.h_shares IS NULL OR c.i_qty IS NULL OR c.h_shares < c.i_qty THEN 'shares_short'
+                 WHEN cb.holding_id IS NULL OR c.cb_shares IS NULL OR c.cb_cost IS NULL OR c.i_cost IS NULL
+                   OR c.cb_shares < c.i_qty
+                   OR c.cb_cost < c.i_cost
+                   -- 수량이 남는데 원가가 0 이하가 되면 평단이 깨진다(반올림으로 생긴 정상 0 원가는 제외)
+                   OR (c.cb_shares > c.i_qty AND c.cb_cost <= c.i_cost AND NOT c.rounding_zero) THEN 'cost_basis_mismatch'
                END AS conflict
         FROM items i
+        JOIN cmp c ON c.holding_id = i.holding_id
         LEFT JOIN locked_h h ON h.id = i.holding_id
         LEFT JOIN locked_cb cb ON cb.holding_id = i.holding_id
       ),
@@ -124,15 +143,16 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       ),
       upd_h AS (
         UPDATE holdings h
-        SET shares = h.shares - p.quantity, shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
+        -- 옛 컬럼은 원화 보유에서만 뺀다(외화 행은 새 컬럼만 — 옛 값은 건드리지 않는다)
+        SET shares = CASE WHEN p.legacy THEN h.shares - p.quantity ELSE h.shares END, shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND h.id = p.holding_id AND h.user_id = ${userId} AND h.account_id = ${accountId}
         RETURNING h.id, h.shares, h.shares_dec
       ),
       upd_cb AS (
         UPDATE cost_basis cb
-        SET total_shares = CASE WHEN cb.total_shares IS NULL THEN NULL ELSE p.new_shares END, total_shares_dec = p.new_shares,
-            total_cost = CASE WHEN cb.total_cost IS NULL THEN NULL ELSE p.new_cost END, total_cost_dec = p.new_cost,
+        SET total_shares = CASE WHEN p.legacy THEN p.new_shares ELSE cb.total_shares END, total_shares_dec = p.new_shares,
+            total_cost = CASE WHEN p.legacy THEN p.new_cost ELSE cb.total_cost END, total_cost_dec = p.new_cost,
             total_settled_krw = p.new_krw,
             updated_at = NOW()
         FROM plan p, ok

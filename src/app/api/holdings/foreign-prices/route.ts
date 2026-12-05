@@ -11,12 +11,16 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { fetchNaverWorldQuotes } from "@/lib/naver-world-price";
-import { PRICE_SCALE } from "@/lib/foreign-write";
+import { FOREIGN_WRITES_DISABLED_MESSAGE, foreignWritesEnabled, PRICE_SCALE } from "@/lib/foreign-write";
 import { roundTo, toDecimalString } from "@/lib/money";
 
 export async function POST(request: Request) {
   const session = await getRequestSession(request);
   if (!session) return NextResponse.json({ error: "인증 필요" }, { status: 401 });
+  // 기능 플래그 OFF(또는 0003 미적용)면 시세를 받지도, 아무 행도 바꾸지도 않는다.
+  if (!(await foreignWritesEnabled())) {
+    return NextResponse.json({ error: FOREIGN_WRITES_DISABLED_MESSAGE, code: "foreign_writes_disabled" }, { status: 409 });
+  }
   const selected = await selectRequestAccount(request, session.userId);
   if (!selected.ok) return selected.response;
   const accountId = selected.accountId;

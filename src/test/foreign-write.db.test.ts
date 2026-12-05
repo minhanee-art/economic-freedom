@@ -434,6 +434,45 @@ test("플래그 ON: 외화 매수 기록 삭제는 원본통화 원가·결제�
   await assertForeignLegacyNull("매수 삭제");
 });
 
+test("플래그 ON: 체결금액이 0.00 으로 반올림된 소수 매수 기록도 삭제된다(원가 부족 409 아님)", { skip }, async () => {
+  flagOn();
+  const { id: b } = await createForeignHolding("SCHD.K");
+  const buy = async (date: string) => {
+    const body = await call(`매수 ${date}`, purchasesRoute.POST(post("/purchases", {
+      date, currency: "USD", items: [{ holdingId: b, quantity: "0.00000001", price: "1" }],
+    })), 201);
+    return String(body.recordId);
+  };
+  await buy("2026-11-01");
+  const r2 = await buy("2026-11-02");
+  assert.deepEqual(await cb(b), {
+    total_cost: null, total_shares: null, total_cost_dec: "0.0000", total_shares_dec: "0.00000002", total_settled_krw: null, currency_code: "USD",
+  });
+  await call("삭제", purchaseDeleteRoute.DELETE(authRequest("DELETE", { url: `${URL_BASE}/purchases/${r2}` }), { params: Promise.resolve({ id: r2 }) }), 200);
+  assert.deepEqual(await cb(b), {
+    total_cost: null, total_shares: null, total_cost_dec: "0.0000", total_shares_dec: "0.00000001", total_settled_krw: null, currency_code: "USD",
+  });
+  assert.equal((await one("SELECT shares_dec::text FROM holdings WHERE id = $1", [b])).shares_dec, "0.00000001");
+  await assertForeignLegacyNull("반올림 0 원가 삭제");
+});
+
+test("플래그 ON: 매수 삭제는 외화 행을 새 컬럼으로 비교·차감한다(0001 시절 옛 컬럼 0 이 남은 외화 행)", { skip }, async () => {
+  flagOn();
+  const { id: b } = await createForeignHolding("SCHD.K");
+  const body = await call("매수", purchasesRoute.POST(post("/purchases", {
+    date: "2026-11-01", currency: "USD", items: [{ holdingId: b, quantity: "1.5", price: "28" }],
+  })), 201);
+  const r = String(body.recordId);
+  // 0001 시절 손으로 넣은 외화 행처럼 옛 INTEGER 컬럼이 0 이다 — COALESCE(옛, 새) 면 0 을 골라 '수량 부족'으로 거절됐다
+  await db.pool.query("UPDATE holdings SET shares = 0 WHERE id = $1", [b]);
+  await db.pool.query("UPDATE cost_basis SET total_shares = 0, total_cost = 0 WHERE holding_id = $1", [b]);
+  await call("삭제", purchaseDeleteRoute.DELETE(authRequest("DELETE", { url: `${URL_BASE}/purchases/${r}` }), { params: Promise.resolve({ id: r }) }), 200);
+  assert.deepEqual(await cb(b), {
+    total_cost: 0, total_shares: 0, total_cost_dec: "0.0000", total_shares_dec: "0.00000000", total_settled_krw: null, currency_code: "USD",
+  }, "새 컬럼만 차감하고 외화 행의 옛 값은 건드리지 않는다");
+  assert.deepEqual(await one("SELECT shares, shares_dec::text FROM holdings WHERE id = $1", [b]), { shares: 0, shares_dec: "0.00000000" });
+});
+
 test("플래그 ON: 한 매수 기록 안 통화 혼합은 거절, 원화 매수는 예전 그대로", { skip }, async () => {
   flagOn();
   const { id: usd } = await createForeignHolding("AAPL.O");
@@ -485,6 +524,32 @@ test("구버전 앱 보호: 외화 보유에 옛 방식 숫자(현재가·수량
   delete process.env[FLAG];
   await call("플래그 OFF 매수", tradesRoute.POST(post("/trades", { holdingId: a, action: "buy", quantity: "1", price: "200", currency: "USD" })), 409);
   await call("플래그 OFF PATCH current_price", holdingsRoute.PATCH(patch("/holdings", { id: a, current_price: 1 })), 409);
+});
+
+test("구버전 앱 보호: 하이픈 없는·중괄호 UUID 같은 비표준 id 는 400 — 외화 보유 현재가 보호를 우회하지 못한다(플래그 OFF·ON)", { skip }, async () => {
+  flagOn();
+  const { id: a } = await createForeignHolding("AAPL.O", { shares: "1", avg_price: "200" });
+  const created = await call("자녀 외화 보유", childHoldingsRoute.POST(post(`/children/${CHILD}/holdings`, { instrumentId: (await one("SELECT instrument_id FROM holdings WHERE id = $1", [a])).instrument_id, shares: "0.5", avgPrice: "180.5" }), childParams()), 201);
+  const hid = String(created.id);
+  const snapshot = async () => ({
+    h: await one("SELECT shares, current_price, shares_dec::text, current_price_dec::text, code FROM holdings WHERE id = $1", [a]),
+    c: await one("SELECT shares, current_price, shares_dec::text, current_price_dec::text FROM child_holdings WHERE id = $1", [hid]),
+  });
+  const before = await snapshot();
+  for (const flag of ["ON", "OFF"]) {
+    if (flag === "OFF") delete process.env[FLAG];
+    for (const [form, id] of [["하이픈 없음", a.replaceAll("-", "")], ["중괄호", `{${a}}`], ["대문자 하이픈 없음", a.replaceAll("-", "").toUpperCase()]]) {
+      await call(`${flag} ${form} current_price`, holdingsRoute.PATCH(patch("/holdings", { id, current_price: 300000 })), 400);
+      await call(`${flag} ${form} code`, holdingsRoute.PATCH(patch("/holdings", { id, code: "AAPL2" })), 400);
+    }
+    const childId = hid.replaceAll("-", "");
+    await call(`${flag} 자녀 하이픈 없음`, childHoldingRoute.PATCH(patch(`/children/${CHILD}/holdings/${childId}`, { currentPrice: 300000 }), childParams(childId)), 400);
+    // 표준 id 는 예전처럼 외화 보유에서 409
+    await call(`${flag} 표준 id current_price`, holdingsRoute.PATCH(patch("/holdings", { id: a, current_price: 300000 })), 409);
+    await call(`${flag} 자녀 표준 id`, childHoldingRoute.PATCH(patch(`/children/${CHILD}/holdings/${hid}`, { currentPrice: 300000 }), childParams(hid)), 409);
+  }
+  assert.deepEqual(await snapshot(), before, "외화 보유 값은 바뀌지 않았다");
+  await assertForeignLegacyNull("비표준 id");
 });
 
 test("플래그 ON: 외화 보유 수량·평단 직접 수정은 shares_dec·avg_price_dec 와 보유 통화로", { skip }, async () => {
@@ -580,6 +645,19 @@ test("플래그 ON: 서버가 외화 보유·자녀 외화 보유 현재가를 �
   const k = await one("SELECT current_price, current_price_dec::text FROM holdings WHERE id = $1", [krwBody.id]);
   assert.deepEqual(k, { current_price: 40000, current_price_dec: "40000.000000" }, "원화 보유는 건드리지 않는다");
   await assertForeignLegacyNull("시세 저장");
+});
+
+test("플래그 OFF: 서버 외화 시세 저장은 거절하고 아무것도 바꾸지 않는다(시세도 조회하지 않는다)", { skip }, async () => {
+  flagOn();
+  const { id: a, instrument } = await createForeignHolding("AAPL.O", { shares: "1", avg_price: "200" });
+  const child = await call("자녀 외화 보유", childHoldingsRoute.POST(post(`/children/${CHILD}/holdings`, { instrumentId: instrument.id, shares: "0.5", avgPrice: "180.5" }), childParams()), 201);
+  delete process.env[FLAG];
+  QUOTES["AAPL.O"] = { price: "215.257" };
+  fetched.length = 0;
+  await call("현재가 갱신(OFF)", foreignPricesRoute.POST(post("/holdings/foreign-prices", {})), 409);
+  assert.equal(fetched.length, 0, "시세 출처를 부르지 않는다");
+  assert.equal((await one("SELECT current_price_dec::text FROM holdings WHERE id = $1", [a])).current_price_dec, "210.500000");
+  assert.equal((await one("SELECT current_price_dec::text FROM child_holdings WHERE id = $1", [child.id])).current_price_dec, "210.500000");
 });
 
 test("플래그 ON: 자녀 계좌 외화 보유 — 소수 수량, 옛 방식 숫자 수정 거절, 같은 코드 원화 덮어쓰기 거절", { skip }, async () => {

@@ -203,6 +203,17 @@ test("POST: 같은 계좌에 같은 종목코드가 있으면 409", async () => 
   assert.match((await readJson<{ error: string }>(response)).error, /이미/);
 });
 
+const H1 = "11111111-1111-4111-8111-111111111111";
+const H_OTHER = "22222222-2222-4222-8222-222222222222";
+
+test("PATCH: 하이픈 없는·중괄호 UUID 같은 비표준 id 는 DB 를 보지 않고 400", async () => {
+  for (const id of [H1.replaceAll("-", ""), `{${H1}}`, "h1"]) {
+    const response = await route.PATCH(jsonRequest("PATCH", { id, current_price: 1000 }));
+    assert.equal(response.status, 400, id);
+  }
+  assert.equal(db.find("holdings").length, 0);
+});
+
 test("PATCH: id가 없으면 400", async () => {
   const response = await route.PATCH(jsonRequest("PATCH", { current_price: 1000 }));
   assert.equal(response.status, 400);
@@ -210,31 +221,31 @@ test("PATCH: id가 없으면 400", async () => {
 });
 
 test("PATCH: 목표 비중 범위를 벗어나면 400", async () => {
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h1", target_pct: 101 }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, target_pct: 101 }));
   assert.equal(response.status, 400);
 });
 
 test("PATCH: 종목코드 형식이 틀리면 400", async () => {
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h1", code: "3050-50!" }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, code: "3050-50!" }));
   assert.equal(response.status, 400);
   assert.match((await readJson<{ error: string }>(response)).error, /종목코드/);
 });
 
 test("PATCH: 수량을 0으로 바꾸면 원가를 지운다", async () => {
   db.setHandler((query) => {
-    if (query.includes("RETURNING id")) return [{ id: "h1" }];
-    if (query.includes("FROM holdings")) return [{ id: "h1", shares: 0 }];
+    if (query.includes("RETURNING id")) return [{ id: H1 }];
+    if (query.includes("FROM holdings")) return [{ id: H1, shares: 0 }];
     return [];
   });
 
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h1", shares: 0 }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, shares: 0 }));
   assert.equal(response.status, 200);
   assert.equal(db.find("DELETE FROM cost_basis").length, 1);
   assert.equal(db.find("INSERT INTO cost_basis").length, 0);
 });
 
 test("PATCH: 수량이 있는데 평균단가가 0이면 400", async () => {
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h1", shares: 3, avg_price: 0 }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, shares: 3, avg_price: 0 }));
   assert.equal(response.status, 400);
   assert.match((await readJson<{ error: string }>(response)).error, /평균단가/);
   assert.equal(db.find("<transaction>").length, 0);
@@ -243,14 +254,14 @@ test("PATCH: 수량이 있는데 평균단가가 0이면 400", async () => {
 test("PATCH: 계좌에 없는 종목이면 404", async () => {
   db.setHandler(() => []);
 
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h-other", shares: 3, avg_price: 100 }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H_OTHER, shares: 3, avg_price: 100 }));
   assert.equal(response.status, 404);
 });
 
 test("PATCH: 평균단가만 보내면 수량을 읽어 되쓰지 않고 한 문장으로 원가만 다시 계산한다", async () => {
-  db.setHandler((query) => (query.includes("WITH h AS") ? [{ found: 1, shares: 7 }] : query.includes("FROM holdings") ? [{ id: "h1", shares: 7 }] : []));
+  db.setHandler((query) => (query.includes("WITH h AS") ? [{ found: 1, shares: 7 }] : query.includes("FROM holdings") ? [{ id: H1, shares: 7 }] : []));
 
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h1", avg_price: 1200 }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, avg_price: 1200 }));
   assert.equal(response.status, 200);
 
   assert.equal(db.find("UPDATE holdings SET shares").length, 0, "shares 를 다시 쓰지 않는다");
@@ -266,28 +277,28 @@ test("PATCH: 평균단가만 보내면 수량을 읽어 되쓰지 않고 한 문
 test("PATCH: 평균단가만 보냈는데 종목이 없으면 404", async () => {
   db.setHandler((query) => (query.includes("WITH h AS") ? [{ found: 0, shares: 0 }] : []));
 
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h-other", avg_price: 1200 }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H_OTHER, avg_price: 1200 }));
   assert.equal(response.status, 404);
 });
 
 test("PATCH: 평균단가만 0으로 보내면 수량이 있을 때 400, 아무 것도 쓰지 않는다", async () => {
   db.setHandler((query) => (query.includes("SELECT shares FROM holdings") ? [{ shares: 5 }] : []));
 
-  const response = await route.PATCH(jsonRequest("PATCH", { id: "h1", name: "새 이름", avg_price: 0 }));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, name: "새 이름", avg_price: 0 }));
   assert.equal(response.status, 400);
   assert.equal(db.find("<transaction>").length, 0);
 });
 
 test("PATCH: 여러 필드를 보내면 한 트랜잭션으로 묶고, 검증 실패 시 하나도 쓰지 않는다", async () => {
-  db.setHandler((query) => (query.includes("FROM holdings") ? [{ id: "h1" }] : []));
+  db.setHandler((query) => (query.includes("FROM holdings") ? [{ id: H1 }] : []));
 
-  const ok = await route.PATCH(jsonRequest("PATCH", { id: "h1", current_price: 1000, target_pct: 10, name: "새 이름" }));
+  const ok = await route.PATCH(jsonRequest("PATCH", { id: H1, current_price: 1000, target_pct: 10, name: "새 이름" }));
   assert.equal(ok.status, 200);
   const [tx] = db.find("<transaction>");
   assert.equal((tx.values as unknown[]).length, 3);
 
   db.reset();
-  const bad = await route.PATCH(jsonRequest("PATCH", { id: "h1", current_price: 1000, name: "  " }));
+  const bad = await route.PATCH(jsonRequest("PATCH", { id: H1, current_price: 1000, name: "  " }));
   assert.equal(bad.status, 400);
   assert.equal(db.find("<transaction>").length, 0, "트랜잭션을 시작하지 않으므로 앞 필드도 반영되지 않는다");
 });

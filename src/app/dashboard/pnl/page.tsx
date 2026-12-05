@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { loadAccountValuation } from "@/lib/valuation-data";
 import { toFxSnapshotFields, toValuationTotalsFields } from "@/lib/valuation";
-import { listCurrencies } from "@/lib/read-contract";
+import { loadClientConfig } from "@/lib/read-contract";
 import { sql } from "@/lib/db";
 import { NoHoldingsState } from "@/components/portfolio/no-holdings-state";
 import { PnLClient } from "./pnl-client";
@@ -19,11 +19,11 @@ export default async function PnLPage() {
   const userId = session.userId;
   const accountId = await getActivePortfolioAccountId(userId);
 
-  const [valuation, purchaseRecords, currencies] = await Promise.all([
+  const [valuation, purchaseRecords, clientConfig] = await Promise.all([
     // 새 컬럼·환율로 평가 — current_price/total_cost 는 원화 환산값(원화 보유는 원래 값), 배당 amount 도 원화
     loadAccountValuation(userId, accountId, { dividends: true }),
     sql`SELECT id, user_id, account_id, total_spent, total_value_after, fx_missing, date::text, created_at::text FROM purchase_records WHERE user_id = ${userId} AND account_id = ${accountId} ORDER BY date ASC`,
-    listCurrencies().catch(() => []),
+    loadClientConfig(),
   ]);
   const holdings = valuation.holdings.map((h) => h.holding);
   const costBases = valuation.costBases;
@@ -56,8 +56,9 @@ export default async function PnLPage() {
         // 다중 통화: 손익 분리 합계·평가에 쓴 환율(기준 시각·상태)·통화 자릿수
         totals: toValuationTotalsFields(valuation.totals),
         fxRates: valuation.fx.map(toFxSnapshotFields),
-        currencies,
+        currencies: clientConfig.currencies,
       }}
+      foreignWritesEnabled={clientConfig.foreign_writes_enabled}
     />
   );
 }

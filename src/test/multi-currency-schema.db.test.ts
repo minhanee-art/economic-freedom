@@ -163,7 +163,7 @@ test("옛 API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼
   assert.equal(Number(mismatches.n), 0);
 });
 
-test("API 응답 형식은 그대로다(새 컬럼이 섞이지 않는다)", { skip }, async () => {
+test("API 응답 형식: 기존 필드는 그대로이고, 새 컬럼은 날것으로 섞이지 않고 계약(docs/multi-currency-api.md)의 필드만 뒤에 붙는다", { skip }, async () => {
   await createHoldingViaApi("069500", 2, 30000, 31000);
 
   const holdings = (await (await holdingsRoute.GET(authRequest("GET", { url: "https://pension.test/api/holdings" }))).json()) as Record<string, unknown>[];
@@ -171,6 +171,8 @@ test("API 응답 형식은 그대로다(새 컬럼이 섞이지 않는다)", { s
   assert.deepEqual(Object.keys(holdings[0]), [
     "id", "user_id", "code", "name", "category", "sub_category", "current_price", "shares", "target_pct",
     "expense_ratio", "created_at", "updated_at", "account_id",
+    // 다중 통화 조회 계약(추가 필드)
+    "currency", "instrument_id", "valuation",
   ]);
   assert.equal(holdings[0].shares, 2);
   assert.equal(holdings[0].target_pct, "0.00");
@@ -180,6 +182,8 @@ test("API 응답 형식은 그대로다(새 컬럼이 섞이지 않는다)", { s
   };
   assert.deepEqual(Object.keys(purchases.records[0].purchase_items[0]), [
     "id", "record_id", "holding_id", "code", "name", "quantity", "price_at_purchase", "cost",
+    // 다중 통화 조회 계약(추가 필드)
+    "currency", "quantity_dec", "price_dec", "amount_dec", "fx_rate", "settled_krw", "fee", "fx_source",
   ]);
   assert.equal(purchases.records[0].purchase_items[0].cost, 60000);
 });

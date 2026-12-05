@@ -6,7 +6,7 @@ import { getSession } from "@/lib/session";
 import { getProfile, getDividendCalendar } from "@/lib/queries";
 import { loadAccountValuation } from "@/lib/valuation-data";
 import { toFxSnapshotFields, toValuationTotalsFields } from "@/lib/valuation";
-import { listCurrencies } from "@/lib/read-contract";
+import { loadClientConfig } from "@/lib/read-contract";
 import { getOnboardingFacts } from "@/lib/onboarding";
 import {
   buildOnboardingSteps,
@@ -25,7 +25,7 @@ export default async function DashboardPage() {
   if (!session) redirect("/login");
   const userId = session.userId;
 
-  const [valuation, profile, dividendCalendar, onboardingFacts, cookieStore, currencies] = await Promise.all([
+  const [valuation, profile, dividendCalendar, onboardingFacts, cookieStore, clientConfig] = await Promise.all([
     // 새 컬럼·환율로 평가 — current_price/total_cost 는 원화 환산값(원화 보유는 원래 값), 배당 amount 도 원화
     loadAccountValuation(userId, undefined, { dividends: true }),
     getProfile(userId),
@@ -33,7 +33,7 @@ export default async function DashboardPage() {
     // 안내를 못 그려도 홈은 떠야 한다
     getOnboardingFacts(userId).catch(() => null),
     cookies(),
-    listCurrencies().catch(() => []),
+    loadClientConfig(),
   ]);
   const guideHidden = cookieStore.get(ONBOARDING_HIDDEN_COOKIE)?.value === "1";
   const complete = onboardingFacts !== null && isOnboardingComplete(onboardingFacts);
@@ -72,8 +72,9 @@ export default async function DashboardPage() {
         // 다중 통화: 손익 분리 합계·평가에 쓴 환율(기준 시각·상태)·통화 자릿수
         totals: toValuationTotalsFields(valuation.totals),
         fxRates: valuation.fx.map(toFxSnapshotFields),
-        currencies,
+        currencies: clientConfig.currencies,
       }}
+      foreignWritesEnabled={clientConfig.foreign_writes_enabled}
       />
   );
 }

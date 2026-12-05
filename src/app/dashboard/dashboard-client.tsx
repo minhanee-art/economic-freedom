@@ -19,10 +19,13 @@ import { HomeStatus } from "@/components/portfolio/home-status";
 import type { DividendCalendarRow } from "@/lib/queries";
 import { CATEGORIES } from "@/lib/constants";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
+import { CurrencyModeToggle, FxStatusNote, isForeignValuation, MoneyProvider } from "@/components/portfolio/money";
 
 interface Props {
   /** 환율이 없어 합계에서 뺀 외화 보유·배당(있을 때만 안내) */
   valuationNotice?: ValuationNoticeData;
+  /** 외화 입력(해외 종목 추가·외화 시세 갱신)이 열렸는지 — 서버 플래그 */
+  foreignWritesEnabled?: boolean;
   initialHoldings: Holding[];
   initialCostBases: CostBasis[];
   monthlyBudget: number;
@@ -86,6 +89,7 @@ export function DashboardClient({
   dividendCalendar,
   firstRun,
   valuationNotice,
+  foreignWritesEnabled = false,
 }: Props) {
   const [holdings, setLocalHoldings] = useState(initialHoldings);
   const [costBases, setCostBases] = useState(initialCostBases);
@@ -150,28 +154,42 @@ export function DashboardClient({
     setRefreshResult("");
 
     try {
-      const codes = holdings.map((h) => h.code);
-      const res = await fetch("/api/prices", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codes }),
-      });
-
-      if (!res.ok) throw new Error("API 호출 실패");
-
-      const { prices, errors } = (await res.json()) as {
-        prices: Record<string, number>;
-        errors: string[];
-      };
+      // 원화 보유만 /api/prices(국내 시세) → PATCH 로 저장한다. 외화 보유는 서버가 원본 통화 시세를 받아 저장한다
+      // (POST /api/holdings/foreign-prices — 외화 입력이 열렸을 때만). 외화 보유가 없으면 예전과 같은 요청만 나간다.
+      const domestic = holdings.filter((h) => !isForeignValuation(h.valuation));
+      const foreignCount = holdings.length - domestic.length;
+      let foreignUpdated = 0;
+      if (foreignCount > 0 && foreignWritesEnabled) {
+        const fres = await fetch("/api/holdings/foreign-prices", { method: "POST" }).catch(() => null);
+        const fdata = fres?.ok ? await fres.json().catch(() => null) : null;
+        foreignUpdated = Number(fdata?.updated?.holdings ?? 0);
+      }
+      let prices: Record<string, number> = {};
+      let errors: string[] = [];
+      if (domestic.length > 0) {
+        const res = await fetch("/api/prices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ codes: domestic.map((h) => h.code) }),
+        });
+        if (!res.ok) throw new Error("API 호출 실패");
+        ({ prices, errors } = (await res.json()) as { prices: Record<string, number>; errors: string[] });
+      }
 
       const updatedCodes = Object.keys(prices);
+      if (updatedCodes.length === 0 && foreignUpdated > 0) {
+        await fetch("/api/settings/price-update", { method: "POST" });
+        setRefreshResult(`해외 종목 ${foreignUpdated}개 시세 업데이트 완료`);
+        router.refresh();
+        return;
+      }
       if (updatedCodes.length === 0) {
         setRefreshResult("시세 조회 실패 — 잠시 후 다시 시도해주세요");
         setIsRefreshing(false);
         return;
       }
 
-      const updatePromises = holdings
+      const updatePromises = domestic
         .filter((h) => prices[h.code] && prices[h.code] !== h.current_price)
         .map((h) =>
           fetch("/api/holdings", {
@@ -185,13 +203,13 @@ export function DashboardClient({
       await fetch("/api/settings/price-update", { method: "POST" });
 
       const updatedHoldings = holdings.map((h) =>
-        prices[h.code] ? { ...h, current_price: prices[h.code] } : h
+        prices[h.code] && !isForeignValuation(h.valuation) ? { ...h, current_price: prices[h.code] } : h
       );
       setLocalHoldings(updatedHoldings);
 
       const failCount = errors.length;
       setRefreshResult(
-        `${updatedCodes.length}개 종목 시세 업데이트 완료${
+        `${updatedCodes.length + foreignUpdated}개 종목 시세 업데이트 완료${
           failCount > 0 ? ` (${failCount}개 실패)` : ""
         }`
       );
@@ -203,7 +221,7 @@ export function DashboardClient({
       setIsRefreshing(false);
       setTimeout(() => setRefreshResult(""), 4000);
     }
-  }, [holdings, router]);
+  }, [holdings, router, foreignWritesEnabled]);
 
   // 마지막 업데이트가 1일 이상 지났으면 자동 새로고침
   useEffect(() => {
@@ -380,6 +398,16 @@ export function DashboardClient({
     [router]
   );
 
+  // 해외 종목은 추가 폼이 등록·저장까지 하고(원본 통화 값), 화면은 서버 평가를 다시 받는다
+  const handleForeignHoldingAdded = useCallback(
+    (name: string) => {
+      setRefreshResult(`${name} 종목을 추가했습니다.`);
+      router.refresh();
+      setTimeout(() => setRefreshResult(""), 6000);
+    },
+    [router]
+  );
+
   const handleDeleteHolding = useCallback(
     async (holdingId: string) => {
       const targetHolding = holdings.find((h) => h.id === holdingId);
@@ -494,7 +522,15 @@ export function DashboardClient({
 
   const upcomingDividends = upcomingDividendSchedule(dividendCalendar, todayKey ?? "9999-12-31");
 
+  // 외화 보유가 있을 때만 원본 통화 보기·손익 3분할·환율 안내를 보인다(원화만 있으면 예전 화면 그대로)
+  const hasForeign = holdingsWithPnL.some((h) => isForeignValuation(h.valuation));
+  const totalsSplit = hasForeign && valuationNotice?.totals
+    ? { price: valuationNotice.totals.total_price_pnl_krw, fx: valuationNotice.totals.total_fx_pnl_krw, feeOther: valuationNotice.totals.total_fee_other_krw }
+    : undefined;
+  const staleFx = hasForeign ? valuationNotice?.fxRates?.find((fx) => fx.status !== "unavailable" && (fx.is_stale || fx.status === "stored")) : undefined;
+
   return (
+    <MoneyProvider currencies={valuationNotice?.currencies} foreignWritesEnabled={foreignWritesEnabled}>
     <div className="space-y-5 md:space-y-6">
       <ValuationNotice notice={valuationNotice} />
       {refreshResult && (
@@ -514,6 +550,12 @@ export function DashboardClient({
 
       {firstRun}
 
+      {hasForeign && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CurrencyModeToggle show />
+          {staleFx && <FxStatusNote status={staleFx.status} asOf={staleFx.as_of} isStale />}
+        </div>
+      )}
       <SummaryHeader
         totalValue={totalValue}
         totalCost={totalCost}
@@ -523,6 +565,8 @@ export function DashboardClient({
         isRefreshing={isRefreshing}
         dividendYields={dividendYields}
         dailyChange={dailyChange}
+        pnlSplit={totalsSplit}
+        partialTotal={Boolean(valuationNotice && valuationNotice.excludedHoldingCount > 0)}
       />
 
       <ReturnSummaryCard
@@ -566,8 +610,10 @@ export function DashboardClient({
         onHoldingDetailsChange={handleHoldingDetailsChange}
         savingTargetPctId={savingTargetPctId}
         savingCategoryTarget={savingCategoryTarget}
+        onForeignHoldingAdded={handleForeignHoldingAdded}
       />
     </div>
+    </MoneyProvider>
   );
 }
 

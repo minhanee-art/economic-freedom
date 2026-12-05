@@ -9,6 +9,9 @@ import { CATEGORIES } from "@/lib/constants";
 import { inferHoldingClassification } from "@/lib/holding-classification";
 import { StatusLine } from "@/components/dashboard/status-line";
 import { InfoTip } from "@/components/ui/info-tip";
+import Link from "next/link";
+import { FxStatusNote, isForeignValuation, PnlSplit, useMoney } from "@/components/portfolio/money";
+import { formatMoney, formatMoneyOrUnknown, formatQuantity, formatUnitPrice } from "@/lib/currency-format";
 
 interface HoldingCardProps {
   holding: HoldingWithPnL;
@@ -59,6 +62,11 @@ export function HoldingCard({
   onHoldingDetailsChange,
   isSavingTargetPct = false,
 }: HoldingCardProps) {
+  const { mode, currencies } = useMoney();
+  // 외화 보유: 금액은 서버 평가값(valuation)으로 보인다. 원본 통화 보기면 그 통화로, 원화 보기면 원화 환산으로.
+  const fv = isForeignValuation(h.valuation) ? h.valuation : null;
+  const showOriginal = fv !== null && mode === "original";
+  const fxMissing = fv !== null && !fv.valuation_included;
   const diff = h.actual_pct - h.target_pct;
   const showDiff = h.target_pct > 0 && Math.abs(diff) >= 3;
   const hasPnL = h.total_cost > 0;
@@ -309,10 +317,28 @@ export function HoldingCard({
             </div>
           </div>
           <div className="sm:text-right">
-            <p className="text-sm font-semibold tabular-nums">{formatKRW(h.current_value)}</p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-              {Number(h.shares).toLocaleString()}주 × {formatKRWFull(h.current_price)}
-            </p>
+            {fv ? (
+              <>
+                <p className="text-sm font-semibold tabular-nums" data-testid="holding-value">
+                  {showOriginal
+                    ? formatMoney(fv.market_value_original, fv.currency_code, currencies)
+                    : fxMissing
+                      ? "환율 없음"
+                      : formatKRW(h.current_value)}
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  {formatQuantity(fv.shares_dec)}주 × {formatUnitPrice(fv.current_price_original, fv.currency_code, currencies)}
+                </p>
+                <FxStatusNote status={fv.fx_status} asOf={fv.fx_as_of} isStale={fv.fx_is_stale} />
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-semibold tabular-nums">{formatKRW(h.current_value)}</p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  {Number(h.shares).toLocaleString()}주 × {formatKRWFull(h.current_price)}
+                </p>
+              </>
+            )}
           </div>
         </div>
 
@@ -320,7 +346,11 @@ export function HoldingCard({
           <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
             <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">평균단가</p>
             <p className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
-              {avgPrice > 0 ? formatKRWFull(avgPrice) : "-"}
+              {fv
+                ? fv.avg_price_original === null
+                  ? "-"
+                  : formatUnitPrice(fv.avg_price_original, fv.currency_code, currencies)
+                : avgPrice > 0 ? formatKRWFull(avgPrice) : "-"}
             </p>
           </div>
           <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
@@ -340,16 +370,31 @@ export function HoldingCard({
                 ? "text-zinc-500 dark:text-zinc-400"
                 : pnlTextClass(h.profit_loss)
             }`}>
-              {hasPnL ? formatPnlKRW(h.profit_loss) : "-"}
+              {fxMissing ? "환율 없음" : hasPnL ? formatPnlKRW(h.profit_loss) : "-"}
             </p>
           </div>
           <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
             <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">현재가</p>
             <p className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
-              {formatKRWFull(h.current_price)}
+              {fv
+                ? showOriginal || fxMissing
+                  ? formatUnitPrice(fv.current_price_original, fv.currency_code, currencies)
+                  : formatKRWFull(h.current_price)
+                : formatKRWFull(h.current_price)}
             </p>
           </div>
         </div>
+        {fv && hasPnL && !fxMissing && (
+          <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
+            <p className="mb-0.5 text-xs font-bold text-zinc-500 dark:text-zinc-400">손익 나누어 보기 (원)</p>
+            <PnlSplit parts={{ price: fv.price_pnl_krw, fx: fv.fx_pnl_krw, feeOther: fv.fee_other_krw }} />
+            {showOriginal && (
+              <p className="mt-0.5 text-xs text-ink-mute tabular-nums">
+                원가 {formatMoneyOrUnknown(fv.total_cost_original, fv.currency_code, currencies)}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* 목표 비중 vs 현재 보유 비중 */}
         <div className="border border-zinc-100 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
@@ -436,6 +481,11 @@ export function HoldingCard({
           )}
         </div>
 
+        {fv ? (
+          <p className="border-t border-zinc-100 pt-3 text-xs text-ink-mute dark:border-zinc-800" data-testid="foreign-trade-note">
+            해외 종목의 매수는 <Link href="/dashboard/history" className="font-semibold text-brand underline">매수 기록</Link> 화면에서 원본 통화·환율과 함께 기록합니다.
+          </p>
+        ) : (
         <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800">
           <div className="flex flex-wrap gap-2">
             <button
@@ -659,6 +709,7 @@ export function HoldingCard({
             <StatusLine className="mt-2" ok={tradeStatus.includes("완료")} message={tradeStatus} />
           )}
         </div>
+        )}
       </div>
     </div>
   );

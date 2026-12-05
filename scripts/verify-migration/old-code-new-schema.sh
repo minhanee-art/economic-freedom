@@ -19,7 +19,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/old-code-new-schema.XXXXXX")"
 WT="$TMP/old"
 
 cleanup() {
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
   git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || true
   git -C "$ROOT" worktree prune >/dev/null 2>&1 || true
   rm -rf "$TMP"
@@ -31,7 +31,7 @@ cp "$ROOT/neon-schema.sql" "$WT/neon-schema.sql"
 ln -s "$ROOT/node_modules" "$WT/node_modules"
 echo "옛 코드: $BASE_REF ($(git -C "$WT" rev-parse --short HEAD)), 스키마: 이 브랜치의 neon-schema.sql ($(git -C "$ROOT" rev-parse --short HEAD))"
 
-docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
 docker run -d --rm --name "$CONTAINER" -e POSTGRES_PASSWORD="$DB_PASS" -e POSTGRES_DB="$DB_NAME" \
   -p "127.0.0.1:${PORT}:5432" postgres:16 >/dev/null
 for _ in $(seq 1 60); do

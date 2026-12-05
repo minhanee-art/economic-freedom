@@ -55,7 +55,7 @@ cleanup() {
   done
   sleep 1
   for pid in "${PIDS[@]}"; do kill -KILL -- "-$pid" 2>/dev/null || true; done
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
   echo "정리 완료(서버·프록시·Expo·컨테이너 $CONTAINER)."
   exit "$code"
 }

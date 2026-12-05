@@ -27,7 +27,7 @@ DB_USER="postgres"
 DB_PASS="$(openssl rand -hex 12)"
 
 cleanup() {
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 

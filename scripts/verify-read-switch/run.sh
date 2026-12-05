@@ -22,12 +22,12 @@ NODE_MODULES="${NODE_MODULES:-$ROOT/node_modules}"
 [ -d "$NODE_MODULES" ] || NODE_MODULES="$(cd "$ROOT/../.." && pwd)/node_modules" # worktree 는 상위 저장소의 node_modules
 
 cleanup() {
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 
-docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
 docker run -d --rm --name "$CONTAINER" -e POSTGRES_PASSWORD="$PASS" -e POSTGRES_DB=equiv \
   -p "127.0.0.1:${PORT}:5432" postgres:17 >/dev/null
 # 초기화용 임시 서버가 아니라 본 서버가 뜰 때까지 기다린다

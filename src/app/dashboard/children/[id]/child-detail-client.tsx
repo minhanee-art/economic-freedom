@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { ChildRow, ChildGiftRow, ChildHoldingRow } from "@/lib/queries";
 import { GiftProgressCard } from "@/components/gift/gift-progress-card";
@@ -10,14 +10,18 @@ import { presentValueOfInstallments } from "@/lib/gift-tax";
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { failureMessage } from "@/components/dashboard/inline-error";
 import { formatKRW, formatKRWFull, formatPnlKRW, pnlTextClass, cn, missingFields } from "@/lib/utils";
-import { FxStatusNote, isForeignValuation, MoneyProvider, PnlSplit } from "@/components/portfolio/money";
-import { formatMoney, formatQuantity, formatUnitPrice } from "@/lib/currency-format";
+import { FxStatusNote, isForeignValuation, MoneyProvider, PnlSplit, useMoney } from "@/components/portfolio/money";
+import { ForeignHoldingForm } from "@/components/portfolio/foreign-holding-form";
+import { formatMoney, formatQuantity, formatUnitPrice, type CurrencyField } from "@/lib/currency-format";
 import type { HoldingValuationFields } from "@/lib/valuation";
 
 interface Props {
   child: ChildRow;
   initialGifts: ChildGiftRow[];
   initialHoldings: ChildHoldingRow[];
+  /** GET /api/config 와 같은 값 — 통화 자릿수, 외화 입력 열림 여부(false 면 해외 종목 추가를 숨긴다) */
+  currencies?: CurrencyField[];
+  foreignWritesEnabled?: boolean;
 }
 
 type Tab = "gifts" | "holdings" | "guide";
@@ -73,7 +77,7 @@ function buildInstallmentRows(startDate: string, monthlyAmount: number, months: 
   return Array.from(rows.values()).map((row) => ({ ...row, pv: Math.round(row.pv) }));
 }
 
-export function ChildDetailClient({ child, initialGifts, initialHoldings }: Props) {
+export function ChildDetailClient({ child, initialGifts, initialHoldings, currencies = [], foreignWritesEnabled = false }: Props) {
   const [tab, setTab] = useState<Tab>("gifts");
   const [gifts, setGifts] = useState(initialGifts);
   const [holdings, setHoldings] = useState(initialHoldings);
@@ -112,7 +116,11 @@ export function ChildDetailClient({ child, initialGifts, initialHoldings }: Prop
       </div>
 
       {tab === "gifts" && <GiftsTab childId={child.id} childName={child.name} gifts={gifts} setGifts={setGifts} />}
-      {tab === "holdings" && <HoldingsTab childId={child.id} holdings={holdings} setHoldings={setHoldings} />}
+      {tab === "holdings" && (
+        <MoneyProvider currencies={currencies} foreignWritesEnabled={foreignWritesEnabled}>
+          <HoldingsTab childId={child.id} holdings={holdings} setHoldings={setHoldings} />
+        </MoneyProvider>
+      )}
       {tab === "guide" && <GiftTaxGuide />}
     </div>
   );
@@ -501,6 +509,11 @@ function HoldingsTab({
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState("");
   const { confirm, dialog } = useConfirmDialog();
+  // 목록 세대: 화면에서 목록을 바꿀 때마다(국내 추가·삭제) 올린다. 재조회는 시작 때 세대를 적어 두고,
+  // 응답이 왔을 때 세대가 바뀌었으면 옛 목록이므로 버리고 다시 받는다.
+  const listVersionRef = useRef(0);
+  // 재조회 번호: 더 나중에 시작한 재조회가 있으면 앞선 재조회 응답은 버린다(나중 것이 적용한다).
+  const reloadSeqRef = useRef(0);
 
   const handleAdd = async () => {
     const lack = missingFields([[Boolean(code.trim()), "종목코드"], [Boolean(name.trim()), "종목명"]]);
@@ -521,6 +534,7 @@ function HoldingsTab({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "추가 실패");
+      listVersionRef.current += 1;
       setHoldings([...holdings.filter((h) => h.code !== data.code), data]);
       setCode("");
       setName("");
@@ -531,6 +545,27 @@ function HoldingsTab({
       setError((err as Error).message);
     } finally {
       setIsAdding(false);
+    }
+  };
+
+  // 해외 종목은 POST 응답에 평가(valuation)가 없으므로 목록을 다시 받아 원본 통화·원화 평가를 그린다
+  // 늦게 온 응답이 그 사이의 삭제·추가를 옛 목록으로 덮어쓰지 않게, 세대가 바뀌었으면 다시 받는다(최대 3번).
+  const reloadHoldings = async () => {
+    const seq = ++reloadSeqRef.current;
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const startVersion = listVersionRef.current;
+        const res = await fetch(`/api/children/${childId}/holdings`);
+        if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+        const rows = (await res.json()) as ChildHoldingRow[];
+        if (seq !== reloadSeqRef.current) return;
+        if (listVersionRef.current !== startVersion) continue;
+        setHoldings(rows);
+        setError("");
+        return;
+      }
+    } catch (err) {
+      if (seq === reloadSeqRef.current) setError(failureMessage("보유 종목 목록을 새로고침", err as Error));
     }
   };
 
@@ -545,6 +580,7 @@ function HoldingsTab({
     const res = await fetch(`/api/children/${childId}/holdings/${id}`, { method: "DELETE" });
     if (res.ok) {
       setError("");
+      listVersionRef.current += 1;
       setHoldings(holdings.filter((h) => h.id !== id));
     } else setError(failureMessage(`${target?.name ?? "종목"}을(를) 삭제`, new Error(`서버 응답 ${res.status}`)));
   };
@@ -604,6 +640,8 @@ function HoldingsTab({
         </button>
       </div>
 
+      <ChildForeignAdd childId={childId} onAdded={reloadHoldings} />
+
       {holdings.length === 0 ? (
         <EmojiLine emoji="💰" as="p" size="sm" tone="mute" align="center" className="my-8">등록된 보유 종목이 없습니다.</EmojiLine>
       ) : (
@@ -656,7 +694,7 @@ function HoldingsTab({
  */
 function ForeignChildHoldingRow({ h, v, onDelete }: { h: ChildHoldingRow; v: HoldingValuationFields; onDelete: () => void }) {
   return (
-    <MoneyProvider>
+    <>
       <div className="flex items-center border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3" data-testid="child-foreign-holding">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold">{h.name}</p>
@@ -683,6 +721,143 @@ function ForeignChildHoldingRow({ h, v, onDelete }: { h: ChildHoldingRow; v: Hol
           </svg>
         </button>
       </div>
-    </MoneyProvider>
+    </>
+  );
+}
+
+type ForeignSearchItem = { code: string; name: string; market: string; quoteCode: string };
+
+/** GET /api/market/search-stocks?include=foreign 응답에서 해외 종목(quoteCode 있음)만 고른다 */
+export function toForeignSearchItems(data: unknown): ForeignSearchItem[] {
+  const rows = (data as { items?: unknown } | null)?.items;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((row): row is Record<string, unknown> => Boolean(row) && typeof (row as Record<string, unknown>).quoteCode === "string")
+    .map((row) => ({
+      code: String(row.code ?? ""),
+      name: String(row.name ?? ""),
+      market: String(row.market ?? ""),
+      quoteCode: String(row.quoteCode),
+    }))
+    .filter((row) => row.code && row.name && row.quoteCode);
+}
+
+/**
+ * 자녀 계좌 해외 종목 추가 — 외화 입력이 열렸을 때만 보인다. 검색에서 고른 해외 종목을 대시보드와 같은
+ * ForeignHoldingForm 으로 확인·등록하고, 원본 통화 수량·평단을 자녀 보유로 저장한다.
+ */
+function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () => void | Promise<void> }) {
+  const { foreignWritesEnabled } = useMoney();
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<ForeignSearchItem[]>([]);
+  const [selected, setSelected] = useState<ForeignSearchItem | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [notice, setNotice] = useState("");
+  // 지금 열린 폼의 종목(같은 검색 결과를 다시 골라도 새 객체 — 폼 세대). 저장 응답이 늦게 와도
+  // 그 사이 다른 종목을 골랐거나 검색어를 바꿨으면 현재 선택·검색어를 지우지 않는다.
+  const selectedRef = useRef<ForeignSearchItem | null>(null);
+  const choose = (item: ForeignSearchItem | null) => {
+    selectedRef.current = item;
+    setSelected(item);
+  };
+
+  useEffect(() => {
+    const q = query.trim();
+    // 결과·오류는 입력이 바뀔 때(onChange) 지운다 — 여기서는 조회만
+    if (!foreignWritesEnabled || q.length < 1 || selected) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setSearching(true);
+      fetch(`/api/market/search-stocks?${new URLSearchParams({ q, include: "foreign" })}`, { signal: controller.signal })
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          setResults(toForeignSearchItems(data).slice(0, 8));
+          setSearchError(res.ok ? "" : String(data?.error ?? "종목을 검색하지 못했습니다."));
+        })
+        .catch((err) => {
+          if ((err as Error).name !== "AbortError") {
+            setResults([]);
+            setSearchError("종목을 검색하지 못했습니다.");
+          }
+        })
+        .finally(() => setSearching(false));
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, selected, foreignWritesEnabled]);
+
+  if (!foreignWritesEnabled) return null;
+
+  return (
+    <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3" data-testid="child-foreign-add">
+      <h2 className="text-base font-bold tracking-tight">해외 종목 추가</h2>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        해외 종목을 검색해 고르면 원본 통화로 수량·평균단가를 넣습니다. 통화·현재가는 서버가 시세 출처에서 확인합니다.
+      </p>
+      <input
+        aria-label="해외 종목 검색"
+        type="text"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          choose(null);
+          setResults([]);
+          setSearchError("");
+          setNotice("");
+        }}
+        placeholder="예: AAPL, 애플"
+        className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+      />
+      {query.trim() && !selected && (
+        <div className="max-h-56 overflow-y-auto border border-zinc-200 dark:border-zinc-800">
+          {searching ? (
+            <p className="p-3 text-xs text-zinc-500 dark:text-zinc-400">검색 중...</p>
+          ) : searchError ? (
+            <p role="alert" className="p-3 text-xs text-danger">{searchError}</p>
+          ) : results.length === 0 ? (
+            <p className="p-3 text-xs text-zinc-500 dark:text-zinc-400">해외 종목 검색 결과가 없습니다.</p>
+          ) : (
+            results.map((item) => (
+              <button
+                key={item.quoteCode}
+                type="button"
+                onClick={() => {
+                  choose(item);
+                  setQuery(`${item.code} ${item.name}`);
+                  setResults([]);
+                }}
+                className="flex w-full items-start justify-between gap-3 border-b border-zinc-100 px-3 py-2 text-left hover:bg-indigo-50 dark:border-zinc-800 dark:hover:bg-indigo-500/10"
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold tabular-nums text-indigo-600 dark:text-indigo-300">{item.code}</span>
+                  <span className="mt-0.5 block text-sm font-bold">{item.name}</span>
+                </span>
+                <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">해외 · {item.market}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+      {selected && (
+        <ForeignHoldingForm
+          key={selected.quoteCode}
+          quoteCode={selected.quoteCode}
+          displayName={selected.name}
+          childId={childId}
+          onAdded={async (name) => {
+            if (selectedRef.current === selected) {
+              choose(null);
+              setQuery("");
+            }
+            setNotice(`${name}을(를) 추가했습니다.`);
+            await onAdded();
+          }}
+        />
+      )}
+      {notice && <p role="status" className="text-xs text-success">{notice}</p>}
+    </div>
   );
 }

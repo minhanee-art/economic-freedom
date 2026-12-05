@@ -2,6 +2,8 @@
 // 해외 종목 추가(외화 입력이 열렸을 때만) — 검색에서 고른 종목을 서버에 등록(POST /api/instruments)하고,
 // 원본 통화 수량(소수 8자리)·평단(소수 6자리)·거래 당시 환율·실제 원화 결제액·수수료로 보유를 만든다(POST /api/holdings).
 // 통화·현재가는 서버가 출처에서 확인한 값을 쓴다. 값은 문자열 그대로 보낸다.
+// childId 를 주면 자녀 계좌 보유(POST /api/children/:id/holdings {instrumentId, shares, avgPrice, name?})로 저장한다 —
+// 자녀 보유는 목표 비중·거래 당시 환율·결제액·수수료를 저장하지 않으므로 그 입력은 보이지 않는다(지어내 보내지 않는다).
 import { useEffect, useState } from "react";
 import { formatMoney } from "@/lib/currency-format";
 import { useMoney } from "@/components/portfolio/money";
@@ -21,14 +23,34 @@ import { StatusLine } from "@/components/dashboard/status-line";
 
 type Instrument = { id: string; ticker: string; name: string; currency: string; market: string; assetType: string | null };
 
+/** 자녀 계좌 해외 보유 추가 요청 — 수량·평단은 입력 문자열 그대로(서버가 Decimal 로 검증). 수량이 없으면 0, 평단은 보내지 않는다. */
+export function buildChildForeignHoldingRequest(
+  childId: string,
+  input: { instrumentId: string; displayName: string; shares: string; avgPrice: string },
+): { url: string; body: Record<string, unknown> } {
+  const body: Record<string, unknown> = { instrumentId: input.instrumentId };
+  const name = input.displayName.trim();
+  if (name) body.name = name;
+  if (isPositiveDecimal(input.shares)) {
+    body.shares = input.shares;
+    body.avgPrice = input.avgPrice;
+  } else {
+    body.shares = "0";
+  }
+  return { url: `/api/children/${encodeURIComponent(childId)}/holdings`, body };
+}
+
 export function ForeignHoldingForm({
   quoteCode,
   displayName,
   onAdded,
+  childId,
 }: {
   quoteCode: string;
   displayName: string;
   onAdded: (name: string) => void;
+  /** 주면 이 자녀 계좌의 보유로 저장한다(선택 — 없으면 기존대로 내 보유) */
+  childId?: string;
 }) {
   const { currencies } = useMoney();
   const [instrument, setInstrument] = useState<Instrument | null>(null);
@@ -77,6 +99,18 @@ export function ForeignHoldingForm({
 
   async function submit() {
     if (saving || !instrument) return;
+    if (childId !== undefined) {
+      // 자녀 계좌 저장도 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(수량·평단만 보낸다)
+      const childDecimalError = firstDecimalError([
+        ["보유수량", shares, 8],
+        ["평균단가", avgPrice, 6],
+      ]);
+      if (childDecimalError) {
+        setStatus(childDecimalError);
+        return;
+      }
+      return submitChild(childId, instrument);
+    }
     // 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(칸 아래에도 같은 오류가 보인다)
     const decimalError = firstDecimalError([
       ["보유수량", shares, 8],
@@ -141,6 +175,35 @@ export function ForeignHoldingForm({
     }
   }
 
+  async function submitChild(id: string, inst: Instrument) {
+    if (hasShares && !isPositiveDecimal(avgPrice)) {
+      setStatus(`보유수량이 있으면 평균단가(${currency})를 입력해 주세요.`);
+      return;
+    }
+    setSaving(true);
+    setStatus("");
+    try {
+      const { url, body } = buildChildForeignHoldingRequest(id, { instrumentId: inst.id, displayName, shares, avgPrice });
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setStatus(String(data?.error ?? "종목을 추가하지 못했습니다."));
+        return;
+      }
+      onAdded(String(data?.name ?? inst.name));
+    } catch {
+      setStatus("종목을 추가하지 못했습니다.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const forChild = childId !== undefined;
+
   return (
     <div className="space-y-3" data-testid="foreign-holding-form">
       <div className="grid gap-2 border border-hairline bg-surface p-3 text-xs sm:grid-cols-3 dark:border-zinc-800">
@@ -159,12 +222,14 @@ export function ForeignHoldingForm({
           </p>
         </div>
       </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className={forChild ? "grid grid-cols-1 gap-2 sm:grid-cols-2" : "grid grid-cols-1 gap-2 sm:grid-cols-3"}>
         <DecimalField id="fh-shares" label="보유수량" hint="소수 8자리까지" value={shares} onChange={setShares} maxDecimals={8} placeholder="0" />
         <DecimalField id="fh-avg" label={`평균단가 (${currency})`} hint="원본 통화" value={avgPrice} onChange={setAvgPrice} maxDecimals={6} placeholder="0" />
-        <DecimalField id="fh-target" label="목표 비중 (%)" value={targetPct} onChange={setTargetPct} maxDecimals={1} placeholder="0" />
+        {!forChild && (
+          <DecimalField id="fh-target" label="목표 비중 (%)" value={targetPct} onChange={setTargetPct} maxDecimals={1} placeholder="0" />
+        )}
       </div>
-      {hasShares && (
+      {!forChild && hasShares && (
         <div className="space-y-2 border-t border-hairline pt-3 dark:border-zinc-800">
           <p className="text-xs text-ink-mute">
             아래는 선택 입력입니다. 모르면 비워 두세요 — 비우면 환율 손익·수수료가 &quot;알 수 없음&quot;으로 보입니다.

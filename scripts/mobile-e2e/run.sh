@@ -21,6 +21,9 @@
 #                 E2E_OUT(mobile/e2e/artifacts — 스크린샷·results.json·서버 로그, .gitignore 처리)
 #                 PLAYWRIGHT_DIR, PLAYWRIGHT_VERSION(1.60.0), E2E_KEEP_UP=1(테스트 뒤 서버를 남겨 두고 Enter 로 정리)
 #                 E2E_SCRIPT(mobile/e2e/ 아래에서 실행할 스크립트, 기본 smoke.mjs. 스토어 스크린샷: screenshots.mjs — 출력 위치는 E2E_SCREENSHOT_DIR)
+#                 E2E_FOREIGN_WRITES=1(서버를 FOREIGN_WRITES_ENABLED=1 로 띄우고 smoke.mjs 의 다중 통화 외화 단계를 함께 돈다.
+#                   neon-schema.sql 에 마이그레이션 0003 이 들어 있어 플래그만 켜면 외화 입력이 열린다)
+#                 E2E_CONTAINER(컨테이너 이름, 기본 pension-mobile-e2e-<pid>) — 여러 작업이 동시에 돌 때 이름·포트를 겹치지 않게 준다
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,7 +39,8 @@ esac
 if [ ! -f "$ROOT/mobile/e2e/$E2E_SCRIPT" ]; then echo "mobile/e2e/$E2E_SCRIPT 가 없습니다." >&2; exit 1; fi
 PLAYWRIGHT_VERSION="${PLAYWRIGHT_VERSION:-1.60.0}"
 PLAYWRIGHT_DIR="${PLAYWRIGHT_DIR:-${TMPDIR:-/tmp}/pension-mobile-e2e-playwright}"
-CONTAINER="pension-mobile-e2e-$$"
+CONTAINER="${E2E_CONTAINER:-pension-mobile-e2e-$$}"
+FOREIGN_WRITES="${E2E_FOREIGN_WRITES:-}"
 DB_NAME="pension_e2e"
 DB_PASS="$(openssl rand -hex 12)"
 
@@ -92,6 +96,7 @@ echo "▶ 2/5 Next.js 개발 서버 (127.0.0.1:$NEXT_PORT, 더미 환경변수)"
     DATABASE_URL="postgres://shim:shim@db.neon-shim.localhost/${DB_NAME}" \
     JWT_SECRET="e2e-dummy-jwt-secret-$(openssl rand -hex 16)" \
     CRON_SECRET="e2e-dummy-cron-secret" \
+    FOREIGN_WRITES_ENABLED="${FOREIGN_WRITES:-0}" \
     NODE_OPTIONS="--import $ROOT/scripts/mobile-e2e/neon-pg-shim.mjs" \
     setsid npx next dev -p "$NEXT_PORT" -H 127.0.0.1 > "$OUT/next.log" 2>&1 &
   echo $! > "$OUT/.next.pid"
@@ -128,6 +133,8 @@ E2E_APP_URL="http://localhost:$EXPO_PORT" \
 E2E_API_URL="http://127.0.0.1:$PROXY_PORT" \
 E2E_DIRECT_API_URL="http://127.0.0.1:$NEXT_PORT" \
 E2E_OUT="$OUT" PLAYWRIGHT_DIR="$PLAYWRIGHT_DIR" \
+E2E_FOREIGN_WRITES="$FOREIGN_WRITES" \
+E2E_DB_URL="postgres://postgres:${DB_PASS}@127.0.0.1:${DB_PORT}/${DB_NAME}" \
   node "$ROOT/mobile/e2e/$E2E_SCRIPT"
 status=$?
 set -e

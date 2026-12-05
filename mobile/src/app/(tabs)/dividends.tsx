@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows } from "@/components/Card";
 import { EmojiLine, InfoTip } from "@/components/InfoTip";
-import { ScreenTitle } from "@/components/Parts";
+import { Notice, ScreenTitle } from "@/components/Parts";
 import { PortfolioStatus } from "@/components/PortfolioStatus";
 import { usePortfolioSummary } from "@/hooks/usePortfolioSummary";
 import { colors, radius, spacing, type } from "@/styles/theme";
@@ -39,6 +39,9 @@ function DividendContent({ summary }: { summary: PortfolioSummary }) {
       <Card title="예상 연 배당">
         <Text style={type.numberLg}>{formatKRW(summary.expectedAnnualDividend)}</Text>
         <Text style={[type.label, styles.tabular]}>12개월로 나누면 월 {formatKRW(monthlyAverage)}</Text>
+        {summary.dividendIncomplete ? (
+          <Notice tone="caution">일부 배당 환율 없음 — 원화로 바꾸지 못한 외화 배당은 합계에서 뺐습니다.</Notice>
+        ) : null}
       </Card>
 
       <Card

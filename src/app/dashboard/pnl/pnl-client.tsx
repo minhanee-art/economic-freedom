@@ -22,7 +22,10 @@ interface HoldingPnL {
   totalCost: number;
   currentValue: number;
   profitLoss: number;
-  profitLossPct: number;
+  /** null = 알 수 없음(환율이 없어 원화로 평가하지 못한 외화 보유) */
+  profitLossPct: number | null;
+  /** 환율이 없어 원화 합계에서 뺀 외화 보유 */
+  fxMissing: boolean;
   /** 외화 보유만: 서버 평가값(원본 통화·손익 3분할·환율 상태) */
   foreign: HoldingValuationFields | null;
 }
@@ -54,7 +57,9 @@ function computePnL(holdings: Holding[], costBases: CostBasis[]): HoldingPnL[] {
         ? foreign.valuation_included ? Number(foreign.market_value_krw ?? 0) : 0
         : h.current_price * h.shares;
       const profitLoss = currentValue - totalCost;
-      const profitLossPct = totalCost > 0 ? (profitLoss / totalCost) * 100 : 0;
+      const fxMissing = foreign !== null && !foreign.valuation_included;
+      // 환율이 없는 외화 보유는 원화 원가·평가가 모두 0 이라 0.00% 로 보이면 안 된다 — 알 수 없음(null)
+      const profitLossPct = fxMissing ? null : totalCost > 0 ? (profitLoss / totalCost) * 100 : 0;
 
       return {
         id: h.id,
@@ -68,6 +73,7 @@ function computePnL(holdings: Holding[], costBases: CostBasis[]): HoldingPnL[] {
         currentValue,
         profitLoss,
         profitLossPct,
+        fxMissing,
         foreign,
       };
     })
@@ -100,18 +106,20 @@ function PnLView({
   // 자산군별 손익 요약
   const categoryMap = new Map<
     string,
-    { cost: number; value: number; pnl: number }
+    { cost: number; value: number; pnl: number; fxMissing: boolean }
   >();
   pnlList.forEach((h) => {
     const prev = categoryMap.get(h.category) ?? {
       cost: 0,
       value: 0,
       pnl: 0,
+      fxMissing: false,
     };
     categoryMap.set(h.category, {
       cost: prev.cost + h.totalCost,
       value: prev.value + h.currentValue,
       pnl: prev.pnl + h.profitLoss,
+      fxMissing: prev.fxMissing || h.fxMissing,
     });
   });
 
@@ -121,6 +129,8 @@ function PnLView({
   const isEmpty = pnlList.length === 0;
   // 외화 보유가 있을 때만 원본 통화 보기·손익 3분할을 보인다
   const hasForeign = pnlList.some((h) => h.foreign !== null);
+  // 환율이 없어 합계에서 뺀 외화 보유가 있으면 합계·수익률은 부분 값이다
+  const anyFxMissing = pnlList.some((h) => h.fxMissing) || (valuationNotice?.excludedHoldingCount ?? 0) > 0;
   const totals = valuationNotice?.totals;
   const staleFx = hasForeign ? valuationNotice?.fxRates?.find((fx) => fx.status !== "unavailable" && (fx.is_stale || fx.status === "stored")) : undefined;
 
@@ -168,6 +178,11 @@ function PnLView({
             >
               {formatPercent(totalPnLPct)}
             </p>
+            {anyFxMissing && (
+              <p className="text-xs font-semibold text-caution" data-testid="pnl-partial">
+                일부 자산 환율 없음 · 환율 없는 종목을 뺀 부분 합계입니다
+              </p>
+            )}
             {hasForeign && totals && (
               <div className="mt-1">
                 <PnlSplit
@@ -233,7 +248,7 @@ function PnLView({
                       >
                         {formatPnlKRW(data.pnl)}{" "}
                         <span className="text-xs font-normal tabular-nums">
-                          ({formatPercent(pct)})
+                          ({formatPercent(pct)}{data.fxMissing ? " · 일부 환율 없음" : ""})
                         </span>
                       </p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
@@ -282,7 +297,7 @@ function PnLView({
                             pnlTextClass(h.profitLoss)
                           )}
                         >
-                          {formatPercent(h.profitLossPct)}
+                          {h.profitLossPct === null ? "알 수 없음" : formatPercent(h.profitLossPct)}
                         </p>
                       </div>
                     </div>

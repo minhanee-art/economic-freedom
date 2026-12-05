@@ -5,7 +5,16 @@
 import { useEffect, useState } from "react";
 import { formatMoney } from "@/lib/currency-format";
 import { useMoney } from "@/components/portfolio/money";
-import { DecimalField, FxRateField, isPositiveDecimal, todayKstDate, type FxSource } from "@/components/portfolio/foreign-inputs";
+import {
+  DecimalField,
+  EMPTY_FX,
+  FxRateField,
+  isPositiveDecimal,
+  resolveFxForSubmit,
+  STALE_FX_MESSAGE,
+  todayKstDate,
+  type FxInput,
+} from "@/components/portfolio/foreign-inputs";
 import { StatusLine } from "@/components/dashboard/status-line";
 
 type Instrument = { id: string; ticker: string; name: string; currency: string; market: string; assetType: string | null };
@@ -25,8 +34,7 @@ export function ForeignHoldingForm({
   const [loadError, setLoadError] = useState("");
   const [shares, setShares] = useState("");
   const [avgPrice, setAvgPrice] = useState("");
-  const [fxRate, setFxRate] = useState("");
-  const [fxSource, setFxSource] = useState<FxSource>("user");
+  const [fx, setFx] = useState<FxInput>(EMPTY_FX);
   const [settledKrw, setSettledKrw] = useState("");
   const [fee, setFee] = useState("");
   const [targetPct, setTargetPct] = useState("");
@@ -76,6 +84,12 @@ export function ForeignHoldingForm({
       setStatus(`보유수량이 있으면 평균단가(${currency})를 입력해 주세요.`);
       return;
     }
+    // 보유 추가의 매수일은 오늘 — 불러온 뒤 날짜가 바뀌었으면(자정을 넘김) 저장하지 않는다
+    const tradeFx = hasShares ? resolveFxForSubmit(fx, instrument.currency, todayKstDate()) : null;
+    if (tradeFx === "stale") {
+      setStatus(STALE_FX_MESSAGE);
+      return;
+    }
     setSaving(true);
     setStatus("");
     try {
@@ -83,9 +97,9 @@ export function ForeignHoldingForm({
       if (hasShares) {
         body.shares = shares;
         body.avg_price = avgPrice;
-        if (fxRate) {
-          body.fx_rate = fxRate;
-          body.fx_source = fxSource;
+        if (tradeFx) {
+          body.fx_rate = tradeFx.rate;
+          body.fx_source = tradeFx.source;
         }
         if (settledKrw) body.settled_krw = settledKrw;
         if (fee) body.fee = fee;
@@ -140,11 +154,8 @@ export function ForeignHoldingForm({
             idPrefix="fh"
             currency={currency}
             date={today}
-            value={fxRate}
-            onChange={(v, src) => {
-              setFxRate(v);
-              setFxSource(src);
-            }}
+            value={fx}
+            onChange={setFx}
           />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <DecimalField id="fh-settled" label="실제 원화 결제액 (원)" hint="선택" value={settledKrw} onChange={setSettledKrw} maxDecimals={0} />

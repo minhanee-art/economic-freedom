@@ -4,7 +4,17 @@
 // 항목마다 수량(소수 8자리)·원본 통화 단가(소수 6자리)·수수료(원본 통화)·실제 원화 결제액(선택).
 // 거래 당시 환율은 기록(같은 날) 하나로 받아 각 항목에 같이 보낸다. "그날 고시 환율 불러오기"는 404 면 채우지 않는다.
 import { useMemo, useState } from "react";
-import { DecimalField, FxRateField, isPositiveDecimal, todayKstDate, type FxSource } from "@/components/portfolio/foreign-inputs";
+import {
+  DecimalField,
+  EMPTY_FX,
+  fxAfterContextChange,
+  FxRateField,
+  isPositiveDecimal,
+  resolveFxForSubmit,
+  STALE_FX_MESSAGE,
+  todayKstDate,
+  type FxInput,
+} from "@/components/portfolio/foreign-inputs";
 import { StatusLine } from "@/components/dashboard/status-line";
 import type { CurrencyField } from "@/lib/currency-format";
 
@@ -27,8 +37,8 @@ export function ForeignPurchaseForm({
   const currencyCodes = useMemo(() => [...new Set(holdings.map((h) => h.currency))].sort(), [holdings]);
   const [currency, setCurrency] = useState(currencyCodes[0] ?? "");
   const [date, setDate] = useState(todayKstDate());
-  const [fxRate, setFxRate] = useState("");
-  const [fxSource, setFxSource] = useState<FxSource>("user");
+  // 불러온 환율은 (통화, 날짜)를 함께 기록한다 — 날짜·통화가 바뀌면 지우고, 저장 직전에 다시 대조한다
+  const [fx, setFx] = useState<FxInput>(EMPTY_FX);
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -48,6 +58,11 @@ export function ForeignPurchaseForm({
       setStatus({ ok: false, message: `수량과 단가(${currency})는 0보다 커야 합니다.` });
       return;
     }
+    const tradeFx = resolveFxForSubmit(fx, currency, date);
+    if (tradeFx === "stale") {
+      setStatus({ ok: false, message: STALE_FX_MESSAGE });
+      return;
+    }
     setSaving(true);
     setStatus(null);
     try {
@@ -57,7 +72,7 @@ export function ForeignPurchaseForm({
         price: r.price,
         ...(r.fee ? { fee: r.fee } : {}),
         ...(r.settledKrw ? { settledKrw: r.settledKrw } : {}),
-        ...(fxRate ? { fxRate, fxSource } : {}),
+        ...(tradeFx ? { fxRate: tradeFx.rate, fxSource: tradeFx.source } : {}),
       }));
       const res = await fetch("/api/purchases", {
         method: "POST",
@@ -70,7 +85,7 @@ export function ForeignPurchaseForm({
         return;
       }
       setRows([emptyRow()]);
-      setFxRate("");
+      setFx(EMPTY_FX);
       setStatus({ ok: true, message: "외화 매수를 기록했습니다." });
       onSaved();
     } catch {
@@ -94,6 +109,7 @@ export function ForeignPurchaseForm({
             onChange={(e) => {
               setCurrency(e.target.value);
               setRows([emptyRow()]);
+              setFx(EMPTY_FX);
             }}
             className="h-11 w-full border border-hairline bg-surface px-3 text-sm text-ink dark:border-zinc-700"
           >
@@ -104,11 +120,15 @@ export function ForeignPurchaseForm({
         </div>
         <div>
           <label htmlFor="fp-date" className="mb-1 block text-xs font-semibold text-ink-mute">매수일</label>
-          <input id="fp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)}
+          <input id="fp-date" type="date" value={date}
+            onChange={(e) => {
+              setDate(e.target.value);
+              setFx((prev) => fxAfterContextChange(prev, { currency, date: e.target.value }, false));
+            }}
             className="h-11 w-full border border-hairline bg-surface px-3 text-sm tabular-nums text-ink dark:border-zinc-700" />
         </div>
       </div>
-      <FxRateField idPrefix="fp" currency={currency} date={date} value={fxRate} onChange={(v, src) => { setFxRate(v); setFxSource(src); }} />
+      <FxRateField idPrefix="fp" currency={currency} date={date} value={fx} onChange={setFx} />
 
       {rows.map((r, index) => (
         <div key={r.key} className="space-y-2 border-t border-hairline pt-3 dark:border-zinc-800">

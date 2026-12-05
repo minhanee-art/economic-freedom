@@ -7,7 +7,18 @@ import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { InlineError, failureMessage } from "@/components/dashboard/inline-error";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
 import { formatMoney, formatMoneyOrUnknown, formatQuantity, UNKNOWN_LABEL, type CurrencyField } from "@/lib/currency-format";
-import { DecimalField, FxRateField, isPositiveDecimal } from "@/components/portfolio/foreign-inputs";
+import {
+  DecimalField,
+  EMPTY_FX,
+  fxAfterContextChange,
+  FxRateField,
+  isPositiveDecimal,
+  newRequestBase,
+  requestKeyFor,
+  resolveFxForSubmit,
+  STALE_FX_MESSAGE,
+  type FxInput,
+} from "@/components/portfolio/foreign-inputs";
 
 export interface DividendHoldingOption {
   id: string;
@@ -68,9 +79,6 @@ function isForeignRow(d: DividendRow): boolean {
 function isForeignHolding(h: HoldingOption | undefined): boolean {
   return Boolean(h?.currency && h.currency !== BASE);
 }
-function newRequestKey(): string {
-  return `web-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
-}
 
 export function DividendClient({ holdings, initialDividends, foreignWritesEnabled = false, currencies = [] }: Props) {
   const [dividends, setDividends] = useState(initialDividends);
@@ -84,7 +92,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
   // 외화 배당 입력값(문자열 그대로 서버에 보낸다)
   const [gross, setGross] = useState("");
   const [net, setNet] = useState("");
-  const [payFxRate, setPayFxRate] = useState("");
+  const [payFx, setPayFx] = useState<FxInput>(EMPTY_FX);
+  // 같은 날 추가(mode "add")의 요청 키 바탕 — 한 번의 입력 작업 동안 유지하고 저장에 성공하면 새로 만든다.
+  // 실제 키는 이 바탕 + 입력값 지문이라, 응답을 못 받고 같은 입력으로 다시 보내면 같은 키(중복 저장 없음),
+  // 입력을 바꾸면 다른 키가 된다(requestKeyFor).
+  const [requestBase, setRequestBase] = useState(newRequestBase);
   const [receivedKrw, setReceivedKrw] = useState("");
   const [addAsNew, setAddAsNew] = useState(false);
   const selectedHolding = holdings.find((h) => h.id === holdingId);
@@ -133,6 +145,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
       setError({ message: "세전 또는 세후 배당금 중 하나는 입력해 주세요." });
       return;
     }
+    const payRate = resolveFxForSubmit(payFx, selectedHolding.currency ?? "", date);
+    if (payRate === "stale") {
+      setError({ message: STALE_FX_MESSAGE });
+      return;
+    }
     setIsAdding(true);
     setError(null);
     try {
@@ -142,11 +159,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
         memo: memo || null,
         currency: selectedHolding.currency,
         mode: "add",
-        requestKey: newRequestKey(),
+        requestKey: requestKeyFor(requestBase, ["foreign", holdingId, date, gross, net, payFx.rate, receivedKrw, memo]),
       };
       if (gross) body.grossAmount = gross;
       if (net) body.netAmount = net;
-      if (payFxRate) body.payFxRate = payFxRate;
+      if (payRate) body.payFxRate = payRate.rate;
       if (receivedKrw) body.receivedKrw = receivedKrw;
       const res = await fetch("/api/dividends", {
         method: "POST",
@@ -158,10 +175,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
         throw new Error(data?.error ?? `서버 응답 ${res.status}`);
       }
       await reloadDividends();
+      setRequestBase(newRequestBase());
       setHoldingId("");
       setGross("");
       setNet("");
-      setPayFxRate("");
+      setPayFx(EMPTY_FX);
       setReceivedKrw("");
       setMemo("");
     } catch (err) {
@@ -188,7 +206,9 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
           date,
           memo: memo || null,
           // 같은 날 다른 배당으로 추가(고른 경우만): 덮어쓰지 않고 새 행, 재전송은 같은 행
-          ...(addAsNew && sameDayExists ? { mode: "add", requestKey: newRequestKey() } : {}),
+          ...(addAsNew && sameDayExists
+            ? { mode: "add", requestKey: requestKeyFor(requestBase, ["krw", holdingId, date, amount, memo]) }
+            : {}),
         }),
       });
       if (!res.ok) {
@@ -199,6 +219,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
 
       // 덮어쓴 경우 같은 id 의 옛 행은 지운다
       setDividends([data, ...dividends.filter((d) => d.id !== data.id)]);
+      setRequestBase(newRequestBase());
       setHoldingId("");
       setAmount("");
       setMemo("");
@@ -275,7 +296,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
             <label htmlFor="dividend-form-1" className="block text-xs text-ink-mute mb-1">종목</label>
             <select id="dividend-form-1"
               value={holdingId}
-              onChange={(e) => setHoldingId(e.target.value)}
+              onChange={(e) => {
+                setHoldingId(e.target.value);
+                // 종목(통화)이 바뀌면 지급일 환율은 다른 통화 기준이라 지운다
+                setPayFx(EMPTY_FX);
+              }}
               className="w-full h-10 border border-hairline bg-white px-3 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             >
               <option value="">종목 선택</option>
@@ -300,8 +325,8 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                 한쪽만 알면 다른 칸은 비워 두세요. 비운 값은 계산해 채우지 않고 &quot;알 수 없음&quot;으로 남깁니다.
               </p>
               <div className="sm:col-span-2">
-                <FxRateField idPrefix="dividend" label="지급일 환율" currency={selectedHolding.currency} date={date} value={payFxRate}
-                  onChange={(v: string) => setPayFxRate(v)} />
+                <FxRateField idPrefix="dividend" label="지급일 환율" currency={selectedHolding.currency} date={date} value={payFx}
+                  onChange={setPayFx} />
               </div>
               <DecimalField id="dividend-received" label="실제 원화 입금액 (원)" hint="선택" value={receivedKrw} onChange={setReceivedKrw} maxDecimals={0} />
             </div>
@@ -327,7 +352,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
             <input id="dividend-form-3"
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setDate(e.target.value);
+                // 지급일이 바뀌면 그 전에 불러온 고시 환율은 지운다(직접 입력값은 남긴다)
+                setPayFx((prev) => fxAfterContextChange(prev, { currency: selectedHolding?.currency ?? "", date: e.target.value }, false));
+              }}
               className="w-full h-10 border border-hairline bg-white px-3 text-sm tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />
           </div>

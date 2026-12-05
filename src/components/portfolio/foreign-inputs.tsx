@@ -22,27 +22,66 @@ export function isPositiveDecimal(value: string): boolean {
   return Number(value) > 0;
 }
 
+/** 서버 fx_source 값: user = 직접 입력, naver_daily = "그날 고시 환율 불러오기"로 채움 */
 export type FxSource = "user" | "naver_daily";
+
+/**
+ * 환율 입력값. 불러온 값(naver_daily)은 어느 (통화, 날짜)의 고시인지 함께 들고 다닌다 — 날짜·통화가 바뀐 뒤
+ * 다른 날·다른 통화의 고시가 그 출처로 저장되지 않게 저장 직전에 다시 대조한다(resolveFxForSubmit).
+ */
+export type FxInput = { rate: string; source: FxSource; currency: string | null; date: string | null };
+export const EMPTY_FX: FxInput = { rate: "", source: "user", currency: null, date: null };
+
+/** 직접 입력한 값(출처 user) */
+export function manualFx(rate: string): FxInput {
+  return { rate, source: "user", currency: null, date: null };
+}
+
+/**
+ * 날짜·통화가 바뀌었을 때의 환율 입력값: 불러온 값은 지운다. 통화가 바뀌면 직접 입력값도 다른 통화 기준이라 지운다.
+ * 같은 날짜·통화면 그대로.
+ */
+export function fxAfterContextChange(fx: FxInput, next: { currency: string; date: string }, currencyChanged: boolean): FxInput {
+  if (currencyChanged) return EMPTY_FX;
+  if (fx.source === "naver_daily" && (fx.currency !== next.currency || fx.date !== next.date)) return EMPTY_FX;
+  return fx;
+}
+
+/**
+ * 저장 직전 대조: 비어 있으면 null(보내지 않음), 불러온 값의 (통화, 날짜)가 지금 값과 다르면 "stale"(저장 막음),
+ * 아니면 서버로 보낼 { rate, source }.
+ */
+export function resolveFxForSubmit(fx: FxInput, currency: string, date: string): { rate: string; source: FxSource } | null | "stale" {
+  if (!fx.rate) return null;
+  if (fx.source === "naver_daily" && (fx.currency !== currency || fx.date !== date)) return "stale";
+  return { rate: fx.rate, source: fx.source };
+}
+
+export const STALE_FX_MESSAGE = "환율을 불러온 뒤 날짜나 통화가 바뀌었습니다. 환율을 다시 불러오거나 직접 입력해 주세요.";
 
 type FxRateFieldProps = {
   /** 원본 통화(환율 기준 통화) */
   currency: string;
   /** 거래일·지급일(YYYY-MM-DD) */
   date: string;
-  value: string;
-  onChange: (value: string, source: FxSource) => void;
+  value: FxInput;
+  onChange: (value: FxInput) => void;
   label?: string;
   idPrefix: string;
 };
 
 /**
- * 거래 당시 환율 입력. "그날 고시 환율 불러오기"는 GET /api/fx/rate?base=&date= 로 그날 고시를 채운다.
- * 그날 고시가 없으면(404) 가장 가까운 이전 고시일을 참고로만 보이고 값은 채우지 않는다.
+ * 거래 당시 환율 입력. "그날 고시 환율 불러오기"는 GET /api/fx/rate?base=&date= 로 그날 고시를 채운다(출처 naver_daily,
+ * 그 통화·날짜를 함께 기록). 그날 고시가 없으면(404)·실패하면 이전에 불러온 값을 지우고, 가장 가까운 이전 고시일은
+ * 참고로만 보인다(채우지 않는다). 직접 고친 값은 출처 user.
  */
 export function FxRateField({ currency, date, value, onChange, label = "거래 당시 환율", idPrefix }: FxRateFieldProps) {
   const [loading, setLoading] = useState(false);
   const [note, setNote] = useState("");
   const inputId = `${idPrefix}-fx-rate`;
+  const clearLoaded = () => {
+    if (value.source === "naver_daily") onChange(EMPTY_FX);
+  };
 
   async function load() {
     if (!date) {
@@ -56,11 +95,12 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
       const res = await fetch(`/api/fx/rate?${params}`);
       const data = await res.json().catch(() => null);
       if (res.ok && typeof data?.rate === "string") {
-        onChange(data.rate, "naver_daily");
+        onChange({ rate: data.rate, source: "naver_daily", currency, date });
         setNote(
           `${formatFxAsOf(data.rate_date) ?? data.rate_date} 고시값을 넣었습니다${data.provisional ? " (아직 확정 전 값 — 바뀔 수 있습니다)" : ""}.`
         );
       } else if (res.status === 404) {
+        clearLoaded();
         const prev = typeof data?.nearest_previous_date === "string" ? data.nearest_previous_date : null;
         setNote(
           prev
@@ -68,15 +108,18 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
             : `${date} 에는 고시 환율이 없습니다. 직접 입력해 주세요.`
         );
       } else {
+        clearLoaded();
         setNote(String(data?.error ?? "환율을 불러오지 못했습니다. 직접 입력해 주세요."));
       }
     } catch {
+      clearLoaded();
       setNote("환율을 불러오지 못했습니다. 직접 입력해 주세요.");
     } finally {
       setLoading(false);
     }
   }
 
+  const stale = value.source === "naver_daily" && (value.currency !== currency || value.date !== date);
   return (
     <div>
       <label htmlFor={inputId} className="mb-1 block text-xs font-semibold text-ink-mute">
@@ -86,8 +129,8 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
         <input
           id={inputId}
           inputMode="decimal"
-          value={value}
-          onChange={(e) => onChange(sanitizeDecimal(e.target.value, 8), "user")}
+          value={value.rate}
+          onChange={(e) => onChange(manualFx(sanitizeDecimal(e.target.value, 8)))}
           placeholder="모르면 비워 두세요"
           className="h-11 min-w-0 flex-1 border border-hairline bg-surface px-3 text-sm tabular-nums text-ink outline-none focus:border-brand dark:border-zinc-700"
         />
@@ -100,11 +143,15 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
           {loading ? "불러오는 중" : "그날 고시 환율 불러오기"}
         </button>
       </div>
-      {note && (
+      {stale ? (
+        <p className="mt-1 text-xs font-semibold text-caution" role="status" data-testid={`${idPrefix}-fx-stale`}>
+          {STALE_FX_MESSAGE}
+        </p>
+      ) : note ? (
         <p className="mt-1 text-xs text-ink-mute" role="status" data-testid={`${idPrefix}-fx-note`}>
           {note}
         </p>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -147,4 +194,27 @@ export function DecimalField({
 /** 오늘(한국 날짜) YYYY-MM-DD */
 export function todayKstDate(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+}
+
+/** 문자열 해시(FNV-1a 32비트, 16진 8자리) — 입력값 지문용 */
+function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+export function newRequestBase(): string {
+  return `web-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+}
+
+/**
+ * 같은 날 추가(mode "add")의 requestKey. 한 번의 입력 작업 동안 유지해야 응답을 못 받고 다시 보내도 중복 저장되지 않는다:
+ *   key = base(성공할 때마다 새로 만든다) + 입력값 지문(입력이 바뀌면 다른 키). 같은 입력의 재시도는 같은 키.
+ * 서버 형식: 영문·숫자·._:- 1~100자.
+ */
+export function requestKeyFor(base: string, inputs: unknown): string {
+  return `${base}.${fingerprint(JSON.stringify(inputs))}`;
 }

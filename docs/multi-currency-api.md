@@ -70,6 +70,17 @@
 - 환율이 오래됐으면(`fx_is_stale`) "○월 ○일 환율 기준", 없으면(`unavailable`) "환율 없음", 합계가 부분이면(`valuationIncomplete`/`fx_missing`) "일부 자산 환율 없음".
 - 외화 보유가 없으면 새 줄·토글은 보이지 않는다.
 
+## 클라이언트 입력 규칙 (웹·앱 공통 — 교차 리뷰에서 나온 것)
+- **requestKey(같은 날 배당 추가 `mode: "add"`)는 재시도마다 새로 만들지 않는다.** 한 번의 입력 작업(폼 열기 ~ 저장 성공·취소) 동안
+  같은 키를 쓰고, **저장에 성공했거나 입력값이 바뀌었을 때만** 새 키를 만든다. 응답을 못 받고(네트워크 끊김·타임아웃) 다시 보낼 때
+  키가 바뀌면 서버는 다른 요청으로 보고 배당을 한 번 더 만든다. 같은 키 재전송은 서버가 처음 만든 행을 200 으로 돌려준다.
+  웹 구현: 키 = 작업마다 만든 바탕(`web-<uuid>`) + 입력값 지문 — `src/components/portfolio/foreign-inputs.tsx` `requestKeyFor`.
+  형식은 영문·숫자·`._:-` 1~100자.
+- **불러온 환율은 (통화, 날짜)와 함께 기억한다.** "그날 고시 환율 불러오기"로 채운 값(`fx_source: "naver_daily"`)은 매수일·지급일이나
+  통화(종목)가 바뀌면 지우고, 저장 직전에 불러온 (통화, 날짜)가 지금 값과 같은지 다시 확인한다(다르면 저장하지 않는다).
+  다시 불러온 날짜가 404(고시 없음)·실패면 이전에 불러온 값도 지운다. 사용자가 직접 고친 값은 `fx_source: "user"`(직접 입력)다.
+  통화가 바뀌면 직접 입력한 환율도 다른 통화 기준이라 지운다.
+
 ## 쓰기(참고, PR #100 계약 그대로)
 - 해외 종목: `POST /api/instruments {quoteCode}` → `POST /api/holdings {instrument_id, shares, avg_price, fx_rate?, settled_krw?, fee?, fx_source?}`
 - 외화 매수: `POST /api/purchases {date, currency, items:[{holdingId, quantity, price, cost?, fxRate?, settledKrw?, fee?, fxSource?}]}` — 한 기록 안 통화 혼합 금지.

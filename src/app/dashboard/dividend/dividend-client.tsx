@@ -13,8 +13,7 @@ import {
   fxAfterContextChange,
   FxRateField,
   isPositiveDecimal,
-  newRequestBase,
-  requestKeyFor,
+  useRequestKeyTracker,
   resolveFxForSubmit,
   STALE_FX_MESSAGE,
   type FxInput,
@@ -93,10 +92,9 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
   const [gross, setGross] = useState("");
   const [net, setNet] = useState("");
   const [payFx, setPayFx] = useState<FxInput>(EMPTY_FX);
-  // 같은 날 추가(mode "add")의 요청 키 바탕 — 한 번의 입력 작업 동안 유지하고 저장에 성공하면 새로 만든다.
-  // 실제 키는 이 바탕 + 입력값 지문이라, 응답을 못 받고 같은 입력으로 다시 보내면 같은 키(중복 저장 없음),
-  // 입력을 바꾸면 다른 키가 된다(requestKeyFor).
-  const [requestBase, setRequestBase] = useState(newRequestBase);
+  // 같은 날 추가(mode "add")의 요청 키 — 마지막으로 보낸 입력과 같으면 같은 키(응답 유실 뒤 재시도), 입력이 바뀌면
+  // 새 무작위 키, 저장에 성공하면 잊는다(RequestKeyTracker).
+  const requestKeys = useRequestKeyTracker();
   const [receivedKrw, setReceivedKrw] = useState("");
   const [addAsNew, setAddAsNew] = useState(false);
   const selectedHolding = holdings.find((h) => h.id === holdingId);
@@ -159,7 +157,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
         memo: memo || null,
         currency: selectedHolding.currency,
         mode: "add",
-        requestKey: requestKeyFor(requestBase, ["foreign", holdingId, date, gross, net, payFx.rate, receivedKrw, memo]),
+        requestKey: requestKeys.keyFor(["foreign", holdingId, date, gross, net, payFx.rate, receivedKrw, memo]),
       };
       if (gross) body.grossAmount = gross;
       if (net) body.netAmount = net;
@@ -175,7 +173,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
         throw new Error(data?.error ?? `서버 응답 ${res.status}`);
       }
       await reloadDividends();
-      setRequestBase(newRequestBase());
+      requestKeys.reset();
       setHoldingId("");
       setGross("");
       setNet("");
@@ -207,7 +205,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
           memo: memo || null,
           // 같은 날 다른 배당으로 추가(고른 경우만): 덮어쓰지 않고 새 행, 재전송은 같은 행
           ...(addAsNew && sameDayExists
-            ? { mode: "add", requestKey: requestKeyFor(requestBase, ["krw", holdingId, date, amount, memo]) }
+            ? { mode: "add", requestKey: requestKeys.keyFor(["krw", holdingId, date, amount, memo]) }
             : {}),
         }),
       });
@@ -219,7 +217,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
 
       // 덮어쓴 경우 같은 id 의 옛 행은 지운다
       setDividends([data, ...dividends.filter((d) => d.id !== data.id)]);
-      setRequestBase(newRequestBase());
+      requestKeys.reset();
       setHoldingId("");
       setAmount("");
       setMemo("");

@@ -1,6 +1,7 @@
 // 교차 리뷰 지적 회귀 테스트
 //   [P1] 불러온 환율은 (통화, 날짜)와 함께 — 날짜·통화가 바뀌면 지우고, 저장 직전 다시 대조, 404 면 이전 값도 지움
-//   [P1] 같은 날 배당 추가 requestKey 는 재시도 동안 유지, 성공·입력 변경 때만 새로
+//   [P1] 같은 날 배당 추가 requestKey 는 재시도 동안 유지, 성공·입력 변경 때만 새로(해시 아님 — 직렬화 전체 비교)
+//   [P2] 늦게 온 환율 조회 응답은 버린다(날짜·통화 변경, 직접 입력)
 //   [P2] 환율 없는 외화 보유의 수익률은 0.00% 가 아니라 '알 수 없음', 합계는 부분 합계 표시
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -77,13 +78,22 @@ test("환율 입력값: 날짜가 바뀌면 불러온 값만 지우고, 통화�
   assert.equal(inputs.resolveFxForSubmit(inputs.EMPTY_FX, "USD", "2026-01-01"), null);
 });
 
-test("requestKeyFor: 같은 바탕·같은 입력이면 같은 키, 입력이나 바탕이 바뀌면 다른 키, 서버 형식(100자 이하)", () => {
-  const base = inputs.newRequestBase();
-  const a = inputs.requestKeyFor(base, ["h1", "2026-12-04", "1.00"]);
-  assert.equal(inputs.requestKeyFor(base, ["h1", "2026-12-04", "1.00"]), a);
-  assert.notEqual(inputs.requestKeyFor(base, ["h1", "2026-12-04", "1.01"]), a);
-  assert.notEqual(inputs.requestKeyFor(inputs.newRequestBase(), ["h1", "2026-12-04", "1.00"]), a);
+test("RequestKeyTracker: 같은 입력이면 같은 키(재시도), 입력이 바뀌면 새 무작위 키, reset 뒤 같은 입력도 새 키, 서버 형식", () => {
+  const t = new inputs.RequestKeyTracker();
+  const a = t.keyFor(["h1", "2026-12-04", "1.00"]);
+  assert.equal(t.keyFor(["h1", "2026-12-04", "1.00"]), a);
+  const b = t.keyFor(["h1", "2026-12-04", "1.01"]);
+  assert.notEqual(b, a);
+  t.reset();
+  assert.notEqual(t.keyFor(["h1", "2026-12-04", "1.01"]), b);
   assert.match(a, /^[A-Za-z0-9._:-]{1,100}$/);
+});
+
+test("RequestKeyTracker: 32비트 해시가 같은 두 메모(memo1vefq07 / memo1qku1t5)도 다른 키를 받는다", () => {
+  const t = new inputs.RequestKeyTracker();
+  const a = t.keyFor(["foreign", "h1", "2026-12-04", "", "0.85", "", "", "memo1vefq07"]);
+  const b = t.keyFor(["foreign", "h1", "2026-12-04", "", "0.85", "", "", "memo1qku1t5"]);
+  assert.notEqual(a, b);
 });
 
 // ── 외화 매수 폼 ─────────────────────────────────────────────────────
@@ -165,6 +175,61 @@ test("외화 매수: 직접 입력한 환율은 출처 user 로 보낸다", asyn
   await rtl.waitFor(() => assert.ok(calls.some((c) => c.url === "/api/purchases")));
   const item = (calls.find((c) => c.url === "/api/purchases")!.body!.items as Record<string, unknown>[])[0];
   assert.deepEqual([item.fxRate, item.fxSource], ["1388.5", "user"]);
+});
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+test("환율 조회 중 매수일을 바꾸면 늦게 온 이전 응답을 버린다 — 값이 생기지 않고 저장도 막히지 않는다", async () => {
+  const slow = deferred<Response>();
+  handler = (call) => (call.url.startsWith("/api/fx/rate") ? slow.promise : fxRoute(call));
+  rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/통화/), { target: { value: "USD" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("매수일"), { target: { value: "2026-12-04" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "그날 고시 환율 불러오기" }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("매수일"), { target: { value: "2026-12-05" } });
+  await rtl.act(async () => {
+    slow.resolve(json({ rate: "1400", rate_date: "2026-12-04", provisional: false }));
+    await slow.promise;
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((rtl.screen.getByLabelText(/거래 당시 환율/) as HTMLInputElement).value, "");
+  assert.equal(rtl.screen.queryByTestId("fp-fx-stale"), null);
+
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목 1"), { target: { value: usdHoldings[0].id } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^수량/), { target: { value: "1" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^단가/), { target: { value: "200" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
+  await rtl.waitFor(() => assert.ok(calls.some((c) => c.url === "/api/purchases"), "저장이 막히지 않는다"));
+  const item = (calls.find((c) => c.url === "/api/purchases")!.body!.items as Record<string, unknown>[])[0];
+  assert.equal("fxRate" in item, false);
+});
+
+test("환율 조회 중 직접 입력하면 늦게 온 응답이 덮어쓰지 않고, 직접 입력값이 출처 user 로 저장된다", async () => {
+  const slow = deferred<Response>();
+  handler = (call) => (call.url.startsWith("/api/fx/rate") ? slow.promise : fxRoute(call));
+  rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/통화/), { target: { value: "USD" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("매수일"), { target: { value: "2026-12-04" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "그날 고시 환율 불러오기" }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/거래 당시 환율/), { target: { value: "1390" } });
+  await rtl.act(async () => {
+    slow.resolve(json({ rate: "1400", rate_date: "2026-12-04", provisional: false }));
+    await slow.promise;
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((rtl.screen.getByLabelText(/거래 당시 환율/) as HTMLInputElement).value, "1390");
+
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목 1"), { target: { value: usdHoldings[0].id } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^수량/), { target: { value: "1" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^단가/), { target: { value: "200" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
+  await rtl.waitFor(() => assert.ok(calls.some((c) => c.url === "/api/purchases")));
+  const item = (calls.find((c) => c.url === "/api/purchases")!.body!.items as Record<string, unknown>[])[0];
+  assert.deepEqual([item.fxRate, item.fxSource], ["1390", "user"]);
 });
 
 // ── 배당: requestKey ──────────────────────────────────────────────────

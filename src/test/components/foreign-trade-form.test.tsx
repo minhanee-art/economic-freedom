@@ -228,3 +228,74 @@ test("카드: 외화 매수도 같은 폼 — 불러온 환율(naver_daily)·결
     fxRate: "1385.5", fxSource: "naver_daily", settledKrw: "2771000",
   });
 });
+
+// ── 저장 중 중복 제출 막기(PR #108 교차 리뷰 P1) ─────────────────────────
+function holdTradeResponse() {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const prev = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url === "/api/trades") {
+      fetchCalls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      await gate;
+      return new Response(JSON.stringify(tradeResponse.body), { status: tradeResponse.status, headers: { "content-type": "application/json" } });
+    }
+    return prev(input, init);
+  }) as typeof fetch;
+  return release;
+}
+
+test("카드: 저장 중에는 매수·매도 전환·취소가 막혀 같은 거래를 다시 제출할 수 없고, 응답 뒤에 풀린다", async () => {
+  const release = holdTradeResponse();
+  const completed: unknown[] = [];
+  renderCard({ onTradeComplete: (r) => completed.push(r) });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매도 기록" }));
+  rtl.fireEvent.change(document.getElementById("ft-sell-h1-quantity")!, { target: { value: "1" } });
+  rtl.fireEvent.change(document.getElementById("ft-sell-h1-price")!, { target: { value: "200" } });
+  const save = rtl.screen.getByRole("button", { name: "매도 기록 저장" });
+  rtl.fireEvent.click(save);
+  rtl.fireEvent.click(save); // 같은 렌더 안의 연속 클릭
+  await rtl.screen.findByRole("button", { name: "저장 중" });
+
+  const buy = rtl.screen.getByRole("button", { name: "매수 기록" }) as HTMLButtonElement;
+  const sell = rtl.screen.getByRole("button", { name: "매도 기록" }) as HTMLButtonElement;
+  const cancel = rtl.screen.getByRole("button", { name: "취소" }) as HTMLButtonElement;
+  assert.equal(buy.disabled, true);
+  assert.equal(sell.disabled, true);
+  assert.equal(cancel.disabled, true);
+  // 막힌 버튼을 눌러도 폼이 닫히거나 바뀌지 않는다(새 폼으로 다시 제출 불가)
+  rtl.fireEvent.click(sell);
+  rtl.fireEvent.click(buy);
+  rtl.fireEvent.click(cancel);
+  assert.ok(rtl.screen.getByTestId("foreign-sell-form"));
+  assert.equal(rtl.screen.queryByTestId("foreign-buy-form"), null);
+  assert.equal(fetchCalls.filter((c) => c.url === "/api/trades").length, 1);
+
+  release();
+  assert.ok(await rtl.screen.findByText("매도 반영 완료"));
+  assert.equal(completed.length, 1);
+  assert.equal(rtl.screen.queryByTestId("foreign-sell-form"), null);
+  assert.equal((rtl.screen.getByRole("button", { name: "매수 기록" }) as HTMLButtonElement).disabled, false);
+  assert.equal(fetchCalls.filter((c) => c.url === "/api/trades").length, 1);
+});
+
+test("폼: 사라진 폼의 늦은 응답은 onSaved 를 부르지 않는다(새로 연 폼에 영향 없음), 저장 상태는 풀린다", async () => {
+  const release = holdTradeResponse();
+  const saved: unknown[] = [];
+  const savingLog: boolean[] = [];
+  const view = rtl.render(
+    React.createElement(form.ForeignTradeForm, {
+      holdingId: "h1", holdingName: "애플", action: "sell", currency: "USD", minorUnit: 2, sharesDec: "2.5",
+      onSaved: (r) => saved.push(r), onCancel: () => {}, onSavingChange: (s) => savingLog.push(s),
+    })
+  );
+  rtl.fireEvent.change(document.getElementById("ft-sell-h1-quantity")!, { target: { value: "1" } });
+  rtl.fireEvent.change(document.getElementById("ft-sell-h1-price")!, { target: { value: "200" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매도 기록 저장" }));
+  await rtl.screen.findByRole("button", { name: "저장 중" });
+  view.unmount();
+  release();
+  await rtl.waitFor(() => assert.deepEqual(savingLog, [true, false]));
+  assert.equal(saved.length, 0);
+});

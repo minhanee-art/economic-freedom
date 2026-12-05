@@ -74,6 +74,8 @@ export function HoldingCard({
   const fvHasShares = fv !== null && /[1-9]/.test(fv.shares_dec);
   const [foreignTradeAction, setForeignTradeAction] = useState<ForeignTradeAction | null>(null);
   const [foreignTradeStatus, setForeignTradeStatus] = useState("");
+  // 외화 매매 저장 중에는 매수·매도 전환(폼 닫기·다시 열기)을 막는다 — 새 폼으로 같은 거래를 다시 제출하지 못하게
+  const [foreignTradeSaving, setForeignTradeSaving] = useState(false);
   const diff = h.actual_pct - h.target_pct;
   const showDiff = h.target_pct > 0 && Math.abs(diff) >= 3;
   const hasPnL = h.total_cost > 0;
@@ -494,9 +496,11 @@ export function HoldingCard({
               <button
                 type="button"
                 onClick={() => {
+                  if (foreignTradeSaving) return;
                   setForeignTradeStatus("");
                   setForeignTradeAction(foreignTradeAction === "buy" ? null : "buy");
                 }}
+                disabled={foreignTradeSaving}
                 className="h-9 border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
               >
                 매수 기록
@@ -504,10 +508,11 @@ export function HoldingCard({
               <button
                 type="button"
                 onClick={() => {
+                  if (foreignTradeSaving) return;
                   setForeignTradeStatus("");
                   setForeignTradeAction(foreignTradeAction === "sell" ? null : "sell");
                 }}
-                disabled={!fvHasShares}
+                disabled={!fvHasShares || foreignTradeSaving}
                 className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
               >
                 매도 기록
@@ -522,7 +527,10 @@ export function HoldingCard({
                 currency={fv.currency_code}
                 minorUnit={fvMinorUnit}
                 sharesDec={fv.shares_dec}
-                onCancel={() => setForeignTradeAction(null)}
+                onCancel={() => {
+                  if (!foreignTradeSaving) setForeignTradeAction(null);
+                }}
+                onSavingChange={setForeignTradeSaving}
                 onSaved={(result) => {
                   setForeignTradeStatus(`${result.action === "buy" ? "매수" : "매도"} 반영 완료`);
                   setForeignTradeAction(null);

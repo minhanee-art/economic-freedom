@@ -8,7 +8,7 @@
 // 값은 입력한 문자열 그대로 보낸다(Decimal 문자열). 화면에서 금액 계산·반올림을 하지 않는다.
 // 매도 수량은 보유 수량(valuation.shares_dec, Decimal 문자열)과 Decimal 로 비교해 넘으면 보내지 않는다(서버도 409).
 // 외화 입력 플래그(foreign_writes_enabled)가 꺼져 있으면 부르는 쪽(holding-card)이 이 폼을 그리지 않는다.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DecimalField,
   EMPTY_FX,
@@ -124,6 +124,7 @@ export function ForeignTradeForm({
   sharesDec,
   onSaved,
   onCancel,
+  onSavingChange,
 }: {
   holdingId: string;
   holdingName: string;
@@ -133,6 +134,8 @@ export function ForeignTradeForm({
   sharesDec: string;
   onSaved: (result: ForeignTradeResult) => void;
   onCancel: () => void;
+  /** 저장 요청이 진행 중인지 부르는 쪽(카드)에 알린다 — 카드는 그동안 매수·매도 전환을 막는다(중복 제출 방지) */
+  onSavingChange?: (saving: boolean) => void;
 }) {
   const label = action === "buy" ? "매수" : "매도";
   const idPrefix = `ft-${action}-${holdingId}`;
@@ -144,9 +147,19 @@ export function ForeignTradeForm({
   const [fx, setFx] = useState<FxInput>(EMPTY_FX);
   const [status, setStatus] = useState("");
   const [saving, setSaving] = useState(false);
+  // 같은 렌더 안의 연속 클릭도 막도록 상태와 별도로 ref 로 즉시 잠근다
+  const savingRef = useRef(false);
+  // 폼이 사라진 뒤 도착한 응답은 다른 폼(새로 연 폼)에 영향을 주지 않게 버린다
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   async function submit() {
-    if (saving) return;
+    if (savingRef.current) return;
     const built = buildForeignTradeBody({
       holdingId, action, currency, minorUnit, sharesDec, date, quantity, price, fee, settledKrw, fx,
     });
@@ -154,7 +167,9 @@ export function ForeignTradeForm({
       setStatus(built.message);
       return;
     }
+    savingRef.current = true;
     setSaving(true);
+    onSavingChange?.(true);
     setStatus("");
     try {
       const res = await fetch("/api/trades", {
@@ -163,15 +178,18 @@ export function ForeignTradeForm({
         body: JSON.stringify(built.body),
       });
       const data = await res.json().catch(() => null);
+      if (!aliveRef.current) return;
       if (!res.ok) {
         setStatus(String(data?.error ?? `${label} 기록을 저장하지 못했습니다.`));
         return;
       }
       onSaved(data as ForeignTradeResult);
     } catch {
-      setStatus(`${label} 기록을 저장하지 못했습니다.`);
+      if (aliveRef.current) setStatus(`${label} 기록을 저장하지 못했습니다.`);
     } finally {
-      setSaving(false);
+      savingRef.current = false;
+      onSavingChange?.(false);
+      if (aliveRef.current) setSaving(false);
     }
   }
 
@@ -249,6 +267,7 @@ export function ForeignTradeForm({
         <button
           type="button"
           onClick={onCancel}
+          disabled={saving}
           className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink-mute dark:border-zinc-700"
         >
           취소

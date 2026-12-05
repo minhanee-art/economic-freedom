@@ -110,7 +110,16 @@ function handler(query: string, values: unknown[]): unknown {
     if (!account || account.user_id !== userId) return [];
     return [{ id: account.id, name: account.name, ...toRow(account) }];
   }
-  if (query.includes("AS total_value")) return [{ total_value: 1_000_000, total_cost: 900_000 }];
+  // 현재 평가(valuation-data): 원화 보유 하나 — 평가 1,000,000 / 원가 900,000
+  if (query.includes("FROM holdings")) {
+    return [{ id: "h-1", user_id: values[0], account_id: values[1], code: "069500", name: "KODEX 200", category: "주식",
+      sub_category: "국장", current_price: 10_000, shares: 100, target_pct: 0, expense_ratio: 0, created_at: "", updated_at: "",
+      currency_code: "KRW", shares_dec: "100", current_price_dec: "10000" }];
+  }
+  if (query.includes("FROM cost_basis")) {
+    return [{ id: "cb-1", user_id: values[0], account_id: values[1], holding_id: "h-1", total_cost: 900_000, total_shares: 100,
+      updated_at: "", currency_code: "KRW", total_cost_dec: "900000", total_shares_dec: "100", total_settled_krw: null }];
+  }
   return [];
 }
 

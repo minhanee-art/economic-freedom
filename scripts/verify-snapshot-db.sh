@@ -15,6 +15,7 @@
 #   - src/test/multi-currency-schema.db.test.ts (다중 통화 기반 스키마 — 동기화 트리거·응답 형식 유지·통화 혼합 금지·환율·예수금 제약)
 #   - src/test/dual-write.db.test.ts      (이중 기록 — 쓰기 경로마다 옛 컬럼 = 새 컬럼, 매도·삭제 원가, 같은 날 배당 여러 건·중복 방지, 0002 전 동작)
 #   - src/test/fx-rates.db.test.ts        (환율 모듈 저장 — 정규화 CHECK·중복 저장·조회 실패 시 저장값 대체)
+#   - src/test/valuation.db.test.ts       (서버 읽기 전환 — 새 컬럼·환율 평가, 불완전 전파, 스냅샷 fx_missing·환율 연결)
 #   ./scripts/verify-snapshot-db.sh
 set -euo pipefail
 
@@ -49,7 +50,7 @@ if ! docker exec "$CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 
   exit 1
 fi
 
-for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/dual-write.db.test.ts src/test/fx-rates.db.test.ts; do
+for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/dual-write.db.test.ts src/test/fx-rates.db.test.ts src/test/valuation.db.test.ts; do
   # 테스트마다 스키마를 비워 서로의 테이블 정의가 섞이지 않게 한다.
   docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -q \
     -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null

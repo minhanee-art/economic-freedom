@@ -16,6 +16,7 @@
 // 옛 INTEGER 컬럼과 새 NUMERIC 컬럼(*_dec)을 같은 값으로 함께 되돌린다. 되돌릴 양은 이 기록 항목에 저장된 값의 합이다
 // (매수 항목은 만든 뒤 바뀌지 않는다). 원가의 실제 원화 결제액 합(total_settled_krw)은 NULL(모름)이면 NULL 로 두고,
 // 값이 있어도 이 기록 항목 중 결제액을 모르는 것이 있으면 정확히 뺄 수 없으므로 NULL(모름)로 바꾼다 — 값을 지어내지 않는다.
+// 거래 당시 환율 원가 합(total_cost_at_trade_fx_krw)도 같은 규칙이다(항목마다 ROUND(체결금액 × fx_rate)를 뺀다).
 //
 // 외화 기록(다중 통화 PR5): 외화 행은 옛 INTEGER 컬럼이 NULL 이다. 비교 컬럼은 보유 통화로 고른다 — 원화 행은 옛 컬럼
 // (예전과 같은 값), 외화 행은 새 컬럼. COALESCE(옛, 새) 는 0001 시절 옛 컬럼 0 으로 들어간 외화 행에서 0 을 골라 틀린다.
@@ -30,6 +31,7 @@ import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { isUuid } from "@/lib/record-validation";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
+import { BASE_CURRENCY } from "@/lib/valuation";
 
 type Conflict = {
   holdingId: string;
@@ -73,7 +75,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
                SUM(pi.cost)::bigint AS cost,
                SUM(pi.quantity_dec) AS quantity_dec,
                SUM(pi.amount_dec) AS cost_dec,
-               CASE WHEN COUNT(*) = COUNT(pi.settled_krw) THEN SUM(pi.settled_krw) END AS settled_krw
+               CASE WHEN COUNT(*) = COUNT(pi.settled_krw) THEN SUM(pi.settled_krw) END AS settled_krw,
+               -- 매수 때 더한 거래 당시 환율 원가(항목마다 ROUND(체결금액 × 거래 환율, 기준 통화 자릿수)). 하나라도 환율을 모르면 NULL
+               CASE WHEN COUNT(*) = COUNT(pi.fx_rate)
+                    THEN SUM(ROUND(pi.amount_dec * pi.fx_rate, ${BASE_CURRENCY.minorUnit}::int)) END AS cost_at_trade_fx
         FROM purchase_items pi
         JOIN rec ON pi.record_id = rec.id
         GROUP BY pi.holding_id
@@ -88,7 +93,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         FOR UPDATE
       ),
       locked_cb AS (
-        SELECT cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw
+        SELECT cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw,
+               cb.total_cost_at_trade_fx_krw
         FROM cost_basis cb
         -- locked_h 를 참조해 보유 → 원가 순서로 잠근다(다른 쓰기 경로와 같은 순서 — 교착 방지)
         WHERE cb.holding_id IN (SELECT id FROM locked_h) AND cb.user_id = ${userId}
@@ -120,6 +126,10 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
                     WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0
                     WHEN cb.total_settled_krw - i.settled_krw < 0 THEN NULL
                     ELSE cb.total_settled_krw - i.settled_krw END AS new_krw,
+               CASE WHEN cb.total_cost_at_trade_fx_krw IS NULL OR i.cost_at_trade_fx IS NULL THEN NULL
+                    WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0
+                    WHEN cb.total_cost_at_trade_fx_krw - i.cost_at_trade_fx < 0 THEN NULL
+                    ELSE cb.total_cost_at_trade_fx_krw - i.cost_at_trade_fx END AS new_cb_fx,
                CASE
                  WHEN EXISTS (
                    SELECT 1 FROM sell_items s, rec
@@ -154,10 +164,12 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         SET total_shares = CASE WHEN p.legacy THEN p.new_shares ELSE cb.total_shares END, total_shares_dec = p.new_shares,
             total_cost = CASE WHEN p.legacy THEN p.new_cost ELSE cb.total_cost END, total_cost_dec = p.new_cost,
             total_settled_krw = p.new_krw,
+            total_cost_at_trade_fx_krw = p.new_cb_fx,
             updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND cb.holding_id = p.holding_id AND cb.user_id = ${userId}
-        RETURNING cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw
+        RETURNING cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw,
+                  cb.total_cost_at_trade_fx_krw
       ),
       del AS (
         DELETE FROM purchase_records pr
@@ -196,7 +208,8 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
                    'shares', h.shares_dec::text,
                    'totalCost', cb.total_cost_dec::text,
                    'totalShares', cb.total_shares_dec::text,
-                   'totalSettledKrw', cb.total_settled_krw::text
+                   'totalSettledKrw', cb.total_settled_krw::text,
+                   'totalCostAtTradeFxKrw', cb.total_cost_at_trade_fx_krw::text
                  ) ORDER BY p.code)
           FROM plan p
           JOIN upd_h h ON h.id = p.holding_id

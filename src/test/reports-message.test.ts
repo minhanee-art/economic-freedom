@@ -122,7 +122,7 @@ test("배당만 불완전해도 경고, 환율 없는 보유가 있으면 비중
   const excluded = holding("hx", "SCHD", "주식", 0, 0, 30, 0);
   excluded.valuation = {
     currency_code: "USD", shares_dec: "1", current_price_original: "100", avg_price_original: "90", market_value_original: "100",
-    total_cost_original: "90", market_value_krw: null, cost_krw: null, price_pnl_krw: null, fx_pnl_krw: null, cost_krw_basis: null,
+    total_cost_original: "90", market_value_krw: null, cost_krw: null, price_pnl_krw: null, fx_pnl_krw: null, fee_other_krw: null, cost_at_trade_fx_krw: null, cost_krw_basis: null,
     fx_rate: null, fx_status: "unavailable", fx_as_of: null, fx_is_stale: false, valuation_included: false,
   };
   const withExcluded = { ...pension, holdings: [...pension.holdings, excluded], active: [...pension.active, excluded], excludedHoldingCount: 1 };

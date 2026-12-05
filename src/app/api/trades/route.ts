@@ -31,12 +31,15 @@ import {
   LEGACY_CLIENT_FOREIGN_MESSAGE,
   parseForeignPrice,
   parseForeignQuantity,
+  costAtTradeFx,
   parseTradeFx,
   readHoldingCurrency,
   type HoldingCurrency,
   type TradeFx,
   type WriteValue,
 } from "@/lib/foreign-write";
+import { resolveValueAfterFx, updateTotalValueAfter } from "@/lib/valuation-data";
+import { guardBaseScalePrices, readHoldingQuoteCodes } from "@/lib/foreign-price-guard";
 
 type TradeAction = "buy" | "sell";
 
@@ -130,6 +133,8 @@ export async function POST(request: Request) {
     }
 
     const recordId = randomUUID();
+    // 매수 후 평가액은 계좌의 외화 보유까지 현재 환율로 환산해 더한다(환율은 트랜잭션 전에 받는다 — valuation-data.ts).
+    const valueAfterFx = await resolveValueAfterFx(session.userId, accountId);
     // 교착으로 다시 실행할 수 있도록 문장 목록을 함수로 만든다(실패한 트랜잭션은 아무것도 반영하지 않는다).
     // 잠금 순서: 보유(holdings) → 원가(cost_basis).
     const buildQueries = () => {
@@ -164,14 +169,7 @@ export async function POST(request: Request) {
                       total_settled_krw = NULL,
                       account_id = EXCLUDED.account_id
       `);
-      queries.push(sql`
-        UPDATE purchase_records
-        SET total_value_after = (
-          SELECT COALESCE(SUM(h.shares * h.current_price), 0)
-          FROM holdings h WHERE h.user_id = ${session.userId} AND h.account_id = ${accountId}
-        )
-        WHERE id = ${recordId}
-      `);
+      queries.push(updateTotalValueAfter(recordId, session.userId, accountId, valueAfterFx));
 
       return queries;
     };
@@ -360,6 +358,12 @@ async function foreignTrade(input: ForeignTradeInput) {
   if (!dateCheck.ok) return NextResponse.json({ error: dateCheck.error }, { status: 400 });
   const date = dateCheck.date;
   const currencyCode = currency.code!;
+  // 매수·매도 체결가는 보유 현재가(current_price_dec)로도 쓰인다 — 원화로 환산한 단가는 거절한다(src/lib/foreign-price-guard.ts)
+  const quoteInfo = (await readHoldingQuoteCodes(userId, accountId, [holdingId])).get(holdingId);
+  const guard = await guardBaseScalePrices("POST /api/trades", [
+    { label: `${quoteInfo?.code ?? "종목"} 가격`, price: price.dec, currency: currencyCode, quoteCode: quoteInfo?.quoteCode ?? null },
+  ]);
+  if (!guard.ok) return NextResponse.json({ error: guard.error, code: guard.code }, { status: 400 });
 
   if (action === "sell") {
     const sold = await sellForeignAtomically({ userId, accountId, holdingId, quantity, price, amount, date, fx, currencyCode });
@@ -371,6 +375,7 @@ async function foreignTrade(input: ForeignTradeInput) {
     `.catch(() => []);
     if (!holding) return NextResponse.json({ error: "현재 계좌에서 종목을 찾을 수 없습니다." }, { status: 404 });
     const recordId = randomUUID();
+    const valueAfterFx = await resolveValueAfterFx(userId, accountId, [currencyCode]);
     const buildQueries = () => [
       sql`
         INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec, currency_code)
@@ -389,23 +394,19 @@ async function foreignTrade(input: ForeignTradeInput) {
       `,
       sql`
         INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
-                                total_cost_dec, total_shares_dec, total_settled_krw, currency_code)
-        VALUES (${userId}, ${accountId}, ${holdingId}, NULL, NULL, ${amount.dec}, ${quantity.dec}, ${fx.settledKrw}, ${currencyCode})
+                                total_cost_dec, total_shares_dec, total_settled_krw, total_cost_at_trade_fx_krw, currency_code)
+        VALUES (${userId}, ${accountId}, ${holdingId}, NULL, NULL, ${amount.dec}, ${quantity.dec}, ${fx.settledKrw},
+                ${costAtTradeFx(amount.dec, fx)}, ${currencyCode})
         ON CONFLICT (user_id, holding_id)
         DO UPDATE SET total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
                       total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
                       total_settled_krw = CASE WHEN cost_basis.total_shares_dec = 0 THEN EXCLUDED.total_settled_krw
                                                ELSE cost_basis.total_settled_krw + EXCLUDED.total_settled_krw END,
+                      total_cost_at_trade_fx_krw = CASE WHEN cost_basis.total_shares_dec = 0 THEN EXCLUDED.total_cost_at_trade_fx_krw
+                                               ELSE cost_basis.total_cost_at_trade_fx_krw + EXCLUDED.total_cost_at_trade_fx_krw END,
                       account_id = EXCLUDED.account_id
       `,
-      sql`
-        UPDATE purchase_records
-        SET total_value_after = (
-          SELECT COALESCE(SUM(h.shares * h.current_price), 0)
-          FROM holdings h WHERE h.user_id = ${userId} AND h.account_id = ${accountId}
-        )
-        WHERE id = ${recordId}
-      `,
+      updateTotalValueAfter(recordId, userId, accountId, valueAfterFx),
     ];
     try {
       await withDeadlockRetry(() => sql.transaction(buildQueries()));
@@ -431,7 +432,8 @@ async function foreignTrade(input: ForeignTradeInput) {
   const [foreign] = await sql`
     SELECT h.currency_code, h.shares_dec::text AS shares, h.current_price_dec::text AS current_price,
            cb.total_cost_dec::text AS total_cost, cb.total_shares_dec::text AS total_shares,
-           cb.total_settled_krw::text AS total_settled_krw
+           cb.total_settled_krw::text AS total_settled_krw,
+           cb.total_cost_at_trade_fx_krw::text AS total_cost_at_trade_fx_krw
     FROM holdings h LEFT JOIN cost_basis cb ON cb.holding_id = h.id AND cb.user_id = h.user_id
     WHERE h.id = ${holdingId} AND h.user_id = ${userId} AND h.account_id = ${accountId}
   `;
@@ -465,29 +467,34 @@ async function sellForeignAtomically(input: {
       ),
       cb AS (
         SELECT cost_basis.id, cost_basis.total_cost_dec AS c, cost_basis.total_shares_dec AS s,
-               cost_basis.total_settled_krw AS k, cur.minor_unit
+               cost_basis.total_settled_krw AS k, cost_basis.total_cost_at_trade_fx_krw AS cb_fx, cur.minor_unit
         FROM cost_basis JOIN currencies cur ON cur.code = cost_basis.currency_code
         WHERE cost_basis.holding_id IN (SELECT id FROM held) AND cost_basis.user_id = ${userId}
           AND cost_basis.total_shares_dec > 0
         FOR UPDATE OF cost_basis
       ),
       plan AS (
-        SELECT cb.id, cb.c, cb.k,
+        SELECT cb.id, cb.c, cb.k, cb.cb_fx,
                CASE WHEN cb.s <= ${quantity.dec}::numeric THEN 0
                     ELSE GREATEST(0, ROUND(cb.c - cb.c * ${quantity.dec}::numeric / cb.s, cb.minor_unit)) END AS new_cost,
                GREATEST(0, cb.s - ${quantity.dec}::numeric) AS new_shares,
                CASE WHEN cb.k IS NULL THEN NULL
                     WHEN cb.s <= ${quantity.dec}::numeric THEN 0
-                    ELSE GREATEST(0, ROUND(cb.k - cb.k * ${quantity.dec}::numeric / cb.s, 0)) END AS new_krw
+                    ELSE GREATEST(0, ROUND(cb.k - cb.k * ${quantity.dec}::numeric / cb.s, 0)) END AS new_krw,
+               -- 거래 당시 환율 원가 합도 결제액 합과 같은 비율·규칙으로 줄인다(NULL 이면 NULL 유지)
+               CASE WHEN cb.cb_fx IS NULL THEN NULL
+                    WHEN cb.s <= ${quantity.dec}::numeric THEN 0
+                    ELSE GREATEST(0, ROUND(cb.cb_fx - cb.cb_fx * ${quantity.dec}::numeric / cb.s, 0)) END AS new_cb_fx
         FROM cb
       ),
       ins AS (
         INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date,
                                 quantity_dec, price_dec, amount_dec, settled_krw, removed_cost_dec, removed_cost_krw,
-                                currency_code, fx_rate, fee, fx_source)
+                                removed_cost_at_trade_fx_krw, currency_code, fx_rate, fee, fx_source)
         SELECT ${userId}, ${accountId}, held.id, held.code, held.name, NULL, NULL, ${date}::date,
                ${quantity.dec}::numeric, ${price.dec}::numeric, ${amount.dec}::numeric, ${fx.settledKrw}::numeric,
                (SELECT p.c - p.new_cost FROM plan p), (SELECT p.k - p.new_krw FROM plan p),
+               (SELECT p.cb_fx - p.new_cb_fx FROM plan p),
                ${currencyCode}, ${fx.fxRate}::numeric, ${fx.fee}::numeric, ${fx.fxSource}
         FROM held, ok
         WHERE ok.ok
@@ -504,6 +511,7 @@ async function sellForeignAtomically(input: {
       upd_cb AS (
         UPDATE cost_basis
         SET total_cost_dec = p.new_cost, total_shares_dec = p.new_shares, total_settled_krw = p.new_krw,
+            total_cost_at_trade_fx_krw = p.new_cb_fx,
             updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND cost_basis.id = p.id

@@ -18,7 +18,8 @@
 // - 구버전 앱 보호: 외화 보유에 쓰는 요청은 보유 통화를 currency(또는 currency_code)로 함께 보내야 한다. 구버전 앱은
 //   이 값을 보내지 않으므로, 원화로 생각하고 보낸 숫자가 외화 값으로 저장되지 않는다.
 import { sql } from "@/lib/db";
-import { Dec, MoneyParseError, parseDecimal, roundToMinorUnit, toDecimalString, type DecimalInput } from "@/lib/money";
+import { Dec, MoneyParseError, multiply, parseDecimal, roundToMinorUnit, toDecimalString, type DecimalInput } from "@/lib/money";
+import { BASE_CURRENCY } from "@/lib/valuation";
 
 /** 기능 플래그 환경변수 이름 */
 export const FOREIGN_WRITES_FLAG = "FOREIGN_WRITES_ENABLED";
@@ -200,6 +201,16 @@ export function parseTradeFx(
 }
 
 export const NO_TRADE_FX: TradeFx = { fxRate: null, settledKrw: null, fee: null, fxSource: null };
+
+/**
+ * 체결금액(원본 통화, 수수료 제외)을 거래 당시 환율로 환산한 기준 통화 원가 — cost_basis.total_cost_at_trade_fx_krw 에
+ * 더하는 몫. 기준 통화 자릿수로 한 번 반올림한다. 거래 환율을 모르면 null(모름 — 지어내지 않는다).
+ * 손익 분리: 환율 손익 = C·R − Σ이 값, 수수료·기타 = 결제액 K − Σ이 값 (src/lib/valuation.ts).
+ */
+export function costAtTradeFx(amount: DecimalInput, fx: Pick<TradeFx, "fxRate">): string | null {
+  if (fx.fxRate === null) return null;
+  return toDecimalString(roundToMinorUnit(multiply(amount, fx.fxRate), BASE_CURRENCY.minorUnit));
+}
 
 // ── 옛 컬럼·새 컬럼에 쓸 값 ─────────────────────────────────────────────
 /** 옛 INTEGER 컬럼(외화 행은 null)과 새 NUMERIC 컬럼(Decimal 문자열)에 쓸 값 */

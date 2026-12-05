@@ -124,6 +124,7 @@ type CostBasisRow = {
   total_cost_dec: string | null;
   total_shares_dec: string | null;
   total_settled_krw: string | null;
+  total_cost_at_trade_fx_krw: string | null;
 };
 
 type DividendRow = {
@@ -168,7 +169,8 @@ async function readCostBasisRows(userId: string, accountId: string | null): Prom
              AS total_cost_dec,
            COALESCE(total_shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN total_shares END)::text
              AS total_shares_dec,
-           total_settled_krw::text AS total_settled_krw
+           total_settled_krw::text AS total_settled_krw,
+           total_cost_at_trade_fx_krw::text AS total_cost_at_trade_fx_krw
     FROM cost_basis
     WHERE user_id = ${userId} AND (${accountId}::uuid IS NULL OR account_id = ${accountId}::uuid)
   `;
@@ -294,6 +296,7 @@ export async function valueRows(
         costOriginal: cb ? cb.total_cost_dec : null,
         costShares: cb ? cb.total_shares_dec : null,
         settledBase: cb ? cb.total_settled_krw : null,
+        costAtTradeFxBase: cb ? cb.total_cost_at_trade_fx_krw : null,
       },
       fxMap.get(row.currency_code)
     );
@@ -374,4 +377,55 @@ export function splitByAccount(valuation: PortfolioValuation): Map<string, Portf
     });
   }
   return result;
+}
+
+// ── 매수 후 평가액(purchase_records.total_value_after) ────────────────
+//
+// 매수 기록의 total_value_after 는 "그 매수를 반영한 뒤 계좌의 기준 통화 평가액"이다. 예전에는 옛 INTEGER 컬럼의
+// SUM(shares × current_price)라 외화 보유(옛 컬럼 NULL)가 빠졌다. 이제 평가 모듈과 같은 규칙으로 계산한다:
+//   - 보유마다 q·P·R (기준 통화 보유는 R = 1, 외화는 현재 환율 — resolveFxSnapshots, fresh/stored/unavailable).
+//   - 환율이 없는(unavailable) 외화 보유는 합계에서 빼고 purchase_records.fx_missing = true (valueHolding 의 included = false,
+//     summarizeValuations 의 incomplete 와 같다). 없는 환율을 지어내지 않는다.
+//   - 합계는 반올림 없이 더한 뒤 기준 통화 자릿수로 한 번 반올림한다(ROUND(numeric) = money.ts ROUNDING_MODE).
+// 매수 문장들과 같은 트랜잭션 안에서 실행해야 그 매수가 반영된 수량·현재가로 계산된다(원자적). Neon HTTP 트랜잭션은
+// 중간에 외부 조회를 할 수 없으므로 환율은 트랜잭션 전에 받아 두고(resolveValueAfterFx), 합계만 SQL 로 계산한다.
+// 원화만 있는 계좌는 환율을 조회하지 않고, 값은 예전 SUM(shares × current_price)와 같다(원화 행은 옛·새 컬럼이 같은 값).
+// src/test/value-after.db.test.ts 가 이 SQL 의 결과와 loadValuation 의 totals 가 같은지 확인한다.
+
+/** 매수 후 평가액 계산에 쓸 현재 환율: 계좌 보유 통화 + extraCurrencies(이번에 새로 생길 보유의 통화). */
+export async function resolveValueAfterFx(
+  userId: string,
+  accountId: string,
+  extraCurrencies: Iterable<string | null | undefined> = [],
+  fxResolver?: FxResolver
+): Promise<Map<string, FxSnapshot>> {
+  const rows = (await sql`
+    SELECT DISTINCT currency_code FROM holdings WHERE user_id = ${userId} AND account_id = ${accountId}::uuid
+  `) as { currency_code: string }[];
+  const currencies = new Set<string>(rows.map((r) => r.currency_code));
+  for (const c of extraCurrencies) if (c) currencies.add(c);
+  return resolveFxSnapshots(currencies, fxResolver);
+}
+
+/** 매수 기록 하나의 total_value_after·fx_missing 을 같은 트랜잭션 안에서 채우는 문장. */
+export function updateTotalValueAfter(recordId: string, userId: string, accountId: string, fx: Map<string, FxSnapshot>) {
+  const known = [...fx.values()].filter((s) => s.status !== "unavailable" && s.rate !== null);
+  const codes = known.map((s) => s.currency);
+  const rates = known.map((s) => s.rate as string);
+  return sql`
+    UPDATE purchase_records
+    SET (total_value_after, fx_missing) = (
+      SELECT COALESCE(ROUND(SUM(v.qty * v.price * v.rate) FILTER (WHERE v.rate IS NOT NULL), ${BASE_CURRENCY.minorUnit}::int), 0),
+             COALESCE(bool_or(v.rate IS NULL OR v.qty IS NULL OR v.price IS NULL), false)
+      FROM (
+        SELECT COALESCE(h.shares_dec, CASE WHEN h.currency_code = mc_legacy_currency_code() THEN h.shares END) AS qty,
+               COALESCE(h.current_price_dec, CASE WHEN h.currency_code = mc_legacy_currency_code() THEN h.current_price END) AS price,
+               CASE WHEN h.currency_code = ${BASE_CURRENCY.code} THEN 1::numeric ELSE fx.rate END AS rate
+        FROM holdings h
+        LEFT JOIN unnest(${codes}::text[], ${rates}::numeric[]) AS fx(code, rate) ON fx.code = h.currency_code
+        WHERE h.user_id = ${userId} AND h.account_id = ${accountId}::uuid
+      ) v
+    )
+    WHERE id = ${recordId}
+  `;
 }

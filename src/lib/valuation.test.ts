@@ -34,7 +34,8 @@ const krw: HoldingValuationInput = {
   costShares: "10",
   settledBase: null,
 };
-// 미국 보유: 2.5주 × $120.25 = $300.625, 원가 $250(2.5주), 실제 원화 결제액 320,000원
+// 미국 보유: 2.5주 × $120.25 = $300.625, 원가 $250(2.5주), 실제 원화 결제액 320,000원(수수료 포함),
+// 거래 당시 환율 원가 317,000원($250 × 1,268 — 수수료 제외)
 const usdSettled: HoldingValuationInput = {
   currencyCode: USD,
   shares: "2.5",
@@ -42,6 +43,7 @@ const usdSettled: HoldingValuationInput = {
   costOriginal: "250",
   costShares: "2.5",
   settledBase: "320000",
+  costAtTradeFxBase: "317000",
 };
 const usdNoSettled: HoldingValuationInput = { ...usdSettled, settledBase: null };
 
@@ -57,7 +59,7 @@ test("원화 보유: 환율 1, 환율 손익 0, 주가 손익 = 평가 − 원�
   assert.equal(v.pnlBase!.toFixed(), "10000");
 });
 
-test("USD + 환율 fresh + 결제액 있음: 원가 = 결제액, 주가 손익 (qP−C)·R, 환율 손익 C·R − K", () => {
+test("USD + 환율 fresh + 결제액·거래 환율 원가 있음: 원가 = 결제액, 주가 (qP−C)·R / 환율 C·R − Cb / 수수료·기타 K − Cb", () => {
   const v = valueHolding(usdSettled, fresh);
   assert.equal(v.fx.status, "fresh");
   assert.equal(v.marketValueOriginal.toFixed(), "300.625");
@@ -65,9 +67,35 @@ test("USD + 환율 fresh + 결제액 있음: 원가 = 결제액, 주가 손익 (
   assert.equal(v.costBase!.toFixed(), "320000");
   assert.equal(v.costBaseBasis, "settled");
   assert.equal(v.pricePnlBase!.toFixed(), "65812.5"); // (300.625 − 250) × 1300
-  assert.equal(v.fxPnlBase!.toFixed(), "5000"); // 250 × 1300 − 320000
-  assert.equal(v.pnlBase!.toFixed(), "70812.5"); // = 주가 손익 + 환율 손익
+  assert.equal(v.fxPnlBase!.toFixed(), "8000"); // 250 × 1300 − 317000 (수수료가 섞이지 않는다)
+  assert.equal(v.feeOtherBase!.toFixed(), "3000"); // 320000 − 317000
+  assert.equal(v.pnlBase!.toFixed(), "70812.5"); // = 주가 손익 + 환율 손익 − 수수료·기타
   assert.equal(v.avgPriceOriginal!.toFixed(), "100");
+  const fields = toHoldingValuationFields(v);
+  assert.equal(fields.fee_other_krw, 3000);
+  assert.equal(fields.cost_at_trade_fx_krw, "317000");
+});
+
+test("USD + 결제액은 있고 거래 환율 원가가 없으면 환율 손익·수수료·기타는 null(알 수 없음), 주가 손익·합계 손익은 그대로", () => {
+  const v = valueHolding({ ...usdSettled, costAtTradeFxBase: null }, fresh);
+  assert.equal(v.fxPnlBase, null);
+  assert.equal(v.feeOtherBase, null);
+  assert.equal(v.pricePnlBase!.toFixed(), "65812.5");
+  assert.equal(v.pnlBase!.toFixed(), "70812.5");
+  assert.equal(toHoldingValuationFields(v).fx_pnl_krw, null);
+  assert.equal(toHoldingValuationFields(v).cost_at_trade_fx_krw, null);
+});
+
+test("USD + 거래 환율 원가는 있고 결제액이 없으면 환율 손익은 계산, 수수료·기타는 null", () => {
+  const v = valueHolding(usdNoSettled, fresh);
+  assert.equal(v.fxPnlBase!.toFixed(), "8000");
+  assert.equal(v.feeOtherBase, null);
+});
+
+test("원화 보유: 수수료·기타 0(원가가 수수료 포함 금액), 거래 환율 원가 = 원가", () => {
+  const v = valueHolding(krw, undefined);
+  assert.equal(v.feeOtherBase!.toFixed(), "0");
+  assert.equal(v.costAtTradeFxBase!.toFixed(), "90000");
 });
 
 test("USD + 환율 stored(조회 실패, 저장값): 저장 환율로 평가하고 상태·기준 시각을 남긴다", () => {
@@ -83,8 +111,8 @@ test("USD + 환율 stored(조회 실패, 저장값): 저장 환율로 평가하�
   assert.equal(fields.market_value_original, "300.625");
 });
 
-test("USD + 결제액 없음: 환율 손익 null(알 수 없음), 원가는 현재 환율 환산, 주가 손익만", () => {
-  const v = valueHolding(usdNoSettled, fresh);
+test("USD + 결제액·거래 환율 원가 없음: 환율 손익 null(알 수 없음), 원가는 현재 환율 환산, 주가 손익만", () => {
+  const v = valueHolding({ ...usdNoSettled, costAtTradeFxBase: null }, fresh);
   assert.equal(v.fxPnlBase, null);
   assert.equal(v.costBaseBasis, "current_fx");
   assert.equal(v.costBase!.toFixed(), "325000");
@@ -111,18 +139,22 @@ test("합계: 원화 + USD(fresh, 결제액 있음) → 완전, 손익 분리 �
   assert.equal(t.marketValueBase.toFixed(), "490812.5");
   assert.equal(t.costBase.toFixed(), "410000");
   assert.equal(t.pricePnlBase.toFixed(), "75812.5");
-  assert.equal(t.fxPnlBase!.toFixed(), "5000");
+  assert.equal(t.fxPnlBase!.toFixed(), "8000");
+  assert.equal(t.feeOtherBase!.toFixed(), "3000");
   assert.equal(t.pnlBase.toFixed(), "80812.5");
   const fields = toValuationTotalsFields(t);
   assert.equal(fields.total_price_pnl_krw, 75813); // 원 단위 반올림
-  assert.equal(fields.total_fx_pnl_krw, 5000);
+  assert.equal(fields.total_fx_pnl_krw, 8000);
+  assert.equal(fields.total_fee_other_krw, 3000);
   assert.equal(fields.valuation_incomplete, false);
 });
 
-test("합계: 결제액 없는 USD 가 섞이면 환율 손익 합은 null, 합계는 완전", () => {
-  const t = summarizeValuations([valueHolding(krw, undefined), valueHolding(usdNoSettled, fresh)]);
+test("합계: 거래 환율 원가 없는 USD 가 섞이면 환율 손익 합은 null, 결제액 없는 USD 면 수수료·기타 합 null, 합계는 완전", () => {
+  const t = summarizeValuations([valueHolding(krw, undefined), valueHolding({ ...usdNoSettled, costAtTradeFxBase: null }, fresh)]);
   assert.equal(t.incomplete, false);
   assert.equal(t.fxPnlBase, null);
+  assert.equal(t.feeOtherBase, null);
+  assert.equal(summarizeValuations([valueHolding(usdNoSettled, fresh)]).feeOtherBase, null);
   assert.equal(t.pricePnlBase.toFixed(), "75812.5");
 });
 
@@ -184,7 +216,7 @@ test("computeHoldingsWithPnL: 원화 환산 값으로 비중·손익, 손익 분
   assert.equal(rows[1].current_value, 390_812.5);
   assert.equal(rows[1].profit_loss, 70_812.5);
   assert.equal(rows[1].price_pnl_krw, 65_813);
-  assert.equal(rows[1].fx_pnl_krw, 5_000);
+  assert.equal(rows[1].fx_pnl_krw, 8_000);
   assert.equal(rows[2].current_value, 0);
   assert.equal(rows[2].actual_pct, 0);
   assert.equal(rows[2].price_pnl_krw, null);

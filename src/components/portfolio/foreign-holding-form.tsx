@@ -48,7 +48,8 @@ export function ForeignHoldingForm({
 }: {
   quoteCode: string;
   displayName: string;
-  onAdded: (name: string) => void;
+  /** 저장 뒤. added 는 서버가 돌려준 보유 id·종목코드(내 보유 추가일 때 — 화면이 방금 추가한 종목을 찾는 데 쓴다) */
+  onAdded: (name: string, added?: { id?: string; code?: string }) => void;
   /** 주면 이 자녀 계좌의 보유로 저장한다(선택 — 없으면 기존대로 내 보유) */
   childId?: string;
 }) {
@@ -167,7 +168,11 @@ export function ForeignHoldingForm({
         setStatus(String(data?.error ?? "종목을 추가하지 못했습니다."));
         return;
       }
-      onAdded(instrument.name);
+      const row = (data?.holding ?? data) as { id?: unknown; code?: unknown } | null;
+      onAdded(instrument.name, {
+        id: typeof row?.id === "string" ? row.id : undefined,
+        code: typeof row?.code === "string" ? row.code : undefined,
+      });
     } catch {
       setStatus("종목을 추가하지 못했습니다.");
     } finally {

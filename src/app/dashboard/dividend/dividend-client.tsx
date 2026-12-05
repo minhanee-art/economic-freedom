@@ -10,6 +10,8 @@ import { formatMoney, formatMoneyOrUnknown, formatQuantity, UNKNOWN_LABEL, type 
 import {
   DecimalField,
   EMPTY_FX,
+  firstDecimalError,
+  FX_RATE_DECIMALS,
   fxAfterContextChange,
   FxRateField,
   isPositiveDecimal,
@@ -139,6 +141,18 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
   // 외화 보유 배당: 원본 통화 세전·세후(한쪽만 알면 다른 쪽은 비운다 — 계산해 채우지 않는다), 지급일 환율, 실제 원화 입금액
   const handleAddForeign = async () => {
     if (!selectedHolding) return;
+    // 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(칸 아래에도 같은 오류가 보인다)
+    const minor = currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2;
+    const decimalError = firstDecimalError([
+      ["세전 배당금", gross, minor],
+      ["세후 배당금", net, minor],
+      ["지급일 환율", payFx.rate, FX_RATE_DECIMALS],
+      ["실제 원화 입금액", receivedKrw, 0],
+    ]);
+    if (decimalError) {
+      setError({ message: decimalError });
+      return;
+    }
     if (!isPositiveDecimal(gross) && !isPositiveDecimal(net)) {
       setError({ message: "세전 또는 세후 배당금 중 하나는 입력해 주세요." });
       return;

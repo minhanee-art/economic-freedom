@@ -10,6 +10,8 @@ import { useMoney } from "@/components/portfolio/money";
 import {
   DecimalField,
   EMPTY_FX,
+  firstDecimalError,
+  FX_RATE_DECIMALS,
   FxRateField,
   isPositiveDecimal,
   resolveFxForSubmit,
@@ -97,7 +99,35 @@ export function ForeignHoldingForm({
 
   async function submit() {
     if (saving || !instrument) return;
-    if (childId !== undefined) return submitChild(childId, instrument);
+    if (childId !== undefined) {
+      // 자녀 계좌 저장도 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(수량·평단만 보낸다)
+      const childDecimalError = firstDecimalError([
+        ["보유수량", shares, 8],
+        ["평균단가", avgPrice, 6],
+      ]);
+      if (childDecimalError) {
+        setStatus(childDecimalError);
+        return;
+      }
+      return submitChild(childId, instrument);
+    }
+    // 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(칸 아래에도 같은 오류가 보인다)
+    const decimalError = firstDecimalError([
+      ["보유수량", shares, 8],
+      ["평균단가", avgPrice, 6],
+      ["목표 비중", targetPct, 1],
+      ...(hasShares
+        ? ([
+            ["거래 당시 환율", fx.rate, FX_RATE_DECIMALS],
+            ["실제 원화 결제액", settledKrw, 0],
+            ["수수료", fee, minor],
+          ] as const)
+        : []),
+    ]);
+    if (decimalError) {
+      setStatus(decimalError);
+      return;
+    }
     const target = targetPct.trim() === "" ? 0 : Number(targetPct);
     if (!Number.isFinite(target) || target < 0 || target > 100) {
       setStatus("목표 비중은 0~100 사이로 입력해 주세요.");

@@ -169,6 +169,14 @@ psql_db routes -c "INSERT INTO holdings (user_id, account_id, code, name, catego
 expect_exit 1 "USD 보유가 있을 때 down 거부" node "$MIGRATE" down 0001 --database-url "$(url routes)"
 node "$MIGRATE" down 0001 --database-url "$(url routes)" --force-discard-new-data | tail -1
 docker exec "$CONTAINER" dropdb -U "$DB_USER" routes
+echo "-- 운영에 기록된 옛 down 체크섬(잠금을 더하기 전 파일)이면 알림과 함께 허용, 모르는 체크섬이면 거절(SUPERSEDED_DOWN_CHECKSUMS)"
+DOWN1_NOW="$(psql_db legacy -tAc "SELECT down_checksum FROM schema_migrations WHERE version = '0001'")"
+psql_db legacy -c "UPDATE schema_migrations SET down_checksum = repeat('0', 64) WHERE version = '0001'"
+expect_exit 1 "모르는 down 체크섬이면 down 0001 거부" node "$MIGRATE" down 0001 --database-url "$LEGACY_URL" --dry-run
+psql_db legacy -c "UPDATE schema_migrations SET down_checksum = '4bea069c655e7c7e7716db0c4e89a7d9160cc4276f1d20e2431951d1330c9666' WHERE version = '0001'"
+node "$MIGRATE" down 0001 --database-url "$LEGACY_URL" --dry-run | grep -q "알림: 0001 의 down 파일은 적용 뒤 일부러 고친 판" \
+  && echo "  OK   운영 기록(4bea069c…)이면 고친 down 파일을 알림과 함께 받는다" || { echo "  FAIL 옛 down 체크섬 허용" >&2; exit 1; }
+psql_db legacy -c "UPDATE schema_migrations SET down_checksum = '$DOWN1_NOW' WHERE version = '0001'"
 echo "-- 정상 down"
 node "$MIGRATE" down 0001 --database-url "$LEGACY_URL" --dry-run
 node "$MIGRATE" down 0001 --database-url "$LEGACY_URL"
@@ -371,6 +379,16 @@ echo "-- 0004 를 적용한 DB 의 사본(routes4)에서 실제 API 라우트 �
 docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes4
 (cd "$ROOT" && TEST_DATABASE_URL="$(url routes4)" node --import tsx --test --experimental-test-module-mocks \
   --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
+echo "-- 사본(routes4)에서: 검사 전에 쓰기 잠금을 잡는다 — 커밋 전 동시 쓰기(fx_missing = true)가 있으면 기다리다 lock_timeout(종료 3),"
+echo "   그 쓰기가 커밋된 뒤에는 검사가 보고 거부(종료 1). 잠금이 없으면 검사가 0행을 보고 통과한 뒤 DROP 이 커밋을 기다렸다 지웠다."
+docker exec "$CONTAINER" psql -U "$DB_USER" -d routes4 -q -c "BEGIN; UPDATE purchase_records SET fx_missing = true WHERE id = (SELECT id FROM purchase_records ORDER BY id LIMIT 1); SELECT pg_sleep(4); COMMIT;" >/dev/null &
+WRITER=$!
+sleep 1
+expect_exit 3 "커밋 전 동시 쓰기가 있으면 down 0004 가 잠금을 기다리다 멈춘다" node "$MIGRATE" down 0004 --database-url "$(url routes4)" --lock-timeout 1s
+wait "$WRITER"
+expect_exit 1 "그 쓰기가 커밋된 뒤 down 0004 거부" node "$MIGRATE" down 0004 --database-url "$(url routes4)"
+check_eq "동시 쓰기 뒤 새 컬럼·이력 그대로" "$(psql_db routes4 -tAc "$NEW4_SQL")/$(psql_db routes4 -tAc "SELECT COUNT(*) FROM schema_migrations WHERE version = '0004'")" "3/3/1"
+psql_db routes4 -c "UPDATE purchase_records SET fx_missing = NULL"
 echo "-- 사본(routes4)에서: 새 컬럼에 값이 있으면 down 이 멈춘다(도구·psql 직접), fx_missing = false 는 통과, --force-discard-new-data 로만 지운다"
 psql_db routes4 -c "UPDATE purchase_records SET fx_missing = true WHERE id = (SELECT id FROM purchase_records ORDER BY id LIMIT 1)"
 expect_exit 1 "fx_missing = true 가 있을 때 down 0004 거부" node "$MIGRATE" down 0004 --database-url "$(url routes4)"

@@ -17,7 +17,8 @@
 //   판단한다(잠금 전에 읽은 목록은 화면 표시용일 뿐이다). 다른 실행이 잠금을 쥐고 있으면 기다리지 않고 멈춘다.
 // - 이미 적용된 버전은 건너뛴다. 적용된 up 파일 내용이 바뀌었으면(체크섬 불일치) 아무것도 하지 않고 멈춘다.
 // - 적용할 때 up 과 down 파일의 체크섬을 함께 기록한다. down 은 가장 마지막에 적용된 버전만, 기록된 down 체크섬과
-//   지금 파일이 같을 때만 실행한다.
+//   지금 파일이 같을 때만 실행한다. 이미 적용된 버전의 down 파일을 일부러 고친 경우(안전 검사 강화 등)는
+//   SUPERSEDED_DOWN_CHECKSUMS 에 "기록된 옛 체크섬 → 지금 파일 체크섬"을 고정해 두었을 때만 받는다(up·status 는 up 체크섬만 본다).
 // - 트랜잭션에 lock_timeout(기본 3s)을 건다. ALTER TABLE 이 운영 요청이 쥔 잠금을 오래 기다리면, 그 뒤에 줄 선
 //   다른 요청까지 막히기 때문이다. 시간 안에 잠금을 못 잡으면 전부 되돌리고(아무것도 바뀌지 않음) 종료 코드 3 으로 끝난다.
 // - down 파일이 "새 컬럼·새 표에만 있는 정보"가 있으면 스스로 멈추게 짜여 있다. --force-discard-new-data 를 줄 때만
@@ -243,14 +244,36 @@ async function runUp(client, args, migrations) {
   }
 }
 
-function downProblems(m, applied) {
+/**
+ * 이미 운영에 적용된 버전의 down 파일을 일부러 고친 기록. 적용 당시 기록된 down 체크섬이 from 중 하나이고 지금 파일이
+ * 정확히 to 일 때만 down 을 허용한다(그 뒤 또 고치면 to 가 달라 다시 거절된다 — 고친 사람이 이 표를 함께 고친다).
+ *   0001: 안전 검사 전에 대상 표 쓰기 잠금(LOCK TABLE … SHARE ROW EXCLUSIVE)을 더함 — 검사와 DROP 사이 동시 쓰기로
+ *         정보가 사라지는 것을 막는다. from 은 git 이력의 0001 down 파일 체크섬(c539989, 8794a9a = 운영 적용본).
+ */
+export const SUPERSEDED_DOWN_CHECKSUMS = Object.freeze({
+  "0001": Object.freeze({
+    from: Object.freeze([
+      "4bea069c655e7c7e7716db0c4e89a7d9160cc4276f1d20e2431951d1330c9666",
+      "53e28a5337a4d9994576e8229df7cdf87a05c21167547adc219e5902397cc200",
+    ]),
+    to: "e649235800f59b909e06df1677bbcdb2812732f6e59a7655ace540ec6b0e62c6",
+  }),
+});
+
+export function downProblems(m, applied) {
   if (!applied.has(m.version)) return { skip: true };
   const latest = [...applied.keys()].sort().at(-1);
   if (latest !== m.version) return { error: `가장 마지막에 적용된 버전(${latest})부터 되돌려야 합니다.` };
   const row = applied.get(m.version);
   if (row.checksum !== m.up.checksum) return { error: `${m.version} 의 up 파일이 적용 당시와 다릅니다.` };
   if (!row.down_checksum) return { error: `${m.version} 적용 기록에 down 체크섬이 없습니다(이 도구의 옛 버전으로 적용). down 파일을 직접 검토하세요.` };
-  if (row.down_checksum !== m.down.checksum) return { error: `${m.version} 의 down 파일이 적용 당시와 다릅니다(기록 ${row.down_checksum.slice(0, 12)}, 지금 ${m.down.checksum.slice(0, 12)}).` };
+  if (row.down_checksum !== m.down.checksum) {
+    const superseded = SUPERSEDED_DOWN_CHECKSUMS[m.version];
+    if (superseded && superseded.from.includes(row.down_checksum) && superseded.to === m.down.checksum) {
+      return { notice: `${m.version} 의 down 파일은 적용 뒤 일부러 고친 판입니다(기록 ${row.down_checksum.slice(0, 12)} → 지금 ${m.down.checksum.slice(0, 12)}, SUPERSEDED_DOWN_CHECKSUMS).` };
+    }
+    return { error: `${m.version} 의 down 파일이 적용 당시와 다릅니다(기록 ${row.down_checksum.slice(0, 12)}, 지금 ${m.down.checksum.slice(0, 12)}).` };
+  }
   return {};
 }
 
@@ -263,6 +286,7 @@ async function runDown(client, args, migrations) {
     return;
   }
   if (preview.error) throw new Stop(`중단: ${preview.error}`);
+  if (preview.notice) console.log(`알림: ${preview.notice}`);
   console.log(
     `되돌릴 버전${args.dryRun ? " (dry-run — 실행하지 않음)" : ""}: ${m.version} ${m.name} (${m.down.file}, sha256 ${m.down.checksum.slice(0, 12)})` +
       (args.forceDiscard ? " — 새 컬럼·새 표에만 있는 정보를 버림(--force-discard-new-data)" : "")

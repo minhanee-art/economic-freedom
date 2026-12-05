@@ -587,6 +587,11 @@ export type FxOnDateResult =
       /** 그날 고시 없음(주말·휴일, 또는 출처 이력 범위 밖). 가까운 날로 채우지 않는다. */
       status: "no_quote";
       date: string;
+      /**
+       * 조회 중 본 행 가운데 그날보다 앞선 가장 가까운 고시일(참고용 — 값을 대신 쓰지 않는다). 보지 못했으면 null.
+       * 찾는 날짜를 둘러싼 페이지를 이미 읽었으므로 보통은 바로 앞 고시일이다.
+       */
+      nearestPreviousDate: string | null;
     };
 
 /**
@@ -614,6 +619,9 @@ export async function findNaverFxRateOnDate(
   let lo = 1;
   let hi = Number.POSITIVE_INFINITY;
   let page = Math.floor(countWeekdaysAfter(date, today) / FX_HISTORY_PAGE_SIZE) + 1;
+  // 본 행 중 찾는 날짜보다 앞선 가장 가까운 날(참고용)
+  let nearestPreviousDate: string | null = null;
+  const noQuote = (): FxOnDateResult => ({ status: "no_quote", date, nearestPreviousDate });
   for (let requests = 0; requests < FX_HISTORY_MAX_PAGES; requests++) {
     const rows = parseNaverFxHistoryPage(
       await fetchNaverJson(
@@ -621,6 +629,8 @@ export async function findNaverFxRateOnDate(
         options.signal
       )
     );
+    const earlier = rows.find((r) => r.date < date); // 날짜 내림차순이라 첫 행이 가장 가깝다
+    if (earlier && (nearestPreviousDate === null || earlier.date > nearestPreviousDate)) nearestPreviousDate = earlier.date;
 
     let next: number;
     if (rows.length === 0) {
@@ -632,12 +642,12 @@ export async function findNaverFxRateOnDate(
       hi = Math.min(hi, page);
       next = page - 1;
     } else if (date < rows[rows.length - 1].date) {
-      if (rows.length < FX_HISTORY_PAGE_SIZE) return { status: "no_quote", date }; // 이력 시작보다 앞
+      if (rows.length < FX_HISTORY_PAGE_SIZE) return noQuote(); // 이력 시작보다 앞
       lo = Math.max(lo, page + 1);
       next = page + 1;
     } else {
       const row = rows.find((r) => r.date === date);
-      if (!row) return { status: "no_quote", date };
+      if (!row) return noQuote();
       return {
         status: "found",
         quote: {
@@ -655,7 +665,7 @@ export async function findNaverFxRateOnDate(
       };
     }
     // 남은 범위가 없으면(두 페이지 사이의 빈 날, 최신 고시보다 뒤, 1쪽부터 빈 이력) 그날 고시 없음.
-    if (lo >= hi) return { status: "no_quote", date };
+    if (lo >= hi) return noQuote();
     page = next;
   }
   throw new FxError("page_limit", `${FX_HISTORY_MAX_PAGES}쪽 안에서 ${date} 고시 위치를 찾지 못했습니다.`);

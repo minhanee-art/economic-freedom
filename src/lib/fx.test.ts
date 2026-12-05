@@ -466,14 +466,14 @@ test("평일 날짜의 고시를 찾는다(1쪽)", async () => {
   assert.equal(inserts[0].values[7], "2026-12-04");
 });
 
-test("주말·휴일은 가까운 날로 채우지 않고 '그날 고시 없음'", async () => {
+test("주말·휴일은 가까운 날로 채우지 않고 '그날 고시 없음' — 가장 가까운 이전 고시일은 참고로만 알려 준다", async () => {
   route = historyRoute(weekdayRows(300, "2026-12-04", ["2026-10-09"]));
-  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-11-29", { now: () => NOW }), { status: "no_quote", date: "2026-11-29" });
-  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-11-28", { now: () => NOW }), { status: "no_quote", date: "2026-11-28" });
+  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-11-29", { now: () => NOW }), { status: "no_quote", date: "2026-11-29", nearestPreviousDate: "2026-11-27" });
+  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-11-28", { now: () => NOW }), { status: "no_quote", date: "2026-11-28", nearestPreviousDate: "2026-11-27" });
   // 평일 휴일(목록에 없는 날)
-  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-10-09", { now: () => NOW }), { status: "no_quote", date: "2026-10-09" });
+  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-10-09", { now: () => NOW }), { status: "no_quote", date: "2026-10-09", nearestPreviousDate: "2026-10-08" });
   // 오늘(토) 아직 고시 없음
-  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-12-05", { now: () => NOW }), { status: "no_quote", date: "2026-12-05" });
+  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", "2026-12-05", { now: () => NOW }), { status: "no_quote", date: "2026-12-05", nearestPreviousDate: "2026-12-04" });
 });
 
 test("먼 날짜는 평일 수로 페이지를 어림해 몇 쪽만 본다", async () => {
@@ -514,7 +514,7 @@ test("두 페이지 경계 사이의 빈 날은 no_quote", async () => {
   const gap = base[60].localTradedAt;
   const rows = base.filter((r) => r.localTradedAt !== gap);
   route = historyRoute(rows);
-  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", gap, { now: () => NOW }), { status: "no_quote", date: gap });
+  assert.deepEqual(await fx.findNaverFxRateOnDate("USD", gap, { now: () => NOW }), { status: "no_quote", date: gap, nearestPreviousDate: base[61].localTradedAt });
 });
 
 test("페이지 상한을 넘으면 page_limit 오류", async () => {

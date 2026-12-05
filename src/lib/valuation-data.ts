@@ -7,7 +7,7 @@
 // - 기존 소비처(대시보드·손익·매수 계산·리포트 등)에는 기준 통화로 환산한 기존 모양(Holding/CostBasis/Dividend)을 넘긴다.
 //   원화 보유는 기존과 같은 값이 나온다. 새 정보는 Holding.valuation 등 추가 필드로만 넣는다.
 import { sql } from "@/lib/db";
-import { getFxRateWithFallback, NAVER_FX_QUOTE_CURRENCY, type FxRateResult } from "@/lib/fx";
+import { getFxRateWithFallback, getLatestStoredFxRate, isFxStale, NAVER_FX_QUOTE_CURRENCY, type FxRateResult } from "@/lib/fx";
 import { getActivePortfolioAccountId } from "@/lib/portfolio-accounts";
 import {
   BASE_CURRENCY,
@@ -47,10 +47,36 @@ export function toFxSnapshot(currency: string, result: FxRateResult): FxSnapshot
   };
 }
 
+/**
+ * 최신 환율 조회가 실패한 통화는 이 시간 동안 외부 조회를 다시 하지 않고 저장된 값(fx_rates 마지막 값)만 쓴다 —
+ * 출처가 막혔을 때 화면 요청마다 외부 재시도·타임아웃을 기다리지 않게(fx.ts 는 실패를 캐시하지 않는다).
+ */
+export const FX_FAILURE_GRACE_MS = 60 * 1000;
+const fxFailedUntil = new Map<string, number>();
+
+/** 테스트용: 실패 유예 기록을 지운다 */
+export function clearFxFailureGrace() {
+  fxFailedUntil.clear();
+}
+
+/** 기본 환율 조회: getFxRateWithFallback + 실패 유예. now 는 테스트에서 바꾼다. */
+export async function resolveFxWithGrace(currency: string, now: () => number = Date.now): Promise<FxRateResult> {
+  const until = fxFailedUntil.get(currency);
+  if (until !== undefined && until > now()) {
+    const stored = await getLatestStoredFxRate(currency).catch(() => null);
+    if (!stored) return { status: "unavailable", error: "unknown" };
+    return { status: "stored", quote: stored, asOf: stored.quotedAt ?? stored.rateDate, isStale: isFxStale(stored, now()), error: "unknown" };
+  }
+  const result = await getFxRateWithFallback(currency, { now });
+  if (result.status === "fresh") fxFailedUntil.delete(currency);
+  else fxFailedUntil.set(currency, now() + FX_FAILURE_GRACE_MS);
+  return result;
+}
+
 /** 기준 통화가 아닌 통화들의 현재 환율. 조회 함수가 던져도 그 통화만 unavailable 로 둔다. */
 export async function resolveFxSnapshots(
   currencies: Iterable<string>,
-  resolver: FxResolver = (currency) => getFxRateWithFallback(currency)
+  resolver: FxResolver = (currency) => resolveFxWithGrace(currency)
 ): Promise<Map<string, FxSnapshot>> {
   const unique = [...new Set(currencies)].filter((c) => c && c !== BASE_CURRENCY.code).sort();
   const entries = await Promise.all(

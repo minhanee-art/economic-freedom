@@ -5,7 +5,7 @@
 // - 현재 평가나 비교 스냅샷이 불완전(fx_missing)하면 그 기간 수익률은 계산하지 않는다(excludedReason = "fx_missing").
 import { sql } from "@/lib/db";
 import { dual } from "@/lib/dual-write";
-import { parseDecimal, type Dec } from "@/lib/money";
+import { parseDecimal, parseMinorUnit, roundToMinorUnit, toDecimalString, type Dec } from "@/lib/money";
 import { BASE_CURRENCY } from "@/lib/valuation";
 import { loadValuation, type FxResolver } from "@/lib/valuation-data";
 import { ensureTelegramLinkSchema, toTelegramLinkStatus } from "@/lib/telegram-link";
@@ -218,48 +218,66 @@ async function getCurrentPortfolioTotals(userId: string, accountId: string, fxRe
   };
 }
 
+/** 기준 통화의 currencies.minor_unit (프로세스마다 한 번 읽는다. 표에 없으면 BASE_CURRENCY 설정값) */
+let baseMinorUnit: Promise<number> | null = null;
+function getBaseMinorUnit(): Promise<number> {
+  baseMinorUnit ??= (async () => {
+    const [row] = await sql`SELECT minor_unit FROM currencies WHERE code = ${BASE_CURRENCY.code}`;
+    return row ? parseMinorUnit(row.minor_unit) : BASE_CURRENCY.minorUnit;
+  })().catch((error) => {
+    baseMinorUnit = null;
+    throw error;
+  });
+  return baseMinorUnit;
+}
+
 async function upsertPortfolioSnapshot(
   userId: string,
   accountId: string,
   snapshotDate: string,
   current: CurrentTotals
 ): Promise<void> {
-  // 옛 컬럼(total_value·total_cost, 자릿수 없는 NUMERIC)과 새 컬럼(*_dec)에 같은 값을 함께 쓴다.
-  // 예전처럼 원 단위로 반올림한다(ROUND_HALF_UP — 평가액·원가는 0 이상이라 Math.round 와 같다).
-  const value = dual(current.totalValue);
-  const cost = dual(current.totalCost);
-  await sql`
-    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost,
-                                           total_value_dec, total_cost_dec, currency_code, fx_missing)
-    VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.legacy}, ${cost.legacy}, ${value.dec}, ${cost.dec},
-            ${BASE_CURRENCY.code}, ${current.incomplete})
-    ON CONFLICT (user_id, account_id, snapshot_date)
-    DO UPDATE SET total_value = EXCLUDED.total_value,
-                  total_cost = EXCLUDED.total_cost,
-                  total_value_dec = EXCLUDED.total_value_dec,
-                  total_cost_dec = EXCLUDED.total_cost_dec,
-                  currency_code = EXCLUDED.currency_code,
-                  fx_missing = EXCLUDED.fx_missing,
-                  updated_at = NOW()
-  `;
-  // 평가에 쓴 환율 연결을 이번 평가로 바꾼다(원화만 있으면 연결 없음). 스냅샷은 (사용자, 계좌, 날짜)로 찾는다.
-  await sql`
-    DELETE FROM portfolio_value_snapshot_fx_rates l
-    USING portfolio_value_snapshots s
-    WHERE l.snapshot_id = s.id
-      AND s.user_id = ${userId} AND s.account_id = ${accountId} AND s.snapshot_date = ${snapshotDate}
-      AND NOT (l.fx_rate_id::text = ANY(${current.fxRateIds}::text[]))
-  `;
-  if (current.fxRateIds.length > 0) {
-    await sql`
+  // 옛 컬럼(total_value·total_cost)은 예전처럼 정수(LEGACY_SCALE)로, 새 컬럼(*_dec)은 기준 통화의 currencies.minor_unit
+  // 자릿수로 money.ts 규칙(ROUND_HALF_UP)에 맞춰 한 번만 반올림한다. 원화(minor_unit 0)는 두 값이 같다.
+  const minorUnit = await getBaseMinorUnit();
+  const value = { legacy: dual(current.totalValue).legacy, dec: toDecimalString(roundToMinorUnit(current.totalValue, minorUnit)) };
+  const cost = { legacy: dual(current.totalCost).legacy, dec: toDecimalString(roundToMinorUnit(current.totalCost, minorUnit)) };
+  // 스냅샷 쓰기와 환율 연결 교체를 한 트랜잭션에서, (사용자, 계좌, 날짜) 단위 advisory lock 으로 직렬화한다 —
+  // 같은 계좌·날짜의 동시 요청이 서로의 연결을 지우거나 다른 평가의 연결을 남기지 않게.
+  const lockKey = `portfolio_value_snapshot:${userId}:${accountId}:${snapshotDate}`;
+  await sql.transaction([
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+    sql`
+      INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost,
+                                             total_value_dec, total_cost_dec, currency_code, fx_missing)
+      VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.legacy}, ${cost.legacy}, ${value.dec}, ${cost.dec},
+              ${BASE_CURRENCY.code}, ${current.incomplete})
+      ON CONFLICT (user_id, account_id, snapshot_date)
+      DO UPDATE SET total_value = EXCLUDED.total_value,
+                    total_cost = EXCLUDED.total_cost,
+                    total_value_dec = EXCLUDED.total_value_dec,
+                    total_cost_dec = EXCLUDED.total_cost_dec,
+                    currency_code = EXCLUDED.currency_code,
+                    fx_missing = EXCLUDED.fx_missing,
+                    updated_at = NOW()
+    `,
+    // 평가에 쓴 환율 연결을 이번 평가로 바꾼다(원화만 있으면 연결 없음). 스냅샷은 (사용자, 계좌, 날짜)로 찾는다.
+    sql`
+      DELETE FROM portfolio_value_snapshot_fx_rates l
+      USING portfolio_value_snapshots s
+      WHERE l.snapshot_id = s.id
+        AND s.user_id = ${userId} AND s.account_id = ${accountId} AND s.snapshot_date = ${snapshotDate}
+        AND NOT (l.fx_rate_id::text = ANY(${current.fxRateIds}::text[]))
+    `,
+    sql`
       INSERT INTO portfolio_value_snapshot_fx_rates (snapshot_id, fx_rate_id)
       SELECT s.id, r.fx_rate_id
       FROM portfolio_value_snapshots s
       CROSS JOIN unnest(${current.fxRateIds}::uuid[]) AS r(fx_rate_id)
       WHERE s.user_id = ${userId} AND s.account_id = ${accountId} AND s.snapshot_date = ${snapshotDate}
       ON CONFLICT DO NOTHING
-    `;
-  }
+    `,
+  ]);
 }
 
 async function getSnapshotOnOrBefore(

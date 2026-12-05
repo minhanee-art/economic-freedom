@@ -17,7 +17,7 @@ const ACC = "abababab-0000-4000-8000-0000000000a1";
 const ACC2 = "abababab-0000-4000-8000-0000000000a2";
 
 // 환율 조회 가짜: mode 로 fresh / unavailable 을 고른다
-const fx = { mode: "fresh" as "fresh" | "unavailable", fxRateId: "", calls: [] as string[] };
+const fx = { mode: "fresh" as "fresh" | "unavailable", fxRateId: "", calls: [] as string[], storedCalls: [] as string[], storedAvailable: false };
 async function fakeFx(currency: string): Promise<FxRateResult> {
   fx.calls.push(currency);
   if (fx.mode === "unavailable") return { status: "unavailable", error: "network" };
@@ -45,7 +45,21 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  mock.module("@/lib/fx", { namedExports: { getFxRateWithFallback: fakeFx, NAVER_FX_QUOTE_CURRENCY: "KRW" } });
+  mock.module("@/lib/fx", {
+    namedExports: {
+      getFxRateWithFallback: fakeFx,
+      NAVER_FX_QUOTE_CURRENCY: "KRW",
+      // 실패 유예 중에는 저장된 값만 본다 — 저장값 조회는 기록만 하고 fakeFx 와 같은 환율을 돌려준다
+      getLatestStoredFxRate: async (currency: string) => {
+        fx.storedCalls.push(currency);
+        return fx.storedAvailable
+          ? { baseCurrency: currency, quoteCurrency: "KRW", rate: "1300.00000000", quotedRate: "1300", quotedUnit: 1,
+              rateKind: "base_rate", source: "naver_hana", rateDate: "2026-12-05", quotedAt: "2026-12-05T01:00:00Z", fxRateId: fx.fxRateId }
+          : null;
+      },
+      isFxStale: () => true,
+    },
+  });
   await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
@@ -68,6 +82,9 @@ beforeEach(async () => {
   if (!db) return;
   fx.mode = "fresh";
   fx.calls = [];
+  fx.storedCalls = [];
+  fx.storedAvailable = false;
+  data.clearFxFailureGrace();
   await q("DELETE FROM portfolio_value_snapshots");
   await q("DELETE FROM users");
   await q("DELETE FROM fx_rates");
@@ -180,6 +197,7 @@ test("연금 입력: 계좌별 원화 환산 평가·배당, 결제액 없는 US
     ]
   );
   fx.mode = "unavailable";
+  data.clearFxFailureGrace();
   rows = await pension.getAccountSnapshots(U1);
   assert.deepEqual(
     rows.map((r) => [r.id, r.value, r.annual_dividend, r.value_incomplete, r.annual_dividend_incomplete]),
@@ -215,6 +233,7 @@ test("스냅샷: 환율이 없으면 fx_missing=true·연결 없음·기간 수�
   assert.match(returns.formatReturnReport(summary), /환율 없는 종목이 있어 계산하지 않음/);
 
   fx.mode = "fresh";
+  data.clearFxFailureGrace();
   summary = await returns.getPortfolioReturnSummary(U1, ACC);
   assert.equal(summary.valuationIncomplete, false);
   assert.equal(summary.totalValue, 490812.5);
@@ -242,4 +261,33 @@ test("스냅샷: 환율이 없으면 fx_missing=true·연결 없음·기간 수�
   await q("DELETE FROM holdings WHERE currency_code <> 'KRW'");
   await returns.getPortfolioReturnSummary(U1, ACC);
   assert.equal((await q("SELECT 1 FROM portfolio_value_snapshot_fx_rates WHERE snapshot_id = $1", [snap.id])).length, 0);
+});
+
+test("환율 조회 실패 뒤 유예 시간 동안은 외부 조회 없이 저장값을 쓰고, 지나면 다시 조회한다", { skip }, async () => {
+  let now = 1_000_000;
+  fx.mode = "unavailable";
+  assert.equal((await data.resolveFxWithGrace("USD", () => now)).status, "unavailable");
+  assert.deepEqual(fx.calls, ["USD"]);
+  fx.mode = "fresh";
+  fx.storedAvailable = true;
+  now += data.FX_FAILURE_GRACE_MS - 1;
+  const graced = await data.resolveFxWithGrace("USD", () => now);
+  assert.equal(graced.status, "stored", "유예 중에는 저장값");
+  assert.deepEqual(fx.calls, ["USD"], "외부 조회를 다시 하지 않는다");
+  assert.deepEqual(fx.storedCalls, ["USD"]);
+  now += 2;
+  assert.equal((await data.resolveFxWithGrace("USD", () => now)).status, "fresh");
+  assert.deepEqual(fx.calls, ["USD", "USD"]);
+});
+
+test("스냅샷 새 컬럼은 currencies.minor_unit 자릿수로, 옛 컬럼은 정수로 쓴다(같은 계좌·날짜 동시 요청도 연결이 하나)", { skip }, async () => {
+  const today = todayKst();
+  await Promise.all([returns.getPortfolioReturnSummary(U1, ACC), returns.getPortfolioReturnSummary(U1, ACC)]);
+  const [snap] = await q(
+    "SELECT id, total_value::text AS legacy, total_value_dec::text AS v FROM portfolio_value_snapshots WHERE account_id = $1 AND snapshot_date = $2",
+    [ACC, today]
+  );
+  assert.equal(snap.legacy, "490813");
+  assert.equal(snap.v, "490813.0000", "원화 minor_unit 0 → money.ts 규칙(ROUND_HALF_UP)으로 원 단위");
+  assert.equal((await q("SELECT 1 FROM portfolio_value_snapshot_fx_rates WHERE snapshot_id = $1", [snap.id])).length, 1);
 });

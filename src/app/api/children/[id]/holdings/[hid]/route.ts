@@ -3,6 +3,19 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { dual } from "@/lib/dual-write";
+import {
+  currencyEchoMatches,
+  foreignWritesEnabled,
+  FOREIGN_WRITES_DISABLED_MESSAGE,
+  InputError,
+  LEGACY_CLIENT_FOREIGN_MESSAGE,
+  optional,
+  parseForeignPrice,
+  parseForeignQuantityOrZero,
+  readHoldingCurrency,
+} from "@/lib/foreign-write";
+import { isUuid } from "@/lib/record-validation";
+import { toDecimalString } from "@/lib/money";
 
 const INT_MAX = 2_147_483_647;
 
@@ -15,6 +28,17 @@ export async function PATCH(
   const { id: childId, hid } = await params;
 
   const body = await request.json().catch(() => null);
+  // 외화(해외 종목) 자녀 보유: 옛 방식 숫자(원화 정수로 해석되던 shares·avgPrice·currentPrice)는 거절하고,
+  // 새 필드(sharesDec·avgPriceDec, Decimal 문자열)와 보유 통화(currency)로만 바꾼다. 현재가는 서버가 받는다.
+  if (isUuid(hid)) {
+    const [current] = await sql`
+      SELECT ch.currency_code, (ch.currency_code = mc_legacy_currency_code()) AS legacy, cur.minor_unit
+      FROM child_holdings ch JOIN currencies cur ON cur.code = ch.currency_code
+      WHERE ch.id = ${hid} AND ch.child_id = ${childId} AND ch.user_id = ${session.userId}
+    `;
+    const currency = readHoldingCurrency(current);
+    if (currency.foreign) return patchForeignChildHolding(session.userId, childId, hid, currency, body ?? {});
+  }
   const shares = body?.shares !== undefined ? Number(body.shares) : undefined;
   const avgPrice = body?.avgPrice !== undefined ? Number(body.avgPrice) : undefined;
   const currentPrice = body?.currentPrice !== undefined ? Number(body.currentPrice) : undefined;
@@ -53,4 +77,43 @@ export async function DELETE(
   const { id: childId, hid } = await params;
   await sql`DELETE FROM child_holdings WHERE id = ${hid} AND child_id = ${childId} AND user_id = ${session.userId}`;
   return NextResponse.json({ ok: true });
+}
+
+async function patchForeignChildHolding(
+  userId: string,
+  childId: string,
+  hid: string,
+  currency: ReturnType<typeof readHoldingCurrency>,
+  body: Record<string, unknown>
+) {
+  if (body.shares !== undefined || body.avgPrice !== undefined || body.currentPrice !== undefined) {
+    return NextResponse.json({ error: LEGACY_CLIENT_FOREIGN_MESSAGE, code: "foreign_holding_legacy_field" }, { status: 409 });
+  }
+  if (!(await foreignWritesEnabled())) return NextResponse.json({ error: FOREIGN_WRITES_DISABLED_MESSAGE }, { status: 409 });
+  if (!currencyEchoMatches(body.currency, currency)) {
+    return NextResponse.json({ error: LEGACY_CLIENT_FOREIGN_MESSAGE, code: "currency_required" }, { status: 409 });
+  }
+  let shares: string | null;
+  let avgPrice: string | null;
+  try {
+    const q = optional(body.sharesDec, (v) => parseForeignQuantityOrZero(v, "sharesDec"));
+    const p = optional(body.avgPriceDec, (v) => parseForeignPrice(v, "avgPriceDec", true));
+    shares = q === null ? null : toDecimalString(q);
+    avgPrice = p === null ? null : toDecimalString(p);
+  } catch (error) {
+    if (error instanceof InputError) return NextResponse.json({ error: error.message }, { status: 400 });
+    throw error;
+  }
+  if (shares === null && avgPrice === null) return NextResponse.json({ error: "바꿀 값(sharesDec, avgPriceDec)이 필요합니다." }, { status: 400 });
+  const [row] = await sql`
+    UPDATE child_holdings
+    SET shares_dec = COALESCE(${shares}::numeric, shares_dec),
+        avg_price_dec = COALESCE(${avgPrice}::numeric, avg_price_dec)
+    WHERE id = ${hid} AND child_id = ${childId} AND user_id = ${userId} AND currency_code = ${currency.code}
+    RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text,
+              currency_code, instrument_id, shares_dec::text AS shares_dec, avg_price_dec::text AS avg_price_dec,
+              current_price_dec::text AS current_price_dec
+  `;
+  if (!row) return NextResponse.json({ error: "종목을 찾을 수 없습니다." }, { status: 404 });
+  return NextResponse.json(row);
 }

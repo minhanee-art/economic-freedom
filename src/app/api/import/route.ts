@@ -114,6 +114,20 @@ export async function POST(request: Request) {
     // 먼저 만들어도 아래 INSERT가 ON CONFLICT DO NOTHING 이라 안전하다 (이후 문장은 종목 id를 코드로 다시 찾는다).
     const holdings = await sql`SELECT code FROM holdings WHERE user_id = ${userId} AND account_id = ${accountId}`;
     const existingCodes = holdings.map((h) => h.code as string);
+    // 가져오기 파일은 원화 정수 거래내역이다. 같은 코드의 외화 보유(해외 종목)가 있으면 원화 금액이 외화 기록으로 들어가므로
+    // 아무것도 바꾸지 않고 거절한다.
+    const currencyRows = await sql`
+      SELECT code, (currency_code = mc_legacy_currency_code()) AS legacy FROM holdings
+      WHERE user_id = ${userId} AND account_id = ${accountId}
+    `;
+    const foreignCodes = new Set(currencyRows.filter((h) => h.legacy === false).map((h) => h.code as string));
+    const foreignHits = [...new Set(normalizedItems.map((it) => it.code).filter((code) => foreignCodes.has(code)))];
+    if (foreignHits.length > 0) {
+      return NextResponse.json(
+        { error: `해외 종목(${foreignHits.join(", ")})은 거래내역 가져오기로 기록할 수 없습니다.`, foreignCodes: foreignHits },
+        { status: 400 }
+      );
+    }
 
     const run = (ready: boolean) => runImport({ userId, accountId, items: normalizedItems, skipDuplicates, existingCodes, ready });
     try {

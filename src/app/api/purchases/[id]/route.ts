@@ -17,6 +17,10 @@
 // (매수 항목은 만든 뒤 바뀌지 않는다). 원가의 실제 원화 결제액 합(total_settled_krw)은 NULL(모름)이면 NULL 로 두고,
 // 값이 있어도 이 기록 항목 중 결제액을 모르는 것이 있으면 정확히 뺄 수 없으므로 NULL(모름)로 바꾼다 — 값을 지어내지 않는다.
 //
+// 외화 기록(다중 통화 PR5): 외화 행은 옛 INTEGER 컬럼이 NULL 이다. 검사는 COALESCE(옛 컬럼, 새 컬럼)으로 한다 — 원화 행은
+// 옛 컬럼에 늘 값이 있어(0003 CHECK) 예전과 같은 값을 비교하고, 외화 행은 새 컬럼을 비교한다. 옛 컬럼 갱신은 원래 NULL 이면
+// NULL 로 둔다(외화 행에 근사값을 쓰지 않는다). 원본통화 원가·결제액 합 되돌림 규칙은 원화와 같다(위 설명).
+//
 // 기록 삭제·보유 수량·원가 갱신은 하나의 SQL 문(데이터 변경 CTE)으로 처리해 원자적이다.
 // Neon HTTP 트랜잭션은 앞 쿼리 결과로 분기할 수 없으므로, 검사와 변경을 한 문장에 넣고 행을 FOR UPDATE로 잠근다.
 import { NextResponse } from "next/server";
@@ -74,7 +78,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         GROUP BY pi.holding_id
       ),
       locked_h AS (
-        SELECT h.id, h.shares
+        SELECT h.id, h.shares, h.shares_dec
         FROM holdings h
         WHERE h.id IN (SELECT holding_id FROM items) AND h.user_id = ${userId} AND h.account_id = ${accountId}
         ORDER BY h.id
@@ -89,7 +93,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         FOR UPDATE
       ),
       plan AS (
-        SELECT i.holding_id, i.code, i.name, i.quantity, i.cost, i.quantity_dec,
+        SELECT i.holding_id, i.code, i.name, i.quantity, i.cost, i.quantity_dec, i.cost_dec,
                cb.total_shares_dec - i.quantity_dec AS new_shares,
                CASE WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0 ELSE cb.total_cost_dec - i.cost_dec END AS new_cost,
                CASE WHEN cb.total_settled_krw IS NULL OR i.settled_krw IS NULL THEN NULL
@@ -102,12 +106,14 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
                    WHERE s.holding_id = i.holding_id AND s.user_id = ${userId}
                      AND (s.date >= rec.date OR s.created_at >= rec.created_at)
                  ) THEN 'sold_after'
-                 WHEN h.id IS NULL OR h.shares < i.quantity THEN 'shares_short'
+                 WHEN h.id IS NULL
+                   OR COALESCE(h.shares::numeric, h.shares_dec) < COALESCE(i.quantity::numeric, i.quantity_dec) THEN 'shares_short'
                  WHEN cb.holding_id IS NULL
-                   OR cb.total_shares < i.quantity
-                   OR cb.total_cost < i.cost
+                   OR COALESCE(cb.total_shares::numeric, cb.total_shares_dec) < COALESCE(i.quantity::numeric, i.quantity_dec)
+                   OR COALESCE(cb.total_cost::numeric, cb.total_cost_dec) < COALESCE(i.cost::numeric, i.cost_dec)
                    -- 수량이 남는데 원가가 0 이하가 되면 평단이 깨진다
-                   OR (cb.total_shares > i.quantity AND cb.total_cost <= i.cost) THEN 'cost_basis_mismatch'
+                   OR (COALESCE(cb.total_shares::numeric, cb.total_shares_dec) > COALESCE(i.quantity::numeric, i.quantity_dec)
+                       AND COALESCE(cb.total_cost::numeric, cb.total_cost_dec) <= COALESCE(i.cost::numeric, i.cost_dec)) THEN 'cost_basis_mismatch'
                END AS conflict
         FROM items i
         LEFT JOIN locked_h h ON h.id = i.holding_id
@@ -121,17 +127,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         SET shares = h.shares - p.quantity, shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND h.id = p.holding_id AND h.user_id = ${userId} AND h.account_id = ${accountId}
-        RETURNING h.id, h.shares
+        RETURNING h.id, h.shares, h.shares_dec
       ),
       upd_cb AS (
         UPDATE cost_basis cb
-        SET total_shares = p.new_shares, total_shares_dec = p.new_shares,
-            total_cost = p.new_cost, total_cost_dec = p.new_cost,
+        SET total_shares = CASE WHEN cb.total_shares IS NULL THEN NULL ELSE p.new_shares END, total_shares_dec = p.new_shares,
+            total_cost = CASE WHEN cb.total_cost IS NULL THEN NULL ELSE p.new_cost END, total_cost_dec = p.new_cost,
             total_settled_krw = p.new_krw,
             updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND cb.holding_id = p.holding_id AND cb.user_id = ${userId}
-        RETURNING cb.holding_id, cb.total_cost, cb.total_shares
+        RETURNING cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw
       ),
       del AS (
         DELETE FROM purchase_records pr
@@ -160,7 +166,23 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
           FROM plan p
           JOIN upd_h h ON h.id = p.holding_id
           LEFT JOIN upd_cb cb ON cb.holding_id = p.holding_id
-        ), '[]'::json) AS holdings
+        ), '[]'::json) AS holdings,
+        -- 외화 항목(옛 컬럼 NULL)의 원본 통화 값 — 원화만 있는 기록이면 빈 배열이고 응답에 넣지 않는다
+        COALESCE((
+          SELECT json_agg(json_build_object(
+                   'holdingId', p.holding_id,
+                   'removedQuantity', p.quantity_dec::text,
+                   'removedCost', p.cost_dec::text,
+                   'shares', h.shares_dec::text,
+                   'totalCost', cb.total_cost_dec::text,
+                   'totalShares', cb.total_shares_dec::text,
+                   'totalSettledKrw', cb.total_settled_krw::text
+                 ) ORDER BY p.code)
+          FROM plan p
+          JOIN upd_h h ON h.id = p.holding_id
+          LEFT JOIN upd_cb cb ON cb.holding_id = p.holding_id
+          WHERE p.quantity IS NULL
+        ), '[]'::json) AS foreign_holdings
     `);
   } catch (err) {
     // 교착은 문장 전체가 되돌려지므로 다시 실행했고, 그래도 안 되면 다시 시도하라고 알린다
@@ -185,5 +207,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     );
   }
 
+  const foreignHoldings = (result.foreign_holdings ?? []) as unknown[];
+  if (foreignHoldings.length > 0) {
+    return NextResponse.json({ ok: true, recordId: id, holdings: result.holdings ?? [], foreignHoldings });
+  }
   return NextResponse.json({ ok: true, recordId: id, holdings: result.holdings ?? [] });
 }

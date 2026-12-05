@@ -990,24 +990,38 @@ if (FOREIGN_ON) {
     await field("수량(주)").fill("1.23456789");
     await field("단가(USD)").fill("100.5");
     const prev = new Date(new Date(`${today}T00:00:00Z`).getTime() - 3 * 86_400_000).toISOString().slice(0, 10);
-    let fxCalls = 0;
+    // 고시 응답: 오늘 → 200, 그 밖의 날짜 → 404(nearest_previous_date 참고). 네이버는 서버가 읽으므로 앱이 부르는 서버 응답만 가짜로.
     await page.route("**/api/fx/rate**", async (route) => {
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
-      fxCalls += 1;
-      if (fxCalls === 1) {
+      const asked = new URL(route.request().url()).searchParams.get("date");
+      if (asked !== today) {
         return route.fulfill({ status: 404, headers: corsHeaders, contentType: "application/json",
-          body: JSON.stringify({ error: "고시 없음", code: "no_quote", date: today, nearest_previous_date: prev }) });
+          body: JSON.stringify({ error: "고시 없음", code: "no_quote", date: asked, nearest_previous_date: prev }) });
       }
       return route.fulfill({ status: 200, headers: corsHeaders, contentType: "application/json",
         body: JSON.stringify({ base: "USD", quote: "KRW", rate: "1300.5", rate_date: today, status: "historical", provisional: false }) });
     });
-    await button("그날 고시 불러오기").click();
-    await expectText(`가장 가까운 이전 고시일은 ${prev}입니다`);
-    assert((await field("거래 당시 환율(원)").inputValue()) === "", "404 인데 환율 칸이 채워짐(자동 입력 금지)");
-    await shot("mc-fx-404-reference");
+    const fxInput = () => field("거래 당시 환율(원)");
+    // 오늘 고시를 불러와 채움 → 날짜를 바꾸면 불러온 값·출처가 지워짐(이전 날짜 값이 남지 않음)
     await button("그날 고시 불러오기").click();
     await expectText(`${today} 고시 값을 넣었습니다`);
-    assert((await field("거래 당시 환율(원)").inputValue()) === "1300.5", "불러온 환율이 칸에 없음");
+    assert((await fxInput().inputValue()) === "1300.5", "불러온 환율이 칸에 없음");
+    await visible(page.getByRole("radio", { name: "어제", exact: true })).first().click();
+    await page.waitForFunction(() => {
+      const el = [...document.querySelectorAll('input[aria-label="거래 당시 환율(원)"]')].find((e) => e.offsetParent !== null);
+      return el && el.value === "";
+    }, null, { timeout: 15000 });
+    assert((await visible(page.getByText("고시 값을 넣었습니다")).count()) === 0, "날짜를 바꿨는데 이전 날짜의 불러오기 안내가 남음");
+    // 어제는 고시 없음(404): 이전 고시일은 참고로만, 칸은 비어 있음
+    await button("그날 고시 불러오기").click();
+    await expectText(`가장 가까운 이전 고시일은 ${prev}입니다`);
+    assert((await fxInput().inputValue()) === "", "404 인데 환율 칸이 채워짐(자동 입력 금지)");
+    await shot("mc-fx-404-reference");
+    // 다시 오늘로 → 불러와 채움
+    await visible(page.getByRole("radio", { name: "오늘", exact: true })).first().click();
+    await button("그날 고시 불러오기").click();
+    await expectText(`${today} 고시 값을 넣었습니다`);
+    assert((await fxInput().inputValue()) === "1300.5", "다시 불러온 환율이 칸에 없음");
     await page.unroute("**/api/fx/rate**");
     const post = waitApi("/api/purchases", "POST");
     await button("기록 저장").click();
@@ -1083,6 +1097,12 @@ if (FOREIGN_ON) {
     await expectText("일부 자산 환율 없음");
     await expectText("환율 없음", 30000, true);
     await expectText("주가 알 수 없음");
+    await expectText("손익 알 수 없음"); // 수익률을 0% 로 그리지 않는다
+    const rowText = await page.evaluate((name) => {
+      const el = [...document.querySelectorAll("div")].filter((d) => d.offsetParent !== null && d.textContent.startsWith(name)).at(-1);
+      return el ? el.textContent : "";
+    }, MC.name);
+    assert(!/[+-]?0\.00%/.test(rowText), `환율 없는 보유에 0.00% 가 보임: ${rowText.slice(0, 160)}`);
     await shot("mc-fx-unavailable");
     await page.unroute(pattern);
     await page.reload({ waitUntil: "networkidle" });
@@ -1109,10 +1129,27 @@ if (FOREIGN_ON) {
     // 같은 날 한 번 더: '새 기록으로 추가'
     await radio("같은 날 기록이 이미 있음 새 기록으로 추가").click();
     await field("세전 배당금(USD)").fill("4");
+    // 첫 시도는 연결 실패로 만들고 다시 누른다 — 요청 키가 재시도마다 바뀌지 않아야 한다(두 번 들어가지 않게).
+    let aborted = null;
+    await page.route("**/api/dividends**", async (route) => {
+      const req = route.request();
+      if (req.method() === "POST" && !aborted) {
+        aborted = JSON.parse(req.postData() ?? "{}");
+        return route.abort("connectionfailed");
+      }
+      return route.fallback();
+    });
+    await button("기록 저장").click();
+    await expectText("서버에 연결하지 못했습니다");
+    // 모드를 한 번 바꿨다 되돌려도 같은 폼이면 키는 그대로
+    await radio("같은 날 기록이 이미 있음 덮어쓰기").click();
+    await radio("같은 날 기록이 이미 있음 새 기록으로 추가").click();
     const post2 = waitApi("/api/dividends", "POST");
     await button("기록 저장").click();
     const r2 = await post2;
+    await page.unroute("**/api/dividends**");
     const b2 = JSON.parse(r2.request().postData() ?? "{}");
+    assert(aborted?.requestKey && aborted.requestKey === b2.requestKey, `재시도에서 requestKey 가 바뀜: ${aborted?.requestKey} → ${b2.requestKey}`);
     s.notes.push(`2차 본문 ${JSON.stringify(b2)} → HTTP ${r2.status()}`);
     assert(r2.status() === 201, `같은 날 추가 ${r2.status()}`);
     assert(b2.mode === "add" && /^[A-Za-z0-9._:-]{1,100}$/.test(b2.requestKey ?? "") && b2.grossAmount === "4" && b2.netAmount === undefined, "같은 날 추가 본문이 다름");

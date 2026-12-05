@@ -42,10 +42,18 @@ export default function RecordDividendScreen() {
   const [net, setNet] = useState("");
   const [fxRate, setFxRate] = useState("");
   const [fxSource, setFxSource] = useState<FxSource>("user");
+  // 불러온 환율은 그 날짜·그 통화의 값이다 — 날짜나 종목(통화)이 바뀌면 불러온 값과 출처를 지운다. 직접 적은 값은 남긴다.
+  const clearLoadedFx = () => {
+    if (fxSource === "naver_daily") {
+      setFxRate("");
+      setFxSource("user");
+    }
+  };
   const [received, setReceived] = useState("");
   // 같은 종목·같은 날 기록이 있을 때: 덮어쓰기(기존 동작) 또는 새 기록으로 추가(mode "add")
   const [sameDayMode, setSameDayMode] = useState<SameDayMode>("replace");
-  // 같은 저장 시도를 다시 보내도 두 번 들어가지 않도록, 추가 모드의 요청 키는 성공할 때까지 유지한다.
+  // 같은 저장 시도를 다시 보내도 두 번 들어가지 않도록, 추가 모드의 요청 키는 처음 필요할 때 한 번 만들고
+  // 저장이 성공하거나 화면을 떠날 때(언마운트)까지 유지한다. 재시도·모드 전환마다 새로 만들지 않는다.
   const requestKey = useRef<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -295,6 +303,7 @@ export default function RecordDividendScreen() {
         loaded={summary != null}
         selectedId={holdingId}
         onSelect={(id) => {
+          if (id !== holdingId) clearLoadedFx();
           setHoldingId(id);
           clearError("holding");
         }}
@@ -376,6 +385,7 @@ export default function RecordDividendScreen() {
             label="수령일"
             value={date}
             onChange={(next) => {
+              if (next !== date) clearLoadedFx();
               setDate(next);
               clearError("date");
             }}
@@ -387,6 +397,7 @@ export default function RecordDividendScreen() {
           {breakdownMode && foreign && !foreignBlocked ? (
             <>
               <FxRateField
+                key={`${currencyCode}|${date.trim()}`}
                 label="지급일 환율(원)"
                 currency={currencyCode}
                 date={date}
@@ -417,10 +428,8 @@ export default function RecordDividendScreen() {
                 { value: "add", label: "새 기록으로 추가" },
               ]}
               value={sameDayMode}
-              onChange={(next) => {
-                setSameDayMode(next);
-                requestKey.current = null;
-              }}
+              // 요청 키는 바꾸지 않는다 — 이 폼의 저장이 성공할 때까지 하나로 유지해, 응답을 못 받고 다시 눌러도 두 번 들어가지 않게.
+              onChange={setSameDayMode}
             />
           ) : null}
           {hasSameDay && sameDayMode === "replace" ? <Notice tone="caution">같은 종목·같은 날짜의 기록이 이미 있으면 새 금액으로 덮어씁니다.</Notice> : null}

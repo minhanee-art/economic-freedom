@@ -44,6 +44,13 @@ export default function RecordPurchaseScreen() {
   // 외화 매수 전용 칸(선택 입력): 거래 당시 환율·출처, 실제 원화 결제액, 수수료(원본 통화)
   const [fxRate, setFxRate] = useState("");
   const [fxSource, setFxSource] = useState<FxSource>("user");
+  // 불러온 환율은 그 날짜·그 통화의 값이다 — 날짜나 종목(통화)이 바뀌면 불러온 값과 출처를 지운다. 직접 적은 값은 남긴다.
+  const clearLoadedFx = () => {
+    if (fxSource === "naver_daily") {
+      setFxRate("");
+      setFxSource("user");
+    }
+  };
   const [settled, setSettled] = useState("");
   const [fee, setFee] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -279,6 +286,7 @@ export default function RecordPurchaseScreen() {
         loaded={summary != null}
         selectedId={holdingId}
         onSelect={(id) => {
+          if (id !== holdingId) clearLoadedFx();
           setHoldingId(id);
           clearError("holding");
         }}
@@ -303,7 +311,7 @@ export default function RecordPurchaseScreen() {
               token={session?.token ?? null}
               onQuantity={(t) => { setQuantity(t); clearError("quantity"); }}
               onPrice={(t) => { setPrice(t); clearError("price"); }}
-              onDate={(t) => { setDate(t); clearError("date"); }}
+              onDate={(t) => { if (t !== date) clearLoadedFx(); setDate(t); clearError("date"); }}
               onFxRate={(t, src) => { setFxRate(t); setFxSource(src); clearError("fxRate"); }}
               onSettled={(t) => { setSettled(t); clearError("settled"); }}
               onFee={(t) => { setFee(t); clearError("fee"); }}
@@ -464,6 +472,7 @@ function ForeignFields(props: {
       />
       <DateField label="거래일" value={props.date} onChange={props.onDate} error={props.errors.date} />
       <FxRateField
+        key={`${code}|${props.date.trim()}`}
         label="거래 당시 환율(원)"
         currency={code}
         date={props.date}

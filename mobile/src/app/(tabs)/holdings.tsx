@@ -177,7 +177,8 @@ function HoldingRow({ holding, base, mode, currencies }: { holding: Holding; bas
   }
   // 외화 보유: 원화 값은 서버가 환산한 값, 원본 통화 값은 서버 Decimal 문자열 그대로 보인다(앱에서 계산하지 않는다).
   const code = holdingCurrency(holding, base);
-  const included = holding.valuationIncluded !== false;
+  // 환율이 없으면 원화 평가·손익·수익률을 알 수 없다 — 0원·0% 로 그리지 않고 '환율 없음'·'손익 알 수 없음'으로 보인다.
+  const included = holding.valuationIncluded !== false && holding.fxStatus !== "unavailable";
   const money = (value: string | null | undefined) => (value ? formatMoney(value, code, currencies, base) : "알 수 없음");
   const value =
     mode === "original" ? money(holding.currentValueOriginal) : included ? formatKRWFull(holding.currentValue) : "환율 없음";

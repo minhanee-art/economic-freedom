@@ -16,6 +16,7 @@ import Link from "next/link";
 import { isForeignValuation, useMoney } from "@/components/portfolio/money";
 import { formatUnitPrice } from "@/lib/currency-format";
 import { ForeignHoldingForm } from "@/components/portfolio/foreign-holding-form";
+import { formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 
 interface CategoryBalance {
   name: string;
@@ -1361,8 +1362,11 @@ function AddHoldingForm({
   const [status, setStatus] = useState("");
 
   const parsedTargetPct = Number(targetPct);
-  const parsedShares = Number(shares.replace(/[^0-9]/g, "")) || 0;
-  const parsedAvgPrice = Number(avgPrice.replace(/[^0-9]/g, "")) || 0;
+  // 정수 칸: 소수점 등이 있으면 값을 고치지 않고 칸 아래 오류 + 제출을 막는다(1000.50 → 100050 으로 붙여 쓰지 않는다)
+  const sharesError = integerFieldError("보유수량", shares);
+  const avgPriceError = integerFieldError("평균단가", avgPrice);
+  const parsedShares = parseIntegerInput(shares) ?? 0;
+  const parsedAvgPrice = parseIntegerInput(avgPrice) ?? 0;
   const totalCost = parsedShares * parsedAvgPrice;
   const selectedClassification = selectedEtf
     ? inferHoldingClassification(
@@ -1377,6 +1381,8 @@ function AddHoldingForm({
     Number.isFinite(parsedTargetPct) &&
     parsedTargetPct >= 0 &&
     parsedTargetPct <= 100 &&
+    !sharesError &&
+    !avgPriceError &&
     Number.isInteger(parsedShares) &&
     parsedShares >= 0 &&
     (parsedShares === 0 || parsedAvgPrice > 0) &&
@@ -1422,9 +1428,10 @@ function AddHoldingForm({
     if (!selectedEtf) { setStatus("먼저 종목을 검색해 목록에서 고르세요."); return; }
     if (!canSubmit) {
       setStatus(
-        !Number.isFinite(parsedTargetPct) || parsedTargetPct < 0 || parsedTargetPct > 100
+        sharesError ?? avgPriceError ??
+        (!Number.isFinite(parsedTargetPct) || parsedTargetPct < 0 || parsedTargetPct > 100
           ? "목표 비중은 0~100 사이로 입력해 주세요."
-          : "보유수량이 있으면 평균단가를 입력해 주세요."
+          : "보유수량이 있으면 평균단가를 입력해 주세요.")
       );
       return;
     }
@@ -1565,7 +1572,7 @@ function AddHoldingForm({
 
       {!selectedEtf?.quoteCode && (<>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <Field label="보유수량">
+        <Field label="보유수량" after={<IntegerFieldError id="add-holding-shares-error" error={sharesError} />}>
           <input
             type="text"
             inputMode="numeric"
@@ -1573,15 +1580,14 @@ function AddHoldingForm({
             onFocus={(e) => {
               if (e.currentTarget.value === "0") setShares("");
             }}
-            onChange={(e) => {
-              const value = e.target.value.replace(/[^0-9]/g, "");
-              setShares(value ? Number(value).toLocaleString() : "");
-            }}
+            onChange={(e) => setShares(formatIntegerInput(e.target.value))}
             placeholder="0"
+            aria-invalid={sharesError ? true : undefined}
+            aria-describedby={sharesError ? "add-holding-shares-error" : undefined}
             className="h-9 w-full border border-zinc-200 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </Field>
-        <Field label="평균단가">
+        <Field label="평균단가" after={<IntegerFieldError id="add-holding-avg-price-error" error={avgPriceError} />}>
           <input
             type="text"
             inputMode="numeric"
@@ -1589,11 +1595,10 @@ function AddHoldingForm({
             onFocus={(e) => {
               if (e.currentTarget.value === "0") setAvgPrice("");
             }}
-            onChange={(e) => {
-              const value = e.target.value.replace(/[^0-9]/g, "");
-              setAvgPrice(value ? Number(value).toLocaleString() : "");
-            }}
+            onChange={(e) => setAvgPrice(formatIntegerInput(e.target.value))}
             placeholder="0"
+            aria-invalid={avgPriceError ? true : undefined}
+            aria-describedby={avgPriceError ? "add-holding-avg-price-error" : undefined}
             className="h-9 w-full border border-zinc-200 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </Field>
@@ -1659,11 +1664,13 @@ function KindBadge({ kind }: { kind: AddHoldingSearchItem["kind"] }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
+/** 라벨 + 입력. after(칸 아래 오류 등)는 라벨 밖에 둔다 — 라벨 이름에 오류 문구가 섞이지 않게 */
+function Field({ label, children, after }: { label: string; children: ReactNode; after?: ReactNode }) {
+  const field = (
     <label className="block">
       <span className="mb-1 block text-xs font-semibold text-zinc-500 dark:text-zinc-400">{label}</span>
       {children}
     </label>
   );
+  return after ? <div>{field}{after}</div> : field;
 }

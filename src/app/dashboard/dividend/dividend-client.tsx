@@ -6,6 +6,7 @@ import { formatKRWFull, formatKRW, missingFields } from "@/lib/utils";
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { InlineError, failureMessage } from "@/components/dashboard/inline-error";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
+import { formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 import { formatMoney, formatMoneyOrUnknown, formatQuantity, UNKNOWN_LABEL, type CurrencyField } from "@/lib/currency-format";
 import {
   DecimalField,
@@ -201,10 +202,13 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
     }
   };
 
+  const amountError = integerFieldError("배당금액", amount);
+
   const handleAdd = async () => {
     if (foreignSelected) return handleAddForeign();
     const lack = missingFields([[Boolean(holdingId), "종목"], [Boolean(amount), "금액"]]);
     if (lack.length) { setError({ message: `${lack.join("·")}을(를) 입력해 주세요.` }); return; }
+    if (amountError) { setError({ message: amountError }); return; }
     setIsAdding(true);
     setError(null);
 
@@ -214,7 +218,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           holdingId,
-          amount: parseInt(amount.replace(/[^0-9]/g, "")),
+          amount: parseIntegerInput(amount),
           date,
           memo: memo || null,
           // 같은 날 다른 배당으로 추가(고른 경우만): 덮어쓰지 않고 새 행, 재전송은 같은 행
@@ -349,13 +353,13 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               type="text"
               inputMode="numeric"
               value={amount}
-              onChange={(e) => {
-                const v = e.target.value.replace(/[^0-9]/g, "");
-                setAmount(v ? parseInt(v).toLocaleString() : "");
-              }}
+              onChange={(e) => setAmount(formatIntegerInput(e.target.value))}
               placeholder="0"
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={amountError ? "dividend-form-2-error" : undefined}
               className="w-full h-10 border border-hairline bg-white px-3 text-sm text-right tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />
+            <IntegerFieldError id="dividend-form-2-error" error={amountError} />
           </div>
           )}
 

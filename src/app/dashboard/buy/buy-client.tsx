@@ -18,6 +18,7 @@ import { buildBuyRecordGroups } from "@/lib/buy-record";
 import { formatKRW, formatKRWFull, cn } from "@/lib/utils";
 import { getCategoryColor } from "@/lib/colors";
 import { CATEGORIES } from "@/lib/constants";
+import { formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 
 interface Props {
   initialHoldings: Holding[];
@@ -73,6 +74,8 @@ export function BuyClient({
   const [priceStatus, setPriceStatus] = useState("");
   const [quantityOverrides, setQuantityOverrides] = useState<Record<string, number>>({});
   const [executionPriceOverrides, setExecutionPriceOverrides] = useState<Record<string, number>>({});
+  // 정수가 아닌 기록 단가 입력(예: "1000.50") — 값을 고치지 않고 칸에 그대로 두고, 오류가 있으면 저장을 막는다
+  const [executionPriceDrafts, setExecutionPriceDrafts] = useState<Record<string, string>>({});
   const [sortMode, setSortMode] = useState<SortMode>("recommended");
   // 테마별 비중 조정 패널
   const [showThemeEditor, setShowThemeEditor] = useState(false);
@@ -95,13 +98,17 @@ export function BuyClient({
     setHoldings(initialHoldings);
     setQuantityOverrides({});
     setExecutionPriceOverrides({});
+    setExecutionPriceDrafts({});
     setPriceStatus("");
   }, [initialHoldings]);
 
   useEffect(() => {
     setQuantityOverrides({});
     setExecutionPriceOverrides({});
+    setExecutionPriceDrafts({});
   }, [budget]);
+
+  const budgetError = integerFieldError("이번 달 적립금", inputValue);
 
   const refreshPrices = useCallback(async () => {
     setPriceStatus("시세 조회 중...");
@@ -318,6 +325,17 @@ export function BuyClient({
   async function savePurchaseRows(rows: typeof actualBuyItems) {
     if (rows.length === 0) return false;
     setSaveError(null);
+    if (budgetError) {
+      setSaveError({ message: budgetError });
+      return false;
+    }
+    const draftError = rows
+      .map(({ item }) => integerFieldError(`${item.holding.name} 기록 단가`, executionPriceDrafts[item.holding.id] ?? ""))
+      .find(Boolean);
+    if (draftError) {
+      setSaveError({ message: draftError });
+      return false;
+    }
     if (rows.some(({ item, executionPrice }) => item.quantity <= 0 || executionPrice <= 0)) {
       setSaveError({ message: "기록할 수량과 단가는 0보다 커야 합니다. 종목 카드의 수량·기록 단가를 확인해 주세요." });
       return false;
@@ -358,14 +376,29 @@ export function BuyClient({
   }
 
   function handleExecutionPriceChange(holdingId: string, value: string) {
-    const cleaned = value.replace(/[^0-9]/g, "");
+    const text = formatIntegerInput(value);
+    if (integerFieldError("기록 단가", text)) {
+      // 소수점 등: 숫자를 붙여 쓰지 않고 입력 그대로 둔다(칸 아래 오류 + 저장 막기)
+      setExecutionPriceDrafts((prev) => ({ ...prev, [holdingId]: text }));
+      return;
+    }
+    setExecutionPriceDrafts((prev) => {
+      const next = { ...prev };
+      delete next[holdingId];
+      return next;
+    });
     setExecutionPriceOverrides((prev) => ({
       ...prev,
-      [holdingId]: parseInt(cleaned) || 0,
+      [holdingId]: parseIntegerInput(text) ?? 0,
     }));
   }
 
   function resetExecutionPrice(holdingId: string) {
+    setExecutionPriceDrafts((prev) => {
+      const next = { ...prev };
+      delete next[holdingId];
+      return next;
+    });
     setExecutionPriceOverrides((prev) => {
       const next = { ...prev };
       delete next[holdingId];
@@ -374,10 +407,11 @@ export function BuyClient({
   }
 
   const handleInputChange = (value: string) => {
-    const cleaned = value.replace(/[^0-9]/g, "");
-    const num = parseInt(cleaned) || 0;
-    setInputValue(num > 0 ? num.toLocaleString() : "");
-    setBudget(num);
+    const text = formatIntegerInput(value);
+    setInputValue(text === "0" ? "" : text);
+    // 정수가 아니면(소수점 등) 계산 금액을 바꾸지 않는다 — 칸 아래 오류, 저장도 막는다
+    if (integerFieldError("이번 달 적립금", text)) return;
+    setBudget(parseIntegerInput(text) ?? 0);
   };
 
   const handleFeeRateChange = (value: string) => {
@@ -478,10 +512,13 @@ export function BuyClient({
             value={inputValue}
             onChange={(e) => handleInputChange(e.target.value)}
             aria-label="이번 달 적립금(원)"
+            aria-invalid={budgetError ? true : undefined}
+            aria-describedby={budgetError ? "buy-budget-error" : undefined}
             className="w-full h-14 border border-hairline bg-canvas-soft pl-4 pr-12 text-2xl font-bold text-right tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
           />
           <span aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-lg text-zinc-500 dark:text-zinc-400">원</span>
         </div>
+        <IntegerFieldError id="buy-budget-error" error={budgetError} />
         <div className="flex flex-wrap gap-2">
           {QUICK_AMOUNTS.map((amount) => (
             <button
@@ -769,7 +806,8 @@ export function BuyClient({
                 item={item}
                 algorithmQty={algorithmQtyMap[item.holding.id] ?? 0}
                 executionPrice={executionPriceOverrides[item.holding.id] ?? item.holding.current_price}
-                isExecutionPriceOverridden={executionPriceOverrides[item.holding.id] !== undefined}
+                isExecutionPriceOverridden={executionPriceOverrides[item.holding.id] !== undefined || executionPriceDrafts[item.holding.id] !== undefined}
+                executionPriceDraft={executionPriceDrafts[item.holding.id]}
                 onQuantityChange={(qty) => handleQuantityChange(item.holding.id, qty)}
                 onExecutionPriceChange={(value) => handleExecutionPriceChange(item.holding.id, value)}
                 onResetExecutionPrice={() => resetExecutionPrice(item.holding.id)}
@@ -889,6 +927,7 @@ function BuyPlanCard({
   algorithmQty,
   executionPrice,
   isExecutionPriceOverridden,
+  executionPriceDraft,
   onQuantityChange,
   onExecutionPriceChange,
   onResetExecutionPrice,
@@ -900,6 +939,8 @@ function BuyPlanCard({
   algorithmQty: number;
   executionPrice: number;
   isExecutionPriceOverridden: boolean;
+  /** 정수가 아닌 입력(그대로 보인다). 있으면 칸 아래 오류 */
+  executionPriceDraft?: string;
   onQuantityChange: (qty: number) => void;
   onExecutionPriceChange: (value: string) => void;
   onResetExecutionPrice: () => void;
@@ -911,6 +952,8 @@ function BuyPlanCard({
   const isZero = item.quantity === 0;
   const isOverridden = item.quantity !== algorithmQty;
   const orderCost = item.quantity * executionPrice;
+  const executionPriceError = integerFieldError("기록 단가", executionPriceDraft ?? "");
+  const executionPriceErrorId = `buy-execution-price-${h.id}-error`;
 
   return (
     <div
@@ -986,8 +1029,10 @@ function BuyPlanCard({
                   type="text"
                   inputMode="numeric"
                   aria-label={`${h.name} 기록 단가(원)`}
-                  value={executionPrice > 0 ? executionPrice.toLocaleString("ko-KR") : ""}
+                  value={executionPriceDraft ?? (executionPrice > 0 ? executionPrice.toLocaleString("ko-KR") : "")}
                   onChange={(e) => onExecutionPriceChange(e.target.value)}
+                  aria-invalid={executionPriceError ? true : undefined}
+                  aria-describedby={executionPriceError ? executionPriceErrorId : undefined}
                   className="h-10 w-full border border-hairline bg-white pl-3 pr-9 text-right font-semibold tabular-nums text-ink focus:border-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                 />
                 <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400">원</span>
@@ -997,6 +1042,7 @@ function BuyPlanCard({
                 <p className="text-sm font-semibold tabular-nums text-ink dark:text-zinc-100">{formatKRWFull(orderCost)}</p>
               </div>
             </div>
+            <IntegerFieldError id={executionPriceErrorId} error={executionPriceError} />
             <button
               type="button"
               onClick={onSaveRecord}

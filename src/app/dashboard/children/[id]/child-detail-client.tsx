@@ -14,6 +14,7 @@ import { FxStatusNote, isForeignValuation, MoneyProvider, PnlSplit, useMoney } f
 import { ForeignHoldingForm } from "@/components/portfolio/foreign-holding-form";
 import { formatMoney, formatQuantity, formatUnitPrice, type CurrencyField } from "@/lib/currency-format";
 import type { HoldingValuationFields } from "@/lib/valuation";
+import { firstIntegerError, formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 
 interface Props {
   child: ChildRow;
@@ -35,8 +36,9 @@ const GIFT_TYPE_LABEL: Record<string, string> = {
 
 const NON_GIFT_TYPES = new Set(["government_support"]);
 
+/** 정수 칸 값(쉼표 등 표시 문자 제외). 비었거나 정수가 아니면 0 — 미리보기 계산용(저장 전 검사는 integerFieldError) */
 function parseMoney(value: string): number {
-  return Number(value.replace(/[^0-9]/g, "")) || 0;
+  return parseIntegerInput(value) ?? 0;
 }
 
 function toDateInputValue(date: Date): string {
@@ -148,12 +150,17 @@ function GiftsTab({
   // 분할(정기금) 계산 보조 — 월 납입액 × 개월수를 3% 할인율로 현재가치 환산 (참고용)
   const [installMonthly, setInstallMonthly] = useState("");
   const [installMonths, setInstallMonths] = useState("");
+  const amountError = integerFieldError("금액", amount);
+  const installMonthlyError = integerFieldError("월 납입액", installMonthly);
+  const installMonthsError = integerFieldError("개월 수", installMonths);
+  // 정수가 아닌 값이 있으면 미리보기를 그리지 않는다(칸 아래 오류만)
+  const installmentValid = !installMonthlyError && !installMonthsError;
   const pv =
-    installMonthly && installMonths
-      ? presentValueOfInstallments(parseMoney(installMonthly), Number(installMonths))
+    installmentValid && installMonthly && installMonths
+      ? presentValueOfInstallments(parseMoney(installMonthly), parseMoney(installMonths))
       : 0;
-  const monthlyInstallmentAmount = parseMoney(installMonthly);
-  const installmentMonthCount = Number(installMonths) || 0;
+  const monthlyInstallmentAmount = installmentValid ? parseMoney(installMonthly) : 0;
+  const installmentMonthCount = installmentValid ? parseMoney(installMonths) : 0;
   const installmentRows = buildInstallmentRows(date, monthlyInstallmentAmount, installmentMonthCount);
   const installmentPrincipal = monthlyInstallmentAmount * installmentMonthCount;
   const installmentLastDate = date && installmentMonthCount > 0
@@ -162,7 +169,8 @@ function GiftsTab({
   const paymentDay = date ? new Date(`${date}T00:00:00`).getDate() : 1;
 
   const handleAdd = async () => {
-    const amt = parseInt(amount.replace(/[^0-9]/g, ""), 10);
+    if (amountError) { setError(amountError); return; }
+    const amt = parseIntegerInput(amount) ?? 0;
     const lack = missingFields([[Boolean(date), "날짜"], [Boolean(amt), "금액"]]);
     if (lack.length) { setError(`${lack.join("·")}을(를) 입력해 주세요.`); return; }
     setIsAdding(true);
@@ -280,13 +288,13 @@ function GiftsTab({
               type="text"
               inputMode="numeric"
               value={amount}
-              onChange={(e) => {
-                const v = e.target.value.replace(/[^0-9]/g, "");
-                setAmount(v ? parseInt(v).toLocaleString() : "");
-              }}
+              onChange={(e) => setAmount(formatIntegerInput(e.target.value))}
               placeholder="0"
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={amountError ? "child-detail-2-error" : undefined}
               className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />
+            <IntegerFieldError id="child-detail-2-error" error={amountError} />
           </div>
         </div>
         <div>
@@ -323,22 +331,25 @@ function GiftsTab({
                 type="text"
                 inputMode="numeric"
                 value={installMonthly}
-                onChange={(e) => {
-                  const v = e.target.value.replace(/[^0-9]/g, "");
-                  setInstallMonthly(v ? parseInt(v).toLocaleString() : "");
-                }}
+                onChange={(e) => setInstallMonthly(formatIntegerInput(e.target.value))}
                 placeholder="월 납입액(원)"
+                aria-invalid={installMonthlyError ? true : undefined}
+                aria-describedby={installMonthlyError ? "child-install-monthly-error" : undefined}
                 className="h-9 border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900"
               />
               <input aria-label="개월 수"
                 type="text"
                 inputMode="numeric"
                 value={installMonths}
-                onChange={(e) => setInstallMonths(e.target.value.replace(/[^0-9]/g, ""))}
+                onChange={(e) => setInstallMonths(formatIntegerInput(e.target.value, { grouping: false }))}
                 placeholder="개월 수"
+                aria-invalid={installMonthsError ? true : undefined}
+                aria-describedby={installMonthsError ? "child-install-months-error" : undefined}
                 className="h-9 border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900"
               />
             </div>
+            <IntegerFieldError id="child-install-monthly-error" error={installMonthlyError} />
+            <IntegerFieldError id="child-install-months-error" error={installMonthsError} />
 
             {pv > 0 && (
               <div className="space-y-3">
@@ -515,9 +526,15 @@ function HoldingsTab({
   // 재조회 번호: 더 나중에 시작한 재조회가 있으면 앞선 재조회 응답은 버린다(나중 것이 적용한다).
   const reloadSeqRef = useRef(0);
 
+  const sharesError = integerFieldError("보유 수량", shares);
+  const avgPriceError = integerFieldError("평균 매수가", avgPrice);
+  const currentPriceError = integerFieldError("현재가", currentPrice);
+
   const handleAdd = async () => {
     const lack = missingFields([[Boolean(code.trim()), "종목코드"], [Boolean(name.trim()), "종목명"]]);
     if (lack.length) { setError(`${lack.join("·")}을(를) 입력해 주세요.`); return; }
+    const numberError = firstIntegerError([["보유 수량", shares], ["평균 매수가", avgPrice], ["현재가", currentPrice]]);
+    if (numberError) { setError(numberError); return; }
     setIsAdding(true);
     setError("");
     try {
@@ -527,9 +544,9 @@ function HoldingsTab({
         body: JSON.stringify({
           code: code.trim(),
           name: name.trim(),
-          shares: Number(shares.replace(/[^0-9]/g, "")) || 0,
-          avgPrice: Number(avgPrice.replace(/[^0-9]/g, "")) || 0,
-          currentPrice: Number(currentPrice.replace(/[^0-9]/g, "")) || 0,
+          shares: parseIntegerInput(shares) ?? 0,
+          avgPrice: parseIntegerInput(avgPrice) ?? 0,
+          currentPrice: parseIntegerInput(currentPrice) ?? 0,
         }),
       });
       const data = await res.json();
@@ -605,30 +622,45 @@ function HoldingsTab({
             placeholder="종목명"
             className="h-10 border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-800"
           />
-          <input aria-label="보유 수량"
-            type="text"
-            inputMode="numeric"
-            value={shares}
-            onChange={(e) => setShares(e.target.value)}
-            placeholder="보유 수량"
-            className="h-10 border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
-          />
-          <input aria-label="평균 매수가"
-            type="text"
-            inputMode="numeric"
-            value={avgPrice}
-            onChange={(e) => setAvgPrice(e.target.value)}
-            placeholder="평균 매수가"
-            className="h-10 border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
-          />
-          <input aria-label="현재가"
-            type="text"
-            inputMode="numeric"
-            value={currentPrice}
-            onChange={(e) => setCurrentPrice(e.target.value)}
-            placeholder="현재가"
-            className="h-10 border border-zinc-200 bg-white px-3 text-sm text-right col-span-2 dark:border-zinc-700 dark:bg-zinc-800"
-          />
+          <div className="min-w-0">
+            <input aria-label="보유 수량"
+              type="text"
+              inputMode="numeric"
+              value={shares}
+              onChange={(e) => setShares(formatIntegerInput(e.target.value))}
+              placeholder="보유 수량"
+              aria-invalid={sharesError ? true : undefined}
+              aria-describedby={sharesError ? "child-holding-shares-error" : undefined}
+              className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
+            />
+            <IntegerFieldError id="child-holding-shares-error" error={sharesError} />
+          </div>
+          <div className="min-w-0">
+            <input aria-label="평균 매수가"
+              type="text"
+              inputMode="numeric"
+              value={avgPrice}
+              onChange={(e) => setAvgPrice(formatIntegerInput(e.target.value))}
+              placeholder="평균 매수가"
+              aria-invalid={avgPriceError ? true : undefined}
+              aria-describedby={avgPriceError ? "child-holding-avg-error" : undefined}
+              className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
+            />
+            <IntegerFieldError id="child-holding-avg-error" error={avgPriceError} />
+          </div>
+          <div className="col-span-2">
+            <input aria-label="현재가"
+              type="text"
+              inputMode="numeric"
+              value={currentPrice}
+              onChange={(e) => setCurrentPrice(formatIntegerInput(e.target.value))}
+              placeholder="현재가"
+              aria-invalid={currentPriceError ? true : undefined}
+              aria-describedby={currentPriceError ? "child-holding-current-error" : undefined}
+              className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
+            />
+            <IntegerFieldError id="child-holding-current-error" error={currentPriceError} />
+          </div>
         </div>
         {error && <p role="alert" className="text-xs leading-relaxed text-danger">{error}</p>}
         <button

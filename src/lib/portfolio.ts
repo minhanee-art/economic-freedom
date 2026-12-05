@@ -15,13 +15,19 @@ export function computeHoldingsWithPnL(
   costBases: CostBasis[]
 ): HoldingWithPnL[] {
   const cbMap = new Map(costBases.map((cb) => [cb.holding_id, cb]));
-  const values = holdings.map((h) => multiply(h.current_price, h.shares));
+  // 외화 보유는 서버 평가의 Decimal 문자열(원화 환산 평가액·원가)을 그대로 쓴다 — number 단가 × 수량으로 다시 곱하면
+  // 정밀도를 잃는다. 기준 통화 보유는 단가 × 수량(화면이 시세를 새로 받아 current_price 를 바꿔도 따라간다).
+  const foreignDec = (h: Holding, key: "market_value_krw" | "cost_krw") =>
+    h.valuation && h.valuation.currency_code !== BASE_CURRENCY.code
+      ? parseDecimal(h.valuation.valuation_included ? h.valuation[key] ?? 0 : 0)
+      : null;
+  const values = holdings.map((h) => foreignDec(h, "market_value_krw") ?? multiply(h.current_price, h.shares));
   const totalValue = sumDecimals(values).toNumber();
 
   return holdings.map((h, index) => {
     const cb = cbMap.get(h.id);
     const currentValueDec = values[index];
-    const totalCostDec = parseDecimal(cb?.total_cost ?? 0);
+    const totalCostDec = foreignDec(h, "cost_krw") ?? parseDecimal(cb?.total_cost ?? 0);
     const currentValue = currentValueDec.toNumber();
     const totalCost = totalCostDec.toNumber();
     const totalShares = parseDecimal(cb?.total_shares ?? 0).toNumber();
@@ -85,11 +91,21 @@ export interface RebalanceResult {
   categories: CategoryBalance[];
   categoryAlerts: CategoryBalance[];
   holdingAlerts: (HoldingWithPnL & { diff: number })[];
+  /** fx_missing = 환율 없는 외화 보유가 비중 계산에서 빠져 조정 권고를 보류함(categoryAlerts·holdingAlerts 비움) */
+  withheldReason?: "fx_missing" | null;
 }
 
-/** 리밸런싱 분석 — 임계치를 넘은 자산군/종목 추출 */
+/** 환율이 없어 원화 합계에서 뺀 보유가 있는가 — 있으면 비중 기반 권고·매수 배분을 하지 않는다 */
+export function hasExcludedValuation(holdings: Pick<Holding, "valuation">[]): boolean {
+  return holdings.some((h) => h.valuation?.valuation_included === false);
+}
+
+/** 리밸런싱 분석 — 임계치를 넘은 자산군/종목 추출. 평가가 불완전하면 권고를 보류한다. */
 export function computeRebalance(holdings: HoldingWithPnL[]): RebalanceResult {
   const categories = computeCategoryBalances(holdings);
+  if (hasExcludedValuation(holdings)) {
+    return { categories, categoryAlerts: [], holdingAlerts: [], withheldReason: "fx_missing" };
+  }
 
   const categoryAlerts = categories.filter(
     (c) => c.target > 0 && Math.abs(c.diff) >= CATEGORY_THRESHOLD
@@ -104,7 +120,7 @@ export function computeRebalance(holdings: HoldingWithPnL[]): RebalanceResult {
     .map((h) => ({ ...h, diff: +(h.actual_pct - h.target_pct).toFixed(1) }))
     .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
 
-  return { categories, categoryAlerts, holdingAlerts };
+  return { categories, categoryAlerts, holdingAlerts, withheldReason: null };
 }
 
 /** 자산군 조언 문구 (RebalanceAlert getCategoryAdvice와 동일) */

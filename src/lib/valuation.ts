@@ -316,6 +316,9 @@ export type HoldingValuationFields = {
   avg_price_original: string | null;
   market_value_original: string;
   total_cost_original: string;
+  /** 기준 통화 평가액·원가(Decimal 문자열, 반올림 안 함). 합계에서 뺀 보유는 null — 외화 보유 합산은 이 값으로 한다 */
+  market_value_krw: string | null;
+  cost_krw: string | null;
   /** 주가 손익(기준 통화). 합계에서 뺀 보유는 null */
   price_pnl_krw: number | null;
   /** 환율 손익(기준 통화). null = 알 수 없음(결제액 미상 또는 환율 없음) */
@@ -338,6 +341,8 @@ export function toHoldingValuationFields(v: HoldingValuation, base: CurrencyInfo
     avg_price_original: v.avgPriceOriginal === null ? null : toDecimalString(v.avgPriceOriginal),
     market_value_original: toDecimalString(v.marketValueOriginal),
     total_cost_original: toDecimalString(v.costOriginal),
+    market_value_krw: v.marketValueBase === null ? null : toDecimalString(v.marketValueBase),
+    cost_krw: v.costBase === null ? null : toDecimalString(v.costBase),
     price_pnl_krw: toBaseAmount(v.pricePnlBase, base),
     fx_pnl_krw: toBaseAmount(v.fxPnlBase, base),
     cost_krw_basis: v.costBaseBasis,

@@ -35,11 +35,12 @@ export async function GET(request: Request) {
     valuation.holdings.map((h) => h.holding),
     valuation.costBases
   );
-  const totalValueDec = sumDecimals(holdingsWithPnL.map((item) => item.current_value));
-  const totalCostDec = sumDecimals(holdingsWithPnL.map((item) => item.total_cost));
+  // 합계는 평가 모듈의 Decimal 합(환율 없는 외화 보유·배당은 빠져 있다)을 응답 경계에서만 number 로 바꾼다
+  const totalValueDec = valuation.totals.marketValueBase;
+  const totalCostDec = valuation.totals.costBase;
   const totalValue = totalValueDec.toNumber();
   const totalCost = totalCostDec.toNumber();
-  const totalDividend = sumDecimals(dividends.map((item) => item.amount)).toNumber();
+  const totalDividend = valuation.dividendTotal.total.toNumber();
   const totalPnL = totalValueDec.minus(totalCostDec).toNumber();
   const totalPnLPct = totalCost > 0 ? (totalPnL / totalCost) * 100 : 0;
   const expectedAnnualDividend = estimateAnnualDividend(dividends);
@@ -64,6 +65,8 @@ export async function GET(request: Request) {
     /** true면 사용자가 저장한 목표가 없어 기본값을 보낸 것 */
     targetMonthlyCashflowIsDefault: savedTarget === null,
     expectedAnnualDividend,
+    /** true = 환율 없는 외화 보유가 있어 비중 기반 조정 권고를 보류함(categories 는 합계에 넣은 보유의 비중) */
+    allocationAdviceWithheld: valuation.totals.incomplete,
     categories: computeCategoryBalances(holdingsWithPnL).map((item) => ({
       name: item.name,
       currentPct: item.current,

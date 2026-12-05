@@ -5,6 +5,7 @@
 import Decimal from "decimal.js";
 import { Dec, multiply, parseDecimal, sumDecimals } from "@/lib/money";
 import { quantityDecimalsFor } from "@/lib/valuation";
+import { hasExcludedValuation } from "@/lib/portfolio";
 import type { Holding, CostBasis } from "@/types";
 
 /** idealAmount / price 를 보유의 수량 자릿수로 내림. 정수 자릿수는 기존 Math.floor 와 같다. */
@@ -40,6 +41,8 @@ export interface BuyPlanResult {
   items: BuyPlanItem[];
   totalCost: number;
   remaining: number;
+  /** fx_missing = 환율 없는 외화 보유가 있어 비중 계산이 틀어지므로 배분하지 않음 */
+  withheldReason?: "fx_missing";
 }
 
 export interface BuyPlanOptions {
@@ -77,6 +80,9 @@ export function calculateBuyPlan(
   options: BuyPlanOptions = {}
 ): BuyPlanResult {
   const { lastPurchaseDates = {}, today = new Date() } = options;
+  if (hasExcludedValuation(holdings)) {
+    return { items: [], totalCost: 0, remaining: budget, withheldReason: "fx_missing" };
+  }
   if (budget <= 0) {
     return { items: [], totalCost: 0, remaining: budget };
   }
@@ -199,6 +205,8 @@ export interface AnnualPlanResult {
   annualBudget: number;
   totalCost: number;
   leftover: number;
+  /** fx_missing = 환율 없는 외화 보유가 있어 배분하지 않음 */
+  withheldReason?: "fx_missing";
 }
 
 /**
@@ -210,6 +218,9 @@ export function calculateAnnualPlan(
   monthlyBudget: number
 ): AnnualPlanResult {
   const annualBudget = Math.max(0, monthlyBudget) * 12;
+  if (hasExcludedValuation(holdings)) {
+    return { items: [], annualBudget, totalCost: 0, leftover: annualBudget, withheldReason: "fx_missing" };
+  }
   const targets = holdings.filter((h) => h.target_pct > 0 && h.current_price > 0);
   if (annualBudget <= 0 || targets.length === 0) {
     return { items: [], annualBudget, totalCost: 0, leftover: annualBudget };

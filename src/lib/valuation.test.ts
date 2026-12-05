@@ -4,7 +4,8 @@ import test from "node:test";
 
 import { calculateAnnualPlan, calculateBuyPlan } from "@/lib/buy-algorithm";
 import { currencyDecimals, roundCandlePrice } from "@/lib/candle-price";
-import { computeHoldingsWithPnL } from "@/lib/portfolio";
+import { computeHoldingsWithPnL, computeRebalance } from "@/lib/portfolio";
+import { buildBuyRecordGroups } from "@/lib/buy-record";
 import {
   BASE_CURRENCY,
   quantityDecimalsFor,
@@ -228,4 +229,52 @@ test("차트 캔들: 통화 소수 자릿수로 반올림(센트 보존), 통화
   assert.equal(roundCandlePrice(23989.6, "KRW"), 23990);
   assert.equal(roundCandlePrice(23989.4, null), 23989);
   assert.equal(roundCandlePrice(2.5, null), Math.round(2.5));
+});
+
+test("computeHoldingsWithPnL: 외화 보유는 서버 Decimal 평가액·원가로 합산(number 단가 × 수량으로 다시 곱하지 않음)", () => {
+  // 1/3 주 × $100.000001 × 1300.12345678 — number 로 곱하면 끝자리가 달라질 수 있는 값
+  const v = valueHolding({ ...usdSettled, shares: "0.33333333", currentPrice: "100.000001", settledBase: null },
+    { ...fresh, rate: "1300.12345678" });
+  const b = legacy({ ...usdSettled, shares: "0.33333333", currentPrice: "100.000001", settledBase: null }, { ...fresh, rate: "1300.12345678" }, "usd");
+  const [row] = computeHoldingsWithPnL([{ ...b.holding, current_price: 1 }], [{ ...b.cb, total_cost: 1 }]);
+  assert.equal(row.current_value, v.marketValueBase!.toNumber(), "단가 number 를 바꿔도 Decimal 평가액");
+  assert.equal(row.total_cost, v.costBase!.toNumber());
+});
+
+test("환율 없는 외화 보유가 있으면 리밸런싱 권고·매수 배분을 보류한다(원화만이면 그대로)", () => {
+  const a = legacy(krw, undefined, "krw");
+  const b = legacy(usdSettled, fresh, "usd");
+  const x = legacy(usdSettled, unavailable, "usd-x");
+  const complete = computeRebalance(computeHoldingsWithPnL([a.holding, b.holding], [a.cb, b.cb]));
+  assert.equal(complete.withheldReason, null);
+  const withheld = computeRebalance(computeHoldingsWithPnL([a.holding, x.holding], [a.cb, x.cb]));
+  assert.equal(withheld.withheldReason, "fx_missing");
+  assert.deepEqual([withheld.categoryAlerts, withheld.holdingAlerts], [[], []]);
+  const plan = calculateBuyPlan([a.holding, x.holding], [a.cb, x.cb], 200_000);
+  assert.deepEqual([plan.items.length, plan.totalCost, plan.remaining, plan.withheldReason], [0, 0, 200_000, "fx_missing"]);
+  const annual = calculateAnnualPlan([a.holding, x.holding], 100_000);
+  assert.deepEqual([annual.items.length, annual.leftover, annual.withheldReason], [0, 1_200_000, "fx_missing"]);
+  // 원화만(평가 정보 없는 기존 행 포함)은 예전과 같다
+  const krwOnly = calculateBuyPlan([a.holding], [a.cb], 200_000);
+  assert.equal(krwOnly.withheldReason, undefined);
+  assert.equal(krwOnly.items[0].quantity, 20);
+});
+
+test("매수 기록: 원화 보유는 예전 항목 그대로, 외화 보유는 원본 통화 단가·통화별 기록, 원화 환산 단가는 보내지 않는다", () => {
+  const a = legacy(krw, undefined, "krw");
+  const b = legacy(usdSettled, fresh, "usd"); // 원화 환산 단가 156,325, 원본 $120.25
+  const row = (h: typeof a, quantity: number, overridden = false) => ({
+    holding: h.holding, quantity, executionPrice: h.holding.current_price, executionPriceOverridden: overridden, actualCost: quantity * h.holding.current_price,
+  });
+  const built = buildBuyRecordGroups([row(a, 2), row(b, 0.5)]);
+  assert.ok(built.ok);
+  assert.deepEqual(built.groups, [
+    { currency: null, items: [{ holdingId: "krw", code: "krw", name: "krw", quantity: 2, price: 10_000, cost: 20_000 }] },
+    { currency: "USD", items: [{ holdingId: "usd", code: "usd", name: "usd", quantity: 0.5, price: "120.25" }] },
+  ]);
+  // 원화로 고친 기록 단가·원본 단가 없음 → 기록하지 않는다
+  const overridden = buildBuyRecordGroups([row(a, 2), row(b, 0.5, true)]);
+  assert.equal(overridden.ok, false);
+  const noOriginal = { ...b, holding: { ...b.holding, valuation: { ...b.holding.valuation!, current_price_original: "0" } } };
+  assert.equal(buildBuyRecordGroups([row(noOriginal, 1)]).ok, false);
 });

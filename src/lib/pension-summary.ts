@@ -229,6 +229,21 @@ export function buildPensionSummary(input: PensionSummaryInput) {
       missingFields: missing,
       incomeSourceCount: sources.length,
     },
+    /**
+     * 다중 통화: 계좌 평가액·배당은 원화 환산값이다. incomplete = 환율이 없어 평가액에서 뺀 외화 보유나
+     * 원화로 환산하지 못한 외화 배당이 있어 위 계산 입력이 실제보다 작을 수 있음.
+     */
+    valuation: {
+      incomplete: accounts.some((a) => a.value_incomplete || a.annual_dividend_incomplete),
+      incompleteAccounts: accounts
+        .filter((a) => a.value_incomplete || a.annual_dividend_incomplete)
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          valueIncomplete: a.value_incomplete === true,
+          annualDividendIncomplete: a.annual_dividend_incomplete === true,
+        })),
+    },
     disclaimer: "참고용 추정치이며 실제 세액·수령액과 다를 수 있습니다. 세전·현재 가치 기준이며 물가상승은 반영하지 않았습니다.",
   };
 }

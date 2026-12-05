@@ -1,6 +1,13 @@
 // 계좌별 포트폴리오 기간 수익률 스냅샷/계산
+// 다중 통화(PR4): 현재 평가는 새 NUMERIC 컬럼과 환율로 원화(기준 통화) 환산해 구한다(src/lib/valuation-data.ts).
+// - 스냅샷은 기준 통화로 저장한다(currency_code = 기준 통화). 환율이 없어 뺀 외화 보유가 있으면 fx_missing = true.
+// - 평가에 쓴 환율은 portfolio_value_snapshot_fx_rates 에 연결한다(같은 날 다시 쓰면 연결을 바꾼다).
+// - 현재 평가나 비교 스냅샷이 불완전(fx_missing)하면 그 기간 수익률은 계산하지 않는다(excludedReason = "fx_missing").
 import { sql } from "@/lib/db";
 import { dual } from "@/lib/dual-write";
+import { parseDecimal, parseMinorUnit, roundToMinorUnit, toDecimalString, type Dec } from "@/lib/money";
+import { BASE_CURRENCY } from "@/lib/valuation";
+import { loadValuation, type FxResolver } from "@/lib/valuation-data";
 import { ensureTelegramLinkSchema, toTelegramLinkStatus } from "@/lib/telegram-link";
 
 export type ReturnPeriodKey = "day" | "week" | "month";
@@ -14,6 +21,8 @@ export type PortfolioReturnPeriod = {
   netContribution: number | null;
   returnAmount: number | null;
   returnPct: number | null;
+  /** fx_missing = 현재 평가 또는 비교 스냅샷에 환율이 없어 뺀 외화 보유가 있어 수익률을 계산하지 않음 */
+  excludedReason?: "fx_missing" | null;
 };
 
 export type PortfolioReturnSummary = {
@@ -31,12 +40,24 @@ export type PortfolioReturnSummary = {
   totalPnL: number;
   totalPnLPct: number;
   periods: Record<ReturnPeriodKey, PortfolioReturnPeriod>;
+  /** 기존 금액 필드의 통화 */
+  baseCurrency?: string;
+  /** true = 환율이 없어 원화 합계에서 뺀 외화 보유가 있음(오늘 스냅샷 fx_missing) */
+  valuationIncomplete?: boolean;
 };
 
 type SnapshotRow = {
   snapshot_date: string;
-  total_value: number | string;
-  total_cost: number | string;
+  total_value: string;
+  total_cost: string;
+  fx_missing: boolean;
+};
+
+type CurrentTotals = {
+  totalValue: Dec;
+  totalCost: Dec;
+  incomplete: boolean;
+  fxRateIds: string[];
 };
 
 const PERIODS: { key: ReturnPeriodKey; label: string; days: number }[] = [
@@ -72,7 +93,8 @@ export async function ensurePortfolioReturnSchema(): Promise<void> {
 
 export async function getPortfolioReturnSummary(
   userId: string,
-  accountId: string
+  accountId: string,
+  options: { fxResolver?: FxResolver } = {}
 ): Promise<PortfolioReturnSummary> {
   await ensurePortfolioReturnSchema();
   await ensureTelegramLinkSchema();
@@ -84,8 +106,8 @@ export async function getPortfolioReturnSummary(
   `;
   if (!account) throw new Error("계좌를 찾을 수 없습니다.");
 
-  const current = await getCurrentPortfolioTotals(userId, accountId);
-  await upsertPortfolioSnapshot(userId, accountId, today, current.totalValue, current.totalCost);
+  const current = await getCurrentPortfolioTotals(userId, accountId, options.fxResolver);
+  await upsertPortfolioSnapshot(userId, accountId, today, current);
 
   const periodEntries = await Promise.all(
     PERIODS.map(async (period) => {
@@ -99,8 +121,10 @@ export async function getPortfolioReturnSummary(
   );
 
   const telegram = toTelegramLinkStatus(account);
-  const totalPnL = current.totalValue - current.totalCost;
-  const totalPnLPct = current.totalCost > 0 ? (totalPnL / current.totalCost) * 100 : 0;
+  const totalValue = current.totalValue.toNumber();
+  const totalCost = current.totalCost.toNumber();
+  const totalPnL = current.totalValue.minus(current.totalCost).toNumber();
+  const totalPnLPct = totalCost > 0 ? (totalPnL / totalCost) * 100 : 0;
 
   return {
     accountId,
@@ -109,11 +133,13 @@ export async function getPortfolioReturnSummary(
     telegramChatIdMasked: telegram.chatIdMasked,
     telegramNeedsRelink: telegram.needsRelink,
     asOfDate: today,
-    totalValue: current.totalValue,
-    totalCost: current.totalCost,
+    totalValue,
+    totalCost,
     totalPnL,
     totalPnLPct,
     periods: Object.fromEntries(periodEntries) as Record<ReturnPeriodKey, PortfolioReturnPeriod>,
+    baseCurrency: BASE_CURRENCY.code,
+    valuationIncomplete: current.incomplete,
   };
 }
 
@@ -138,81 +164,120 @@ function buildPeriodReturn(
   key: ReturnPeriodKey,
   label: string,
   targetDate: string,
-  current: { totalValue: number; totalCost: number },
+  current: CurrentTotals,
   snapshot: SnapshotRow | null
 ): PortfolioReturnPeriod {
-  if (!snapshot) {
-    return {
-      key,
-      label,
-      targetDate,
-      snapshotDate: null,
-      valueChange: null,
-      netContribution: null,
-      returnAmount: null,
-      returnPct: null,
-    };
-  }
+  const empty = {
+    key,
+    label,
+    targetDate,
+    snapshotDate: snapshot?.snapshot_date ?? null,
+    valueChange: null,
+    netContribution: null,
+    returnAmount: null,
+    returnPct: null,
+  };
+  if (!snapshot) return { ...empty, excludedReason: null };
+  // 불완전한 평가끼리 비교하면 빠진 종목만큼 수익률이 틀어진다 → 계산하지 않는다
+  if (current.incomplete || snapshot.fx_missing) return { ...empty, excludedReason: "fx_missing" };
 
-  const previousValue = Number(snapshot.total_value);
-  const previousCost = Number(snapshot.total_cost);
-  const valueChange = current.totalValue - previousValue;
-  const netContribution = current.totalCost - previousCost;
-  const returnAmount = valueChange - netContribution;
-  const returnPct = previousValue > 0 ? (returnAmount / previousValue) * 100 : null;
+  const previousValue = parseDecimal(snapshot.total_value);
+  const previousCost = parseDecimal(snapshot.total_cost);
+  const valueChange = current.totalValue.minus(previousValue);
+  const netContribution = current.totalCost.minus(previousCost);
+  const returnAmount = valueChange.minus(netContribution);
+  const previousValueNumber = previousValue.toNumber();
+  const returnAmountNumber = returnAmount.toNumber();
+  const returnPct = previousValueNumber > 0 ? (returnAmountNumber / previousValueNumber) * 100 : null;
 
   return {
     key,
     label,
     targetDate,
     snapshotDate: snapshot.snapshot_date,
-    valueChange,
-    netContribution,
-    returnAmount,
+    valueChange: valueChange.toNumber(),
+    netContribution: netContribution.toNumber(),
+    returnAmount: returnAmountNumber,
     returnPct,
+    excludedReason: null,
   };
 }
 
-async function getCurrentPortfolioTotals(userId: string, accountId: string) {
-  const [row] = await sql`
-    SELECT
-      COALESCE(SUM(h.shares * h.current_price), 0)::float AS total_value,
-      COALESCE(SUM(cb.total_cost), 0)::float AS total_cost
-    FROM holdings h
-    LEFT JOIN cost_basis cb
-      ON cb.holding_id = h.id
-     AND cb.user_id = h.user_id
-     AND cb.account_id = h.account_id
-    WHERE h.user_id = ${userId} AND h.account_id = ${accountId}
-  `;
+/** 계좌의 현재 평가(원화 환산). 환율이 없어 뺀 외화 보유가 있으면 incomplete. */
+async function getCurrentPortfolioTotals(userId: string, accountId: string, fxResolver?: FxResolver): Promise<CurrentTotals> {
+  const valuation = await loadValuation(userId, accountId, { fxResolver });
+  const fxRateIds = new Set<string>();
+  for (const { valuation: v } of valuation.holdings) {
+    if (v.included && v.fx.fxRateId) fxRateIds.add(v.fx.fxRateId);
+  }
   return {
-    totalValue: Number(row?.total_value ?? 0),
-    totalCost: Number(row?.total_cost ?? 0),
+    totalValue: valuation.totals.marketValueBase,
+    totalCost: valuation.totals.costBase,
+    incomplete: valuation.totals.incomplete,
+    fxRateIds: [...fxRateIds].sort(),
   };
+}
+
+/** 기준 통화의 currencies.minor_unit (프로세스마다 한 번 읽는다. 표에 없으면 BASE_CURRENCY 설정값) */
+let baseMinorUnit: Promise<number> | null = null;
+function getBaseMinorUnit(): Promise<number> {
+  baseMinorUnit ??= (async () => {
+    const [row] = await sql`SELECT minor_unit FROM currencies WHERE code = ${BASE_CURRENCY.code}`;
+    return row ? parseMinorUnit(row.minor_unit) : BASE_CURRENCY.minorUnit;
+  })().catch((error) => {
+    baseMinorUnit = null;
+    throw error;
+  });
+  return baseMinorUnit;
 }
 
 async function upsertPortfolioSnapshot(
   userId: string,
   accountId: string,
   snapshotDate: string,
-  totalValue: number,
-  totalCost: number
+  current: CurrentTotals
 ): Promise<void> {
-  // 옛 컬럼(total_value·total_cost, 자릿수 없는 NUMERIC)과 새 컬럼(*_dec)에 같은 값을 함께 쓴다.
-  // 예전처럼 원 단위로 반올림한다(Math.round 와 같은 결과 — 평가액·원가는 0 이상).
-  const value = dual(totalValue);
-  const cost = dual(totalCost);
-  await sql`
-    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost,
-                                           total_value_dec, total_cost_dec)
-    VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.legacy}, ${cost.legacy}, ${value.dec}, ${cost.dec})
-    ON CONFLICT (user_id, account_id, snapshot_date)
-    DO UPDATE SET total_value = EXCLUDED.total_value,
-                  total_cost = EXCLUDED.total_cost,
-                  total_value_dec = EXCLUDED.total_value_dec,
-                  total_cost_dec = EXCLUDED.total_cost_dec,
-                  updated_at = NOW()
-  `;
+  // 옛 컬럼(total_value·total_cost)은 예전처럼 정수(LEGACY_SCALE)로, 새 컬럼(*_dec)은 기준 통화의 currencies.minor_unit
+  // 자릿수로 money.ts 규칙(ROUND_HALF_UP)에 맞춰 한 번만 반올림한다. 원화(minor_unit 0)는 두 값이 같다.
+  const minorUnit = await getBaseMinorUnit();
+  const value = { legacy: dual(current.totalValue).legacy, dec: toDecimalString(roundToMinorUnit(current.totalValue, minorUnit)) };
+  const cost = { legacy: dual(current.totalCost).legacy, dec: toDecimalString(roundToMinorUnit(current.totalCost, minorUnit)) };
+  // 스냅샷 쓰기와 환율 연결 교체를 한 트랜잭션에서, (사용자, 계좌, 날짜) 단위 advisory lock 으로 직렬화한다 —
+  // 같은 계좌·날짜의 동시 요청이 서로의 연결을 지우거나 다른 평가의 연결을 남기지 않게.
+  const lockKey = `portfolio_value_snapshot:${userId}:${accountId}:${snapshotDate}`;
+  await sql.transaction([
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
+    sql`
+      INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost,
+                                             total_value_dec, total_cost_dec, currency_code, fx_missing)
+      VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.legacy}, ${cost.legacy}, ${value.dec}, ${cost.dec},
+              ${BASE_CURRENCY.code}, ${current.incomplete})
+      ON CONFLICT (user_id, account_id, snapshot_date)
+      DO UPDATE SET total_value = EXCLUDED.total_value,
+                    total_cost = EXCLUDED.total_cost,
+                    total_value_dec = EXCLUDED.total_value_dec,
+                    total_cost_dec = EXCLUDED.total_cost_dec,
+                    currency_code = EXCLUDED.currency_code,
+                    fx_missing = EXCLUDED.fx_missing,
+                    updated_at = NOW()
+    `,
+    // 평가에 쓴 환율 연결을 이번 평가로 바꾼다(원화만 있으면 연결 없음). 스냅샷은 (사용자, 계좌, 날짜)로 찾는다.
+    sql`
+      DELETE FROM portfolio_value_snapshot_fx_rates l
+      USING portfolio_value_snapshots s
+      WHERE l.snapshot_id = s.id
+        AND s.user_id = ${userId} AND s.account_id = ${accountId} AND s.snapshot_date = ${snapshotDate}
+        AND NOT (l.fx_rate_id::text = ANY(${current.fxRateIds}::text[]))
+    `,
+    sql`
+      INSERT INTO portfolio_value_snapshot_fx_rates (snapshot_id, fx_rate_id)
+      SELECT s.id, r.fx_rate_id
+      FROM portfolio_value_snapshots s
+      CROSS JOIN unnest(${current.fxRateIds}::uuid[]) AS r(fx_rate_id)
+      WHERE s.user_id = ${userId} AND s.account_id = ${accountId} AND s.snapshot_date = ${snapshotDate}
+      ON CONFLICT DO NOTHING
+    `,
+  ]);
 }
 
 async function getSnapshotOnOrBefore(
@@ -221,7 +286,10 @@ async function getSnapshotOnOrBefore(
   targetDate: string
 ): Promise<SnapshotRow | null> {
   const [row] = await sql`
-    SELECT snapshot_date::text, total_value::float, total_cost::float
+    SELECT snapshot_date::text,
+           COALESCE(total_value_dec, total_value)::text AS total_value,
+           COALESCE(total_cost_dec, total_cost)::text AS total_cost,
+           fx_missing
     FROM portfolio_value_snapshots
     WHERE user_id = ${userId}
       AND account_id = ${accountId}
@@ -233,6 +301,9 @@ async function getSnapshotOnOrBefore(
 }
 
 function formatPeriodLine(period: PortfolioReturnPeriod): string {
+  if (period.excludedReason === "fx_missing") {
+    return `· ${period.label}: 환율 없는 종목이 있어 계산하지 않음`;
+  }
   if (period.returnPct === null || period.returnAmount === null) {
     return `· ${period.label}: 기준 스냅샷 없음`;
   }

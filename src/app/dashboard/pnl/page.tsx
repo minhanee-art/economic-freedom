@@ -2,7 +2,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
-import { getHoldings, getCostBases, getDividends } from "@/lib/queries";
+import { loadAccountValuation } from "@/lib/valuation-data";
 import { sql } from "@/lib/db";
 import { NoHoldingsState } from "@/components/portfolio/no-holdings-state";
 import { PnLClient } from "./pnl-client";
@@ -17,14 +17,15 @@ export default async function PnLPage() {
   const userId = session.userId;
   const accountId = await getActivePortfolioAccountId(userId);
 
-  const [holdings, costBases, purchaseRecords, dividends] = await Promise.all([
-    getHoldings(userId, accountId),
-    getCostBases(userId, accountId),
+  const [valuation, purchaseRecords] = await Promise.all([
+    // 새 컬럼·환율로 평가 — current_price/total_cost 는 원화 환산값(원화 보유는 원래 값), 배당 amount 도 원화
+    loadAccountValuation(userId, accountId, { dividends: true }),
     sql`SELECT id, user_id, account_id, total_spent, total_value_after, date::text, created_at::text FROM purchase_records WHERE user_id = ${userId} AND account_id = ${accountId} ORDER BY date ASC`,
-    getDividends(userId, accountId),
   ]);
+  const holdings = valuation.holdings.map((h) => h.holding);
+  const costBases = valuation.costBases;
 
-  const totalDividend = dividends.reduce((s, d) => s + Number(d.amount), 0);
+  const totalDividend = valuation.dividendTotal.total.toNumber();
 
   // 수량이 있는 종목이 없으면 손익이 전부 0원·0%가 되므로 계산 화면 대신 빈 상태를 보인다
   if (!holdings.some((h) => Number(h.shares) > 0)) {
@@ -46,6 +47,10 @@ export default async function PnLPage() {
       costBases={costBases}
       purchaseRecords={purchaseRecords as unknown as PurchaseRecord[]}
       totalDividend={totalDividend}
+      valuationNotice={{
+        excludedHoldingCount: valuation.totals.excludedCount,
+        dividendIncomplete: valuation.dividendTotal.incomplete,
+      }}
     />
   );
 }

@@ -1,6 +1,7 @@
 // 대시보드 클라이언트 — 시세 자동 갱신, 테마별 그룹·정렬, 차트
 "use client";
 
+import { ValuationNotice, type ValuationNoticeData } from "@/components/portfolio/valuation-notice";
 import { LazyCategoryPieChart, LazyAllocationBarChart } from "@/components/charts/lazy";
 import Link from "next/link";
 import { settingsTabHref } from "@/components/settings/settings-tabs";
@@ -20,6 +21,8 @@ import { CATEGORIES } from "@/lib/constants";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
 
 interface Props {
+  /** 환율이 없어 합계에서 뺀 외화 보유·배당(있을 때만 안내) */
+  valuationNotice?: ValuationNoticeData;
   initialHoldings: Holding[];
   initialCostBases: CostBasis[];
   monthlyBudget: number;
@@ -82,6 +85,7 @@ export function DashboardClient({
   lastPriceUpdate,
   dividendCalendar,
   firstRun,
+  valuationNotice,
 }: Props) {
   const [holdings, setLocalHoldings] = useState(initialHoldings);
   const [costBases, setCostBases] = useState(initialCostBases);
@@ -492,6 +496,7 @@ export function DashboardClient({
 
   return (
     <div className="space-y-5 md:space-y-6">
+      <ValuationNotice notice={valuationNotice} />
       {refreshResult && (
         <div
           role={refreshResult.includes("실패") ? "alert" : "status"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ValuationNotice, type ValuationNoticeData } from "@/components/portfolio/valuation-notice";
 import { LazyPnLAreaChart } from "@/components/charts/lazy";
 import type { Holding, CostBasis, PurchaseRecord } from "@/types";
 import type { CSSProperties } from "react";
@@ -22,6 +23,8 @@ interface HoldingPnL {
 }
 
 interface Props {
+  /** 환율이 없어 합계에서 뺀 외화 보유·배당(있을 때만 안내) */
+  valuationNotice?: ValuationNoticeData;
   holdings: Holding[];
   costBases: CostBasis[];
   purchaseRecords: PurchaseRecord[];
@@ -64,6 +67,7 @@ export function PnLClient({
   costBases,
   purchaseRecords,
   totalDividend,
+  valuationNotice,
 }: Props) {
   const pnlList = computePnL(holdings, costBases);
 
@@ -98,6 +102,7 @@ export function PnLClient({
   return (
     <div className="space-y-5">
       <h1 className="text-xl font-bold tracking-tight text-ink">자산·손익</h1>
+      <ValuationNotice notice={valuationNotice} />
       {/* 총 수익 현황 */}
       <div className="border border-hairline bg-surface px-6 py-6 shadow-card dark:border-zinc-800">
         <div className="grid grid-cols-2 gap-5">

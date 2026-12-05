@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { currencyDecimals, roundCandlePrice } from "@/lib/candle-price";
 
 type CandlePeriod = "day" | "week" | "month" | "year";
 
@@ -14,6 +15,7 @@ interface Candle {
 interface YahooChartResponse {
   chart?: {
     result?: {
+      meta?: { currency?: string | null };
       timestamp?: number[];
       indicators?: {
         quote?: {
@@ -51,11 +53,12 @@ export async function GET(request: Request) {
 
   for (const symbol of symbols) {
     try {
-      const candles = await fetchYahooCandles(symbol, config.range, config.interval);
+      const { currency, candles } = await fetchYahooCandles(symbol, config.range, config.interval);
       const normalized = period === "year" ? aggregateYearlyCandles(candles) : candles;
       const sliced = normalized.slice(-config.limit);
       if (sliced.length > 0) {
-        return NextResponse.json({ code, symbol, period, candles: sliced });
+        // currency·priceDecimals 는 추가 필드(가격 반올림 자릿수 = 통화 소수 자릿수, 모르면 0)
+        return NextResponse.json({ code, symbol, period, candles: sliced, currency, priceDecimals: currencyDecimals(currency) ?? 0 });
       }
     } catch {
       // 다음 심볼 후보로 재시도
@@ -78,7 +81,11 @@ function buildYahooSymbols(code: string): string[] {
   return [`${code}.KS`, `${code}.KQ`, code];
 }
 
-async function fetchYahooCandles(symbol: string, range: string, interval: string): Promise<Candle[]> {
+async function fetchYahooCandles(
+  symbol: string,
+  range: string,
+  interval: string
+): Promise<{ currency: string | null; candles: Candle[] }> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`;
   const res = await fetch(url, {
     headers: {
@@ -94,9 +101,10 @@ async function fetchYahooCandles(symbol: string, range: string, interval: string
   const result = data.chart?.result?.[0];
   const timestamps = result?.timestamp ?? [];
   const quote = result?.indicators?.quote?.[0];
-  if (!quote || timestamps.length === 0) return [];
+  const currency = typeof result?.meta?.currency === "string" ? result.meta.currency : null;
+  if (!quote || timestamps.length === 0) return { currency, candles: [] };
 
-  return timestamps
+  const candles = timestamps
     .map((timestamp, index) => {
       const open = quote.open?.[index];
       const high = quote.high?.[index];
@@ -105,14 +113,15 @@ async function fetchYahooCandles(symbol: string, range: string, interval: string
       if (open == null || high == null || low == null || close == null) return null;
       return {
         date: new Date(timestamp * 1000).toISOString().slice(0, 10),
-        open: Math.round(open),
-        high: Math.round(high),
-        low: Math.round(low),
-        close: Math.round(close),
+        open: roundCandlePrice(open, currency),
+        high: roundCandlePrice(high, currency),
+        low: roundCandlePrice(low, currency),
+        close: roundCandlePrice(close, currency),
         volume: Math.max(0, Math.round(quote.volume?.[index] ?? 0)),
       };
     })
     .filter((candle): candle is Candle => candle !== null);
+  return { currency, candles };
 }
 
 function aggregateYearlyCandles(candles: Candle[]): Candle[] {

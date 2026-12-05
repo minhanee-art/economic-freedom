@@ -335,7 +335,15 @@ export function DashboardClient({
   );
 
   const handleTradeComplete = useCallback(
-    (result: { holding: Holding; costBasis: CostBasis | null }) => {
+    (result: { holding: Holding; costBasis: CostBasis | null; foreign?: unknown }) => {
+      if (result.foreign !== undefined) {
+        // 외화 보유: 응답의 holding·costBasis 는 옛 정수 필드(외화는 null)라 화면 값을 덮어쓰지 않고,
+        // 서버 평가(valuation — 원본 통화 수량·원가·환율 손익)를 다시 받는다.
+        setRefreshResult("매수·매도 기록을 저장했습니다.");
+        router.refresh();
+        setTimeout(() => setRefreshResult(""), 3000);
+        return;
+      }
       setLocalHoldings((current) =>
         current.map((h) => (h.id === result.holding.id ? result.holding : h))
       );

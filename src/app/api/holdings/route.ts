@@ -16,6 +16,7 @@ import {
   InputError,
   LEGACY_CLIENT_FOREIGN_MESSAGE,
   NO_TRADE_FX,
+  costAtTradeFx,
   parseForeignPrice,
   parseForeignQuantityOrZero,
   parseTradeFx,
@@ -25,7 +26,9 @@ import {
 import { findInstrument, TICKER_PATTERN } from "@/lib/instruments";
 import { fetchNaverWorldQuotes } from "@/lib/naver-world-price";
 import { isUuid } from "@/lib/record-validation";
-import { roundTo, toDecimalString } from "@/lib/money";
+import { parseDecimal, roundTo, toDecimalString, type DecimalInput } from "@/lib/money";
+import { guardBaseScalePrices, readHoldingQuoteCodes } from "@/lib/foreign-price-guard";
+import { resolveValueAfterFx, updateTotalValueAfter } from "@/lib/valuation-data";
 
 const INT_MAX = 2_147_483_647;
 
@@ -101,6 +104,8 @@ export async function POST(request: Request) {
   let purchaseRecordId: string | null = null;
   if (shares > 0) {
     purchaseRecordId = randomUUID();
+    // 매수 후 평가액은 계좌의 외화 보유까지 현재 환율로 환산해 더한다(환율은 트랜잭션 전에 받는다 — valuation-data.ts).
+    const valueAfterFx = await resolveValueAfterFx(session.userId, accountId);
     const today = new Date().toISOString().split("T")[0];
     // 실제 원화 결제액(total_settled_krw·settled_krw)은 입력받지 않으므로 NULL(모름)로 둔다.
     queries.push(sql`
@@ -126,14 +131,7 @@ export async function POST(request: Request) {
       VALUES (${purchaseRecordId}, ${holdingId}, ${code}, ${name}, ${qty.legacy}, ${avg.legacy}, ${totalCost.legacy},
               ${qty.dec}, ${avg.dec}, ${totalCost.dec})
     `);
-    queries.push(sql`
-      UPDATE purchase_records
-      SET total_value_after = (
-        SELECT COALESCE(SUM(h.shares * h.current_price), 0)
-        FROM holdings h WHERE h.user_id = ${session.userId} AND h.account_id = ${accountId}
-      )
-      WHERE id = ${purchaseRecordId}
-    `);
+    queries.push(updateTotalValueAfter(purchaseRecordId, session.userId, accountId, valueAfterFx));
   }
 
   // 같은 계좌에 같은 종목코드가 이미 있으면 UNIQUE(user_id, account_id, code) 위반 — 500 대신 409로 알린다
@@ -385,7 +383,8 @@ async function foreignSnapshot(userId: string, accountId: string, holdingId: str
   const [row] = await sql`
     SELECT h.instrument_id, h.currency_code, h.shares_dec::text AS shares, h.current_price_dec::text AS current_price,
            cb.total_cost_dec::text AS total_cost, cb.total_shares_dec::text AS total_shares,
-           cb.total_settled_krw::text AS total_settled_krw
+           cb.total_settled_krw::text AS total_settled_krw,
+           cb.total_cost_at_trade_fx_krw::text AS total_cost_at_trade_fx_krw
     FROM holdings h
     LEFT JOIN cost_basis cb ON cb.holding_id = h.id AND cb.user_id = h.user_id
     WHERE h.id = ${holdingId} AND h.user_id = ${userId} AND h.account_id = ${accountId}
@@ -450,6 +449,15 @@ async function postInstrumentHolding(userId: string, accountId: string, body: Bo
   const { quotes } = await fetchNaverWorldQuotes([instrument.quote_code]);
   const quote = quotes[instrument.quote_code];
   if (quote && quote.currency === instrument.currency_code) priceDec = toDecimalString(roundTo(quote.price, PRICE_SCALE));
+  // 평균단가(매수 단가)가 원화로 환산한 값이면 거절한다 — 방금 받은 시세를 그대로 기준으로 쓴다(src/lib/foreign-price-guard.ts)
+  if (avg.greaterThan(0)) {
+    const guard = await guardBaseScalePrices(
+      "POST /api/holdings",
+      [{ label: `${instrument.ticker} 평균단가`, price: avg, currency: instrument.currency_code, quoteCode: instrument.quote_code }],
+      { quotes: async () => quotes }
+    );
+    if (!guard.ok) return NextResponse.json({ error: guard.error, code: guard.code }, { status: 400 });
+  }
 
   const holdingId = randomUUID();
   const currencyCode = instrument.currency_code;
@@ -466,11 +474,13 @@ async function postInstrumentHolding(userId: string, accountId: string, body: Bo
   ];
   if (qty.greaterThan(0)) {
     const recordId = randomUUID();
+    const valueAfterFx = await resolveValueAfterFx(userId, accountId, [currencyCode]);
     const today = new Date().toISOString().split("T")[0];
     queries.push(sql`
       INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
-                              total_cost_dec, total_shares_dec, total_settled_krw, currency_code)
-      VALUES (${userId}, ${accountId}, ${holdingId}, NULL, NULL, ${totalCost.dec}, ${qtyV.dec}, ${fx.settledKrw}, ${currencyCode})
+                              total_cost_dec, total_shares_dec, total_settled_krw, total_cost_at_trade_fx_krw, currency_code)
+      VALUES (${userId}, ${accountId}, ${holdingId}, NULL, NULL, ${totalCost.dec}, ${qtyV.dec}, ${fx.settledKrw},
+              ${costAtTradeFx(totalCost.dec, fx)}, ${currencyCode})
     `);
     queries.push(sql`
       INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec, currency_code)
@@ -482,15 +492,8 @@ async function postInstrumentHolding(userId: string, accountId: string, body: Bo
       VALUES (${recordId}, ${holdingId}, ${code}, ${name}, NULL, NULL, NULL,
               ${qtyV.dec}, ${avgV.dec}, ${totalCost.dec}, ${currencyCode}, ${fx.fxRate}, ${fx.settledKrw}, ${fx.fee}, ${fx.fxSource})
     `);
-    // 매수 후 평가액(원화 정수 합)은 옛 컬럼만 더한다 — 외화 보유는 들어가지 않는다(읽기 전환 PR 의 평가 방식을 따른다).
-    queries.push(sql`
-      UPDATE purchase_records
-      SET total_value_after = (
-        SELECT COALESCE(SUM(h.shares * h.current_price), 0)
-        FROM holdings h WHERE h.user_id = ${userId} AND h.account_id = ${accountId}
-      )
-      WHERE id = ${recordId}
-    `);
+    // 매수 후 평가액: 이 외화 보유를 포함해 현재 환율로 환산한 합(환율이 없으면 빼고 fx_missing = true).
+    queries.push(updateTotalValueAfter(recordId, userId, accountId, valueAfterFx));
   }
 
   const inserted = await sql.transaction(queries).then(
@@ -521,6 +524,16 @@ async function postInstrumentHolding(userId: string, accountId: string, body: Bo
   );
 }
 
+/** 외화 평균단가 직접 수정의 원화 크기 검사. 거절이면 { error, code }, 통과면 null. */
+async function guardForeignAvgPrice(userId: string, accountId: string, id: string, currencyCode: string, avg: DecimalInput) {
+  if (!parseDecimal(avg).greaterThan(0)) return null;
+  const info = (await readHoldingQuoteCodes(userId, accountId, [id])).get(id);
+  const guard = await guardBaseScalePrices("PATCH /api/holdings", [
+    { label: `${info?.code ?? "종목"} 평균단가`, price: avg, currency: currencyCode, quoteCode: info?.quoteCode ?? null },
+  ]);
+  return guard.ok ? null : { error: guard.error, code: guard.code };
+}
+
 type ForeignEditPlan =
   | { ok: true; avgOnly: boolean; queries: ReturnType<typeof sql>[] }
   | { ok: false; response: NextResponse };
@@ -530,7 +543,8 @@ type ForeignEditPlan =
  *   - 기능 플래그가 켜져 있고 보유 통화(currency_code)를 함께 보낼 때만 받는다(구버전 앱 보호).
  *   - shares_dec 를 주면 수량을 그 값으로 맞추고 원가 = 수량 × avg_price_dec(통화 자릿수 반올림). 0 이면 원가 행을 지운다.
  *   - avg_price_dec 만 주면 잠근 최신 수량으로 원가만 다시 계산한다(동시 매도를 되돌리지 않게).
- *   - 사용자가 직접 맞춘 원가라 실제 원화 결제액 합은 모른다 → total_settled_krw NULL. 옛 컬럼은 NULL.
+ *   - 사용자가 직접 맞춘 원가라 실제 원화 결제액 합·거래 당시 환율 원가는 모른다 → total_settled_krw·total_cost_at_trade_fx_krw NULL.
+ *     옛 컬럼은 NULL.
  * 첫 문장의 결과가 종목 존재 여부를 알려 준다(수량 수정: RETURNING id, 평단만: found).
  */
 async function planForeignSharesEdit(
@@ -552,6 +566,8 @@ async function planForeignSharesEdit(
       const qty = parseForeignQuantityOrZero(body.shares_dec);
       const avg = parseForeignPrice(body.avg_price_dec ?? 0, "평균단가", true);
       if (qty.greaterThan(0) && !avg.greaterThan(0)) return fail(400, "보유수량이 있으면 평균단가는 0보다 커야 합니다.");
+      const guarded = await guardForeignAvgPrice(userId, accountId, id, currencyCode, avg);
+      if (guarded) return fail(400, guarded.error, guarded.code);
       const qtyV = foreignValue(qty);
       const totalCost = foreignProduct(qty, avg, currency.minorUnit);
       const queries: ReturnType<typeof sql>[] = [
@@ -566,7 +582,7 @@ async function planForeignSharesEdit(
           ON CONFLICT (user_id, holding_id)
           DO UPDATE SET total_cost = NULL, total_shares = NULL,
                         total_cost_dec = EXCLUDED.total_cost_dec, total_shares_dec = EXCLUDED.total_shares_dec,
-                        total_settled_krw = NULL, account_id = EXCLUDED.account_id
+                        total_settled_krw = NULL, total_cost_at_trade_fx_krw = NULL, account_id = EXCLUDED.account_id
         `);
       } else {
         queries.push(sql`DELETE FROM cost_basis WHERE holding_id = ${id} AND user_id = ${userId} AND account_id = ${accountId}`);
@@ -574,6 +590,8 @@ async function planForeignSharesEdit(
       return { ok: true, avgOnly: false, queries };
     }
     const avg = parseForeignPrice(body.avg_price_dec, "평균단가", true);
+    const guarded = await guardForeignAvgPrice(userId, accountId, id, currencyCode, avg);
+    if (guarded) return fail(400, guarded.error, guarded.code);
     const avgDec = toDecimalString(avg);
     return {
       ok: true,
@@ -596,7 +614,7 @@ async function planForeignSharesEdit(
             ON CONFLICT (user_id, holding_id)
             DO UPDATE SET total_cost = NULL, total_shares = NULL,
                           total_cost_dec = EXCLUDED.total_cost_dec, total_shares_dec = EXCLUDED.total_shares_dec,
-                          total_settled_krw = NULL, account_id = EXCLUDED.account_id
+                          total_settled_krw = NULL, total_cost_at_trade_fx_krw = NULL, account_id = EXCLUDED.account_id
             RETURNING id
           ),
           cleared AS (

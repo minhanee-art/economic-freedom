@@ -103,15 +103,16 @@ beforeEach(async () => {
      VALUES ($1, $2, '069500', 'KODEX 200', '주식', '국장', 10000, 10, 50) RETURNING id`, [U1, ACC]
   )) as { id: string }[];
   await q("INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares) VALUES ($1, $2, $3, 90000, 10)", [U1, ACC, krwHolding]);
-  // USD: 2.5주 × $120.25, 원가 $250, 결제액 320,000원
+  // USD: 2.5주 × $120.25, 원가 $250, 결제액 320,000원(수수료 포함), 거래 당시 환율 원가 317,000원
   [{ id: usdHolding }] = (await q(
     `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct,
                            currency_code, current_price_dec, shares_dec)
      VALUES ($1, $2, 'SCHD', 'Schwab', '주식', '배당', 0, 0, 50, 'USD', 120.25, 2.5) RETURNING id`, [U1, ACC]
   )) as { id: string }[];
   await q(
-    `INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares, currency_code, total_cost_dec, total_shares_dec, total_settled_krw)
-     VALUES ($1, $2, $3, 0, 0, 'USD', 250, 2.5, 320000)`, [U1, ACC, usdHolding]
+    `INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares, currency_code, total_cost_dec, total_shares_dec,
+                             total_settled_krw, total_cost_at_trade_fx_krw)
+     VALUES ($1, $2, $3, 0, 0, 'USD', 250, 2.5, 320000, 317000)`, [U1, ACC, usdHolding]
   );
   // 다른 계좌의 USD: 1주 × $100, 원가 $90, 결제액 모름
   [{ id: usdNoSettled }] = (await q(
@@ -146,7 +147,8 @@ test("계좌 평가: 새 컬럼 + 환율 fresh — 원화 환산 합계·손익 
   assert.equal(v.totals.marketValueBase.toFixed(), "490812.5");
   assert.equal(v.totals.costBase.toFixed(), "410000");
   assert.equal(v.totals.pricePnlBase.toFixed(), "75812.5");
-  assert.equal(v.totals.fxPnlBase!.toFixed(), "5000");
+  assert.equal(v.totals.fxPnlBase!.toFixed(), "8000"); // C·R − Cb = 250 × 1300 − 317000
+  assert.equal(v.totals.feeOtherBase!.toFixed(), "3000"); // K − Cb
   const usd = v.holdings.find((h) => h.holding.id === usdHolding)!;
   assert.equal(usd.holding.current_price, 156325);
   assert.equal(usd.holding.shares, 2.5);

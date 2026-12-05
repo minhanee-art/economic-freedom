@@ -18,12 +18,15 @@ import {
   parseForeignAmount,
   parseForeignPrice,
   parseForeignQuantity,
+  costAtTradeFx,
   parseTradeFx,
   readHoldingCurrency,
   type TradeFx,
   type WriteValue,
 } from "@/lib/foreign-write";
 import { sumDecimals, toDecimalString } from "@/lib/money";
+import { resolveValueAfterFx, updateTotalValueAfter } from "@/lib/valuation-data";
+import { guardBaseScalePrices, readHoldingQuoteCodes } from "@/lib/foreign-price-guard";
 
 export async function GET(request: Request) {
   const session = await getRequestSession(request);
@@ -37,6 +40,7 @@ export async function GET(request: Request) {
 
   const records = await sql`
     SELECT pr.id, pr.user_id, pr.account_id, pr.total_spent, pr.total_value_after,
+           pr.fx_missing,
            pr.date::text AS date, pr.created_at,
            json_agg(json_build_object(
              'id', pi.id, 'record_id', pi.record_id, 'holding_id', pi.holding_id, 'code', pi.code, 'name', pi.name,
@@ -136,6 +140,8 @@ export async function POST(request: Request) {
   }
 
   const recordId = randomUUID();
+  // 매수 후 평가액은 계좌의 외화 보유까지 현재 환율로 환산해 더한다(환율은 트랜잭션 전에 받는다 — valuation-data.ts).
+  const valueAfterFx = await resolveValueAfterFx(session.userId, accountId);
 
   // 문장 순서: 기록·항목 → 보유(holdings, 종목 id 순서) → 원가(cost_basis, 종목 id 순서) → 매수 후 평가액.
   // 다른 쓰기 경로와 같은 "보유 → 원가" 잠금 순서라 교착이 생기지 않게 하고, 그래도 교착(40P01)이 나면 트랜잭션 전체를
@@ -192,14 +198,7 @@ export async function POST(request: Request) {
                       account_id = EXCLUDED.account_id
       `);
     }
-    queries.push(sql`
-      UPDATE purchase_records
-      SET total_value_after = (
-        SELECT COALESCE(SUM(h.shares * h.current_price), 0)
-        FROM holdings h WHERE h.user_id = ${session.userId} AND h.account_id = ${accountId}
-      )
-      WHERE id = ${recordId}
-    `);
+    queries.push(updateTotalValueAfter(recordId, session.userId, accountId, valueAfterFx));
     return queries;
   };
 
@@ -278,7 +277,20 @@ async function postForeignPurchase(input: ForeignPurchaseInput) {
     return NextResponse.json({ error: "유효하지 않거나 현재 계좌에 없는 종목이 포함됐습니다." }, { status: 400 });
   }
   const holdingById = new Map(owned.map((h) => [String(h.id), { code: String(h.code), name: String(h.name) }]));
+  // 원화로 환산한 단가(원본 통화 시세 × 환율 근처)는 거절한다(src/lib/foreign-price-guard.ts)
+  const quoteCodes = await readHoldingQuoteCodes(userId, accountId, uniqueIds);
+  const guard = await guardBaseScalePrices(
+    "POST /api/purchases",
+    items.map((item) => ({
+      label: `${holdingById.get(item.holdingId)!.code} 단가`,
+      price: item.price.dec,
+      currency: currency.code!,
+      quoteCode: quoteCodes.get(item.holdingId)?.quoteCode ?? null,
+    }))
+  );
+  if (!guard.ok) return NextResponse.json({ error: guard.error, code: guard.code }, { status: 400 });
   const recordId = randomUUID();
+  const valueAfterFx = await resolveValueAfterFx(userId, accountId, [currency.code]);
   const ordered = [...items].sort((a, b) => (a.holdingId < b.holdingId ? -1 : a.holdingId > b.holdingId ? 1 : 0));
   const buildQueries = () => {
     const queries: ReturnType<typeof sql>[] = [
@@ -309,25 +321,20 @@ async function postForeignPurchase(input: ForeignPurchaseInput) {
     for (const item of ordered) {
       queries.push(sql`
         INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
-                                total_cost_dec, total_shares_dec, total_settled_krw, currency_code)
+                                total_cost_dec, total_shares_dec, total_settled_krw, total_cost_at_trade_fx_krw, currency_code)
         VALUES (${userId}, ${accountId}, ${item.holdingId}, NULL, NULL, ${item.cost.dec}, ${item.quantity.dec},
-                ${item.fx.settledKrw}, ${currency.code})
+                ${item.fx.settledKrw}, ${costAtTradeFx(item.cost.dec, item.fx)}, ${currency.code})
         ON CONFLICT (user_id, holding_id)
         DO UPDATE SET total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
                       total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
                       total_settled_krw = CASE WHEN cost_basis.total_shares_dec = 0 THEN EXCLUDED.total_settled_krw
                                                ELSE cost_basis.total_settled_krw + EXCLUDED.total_settled_krw END,
+                      total_cost_at_trade_fx_krw = CASE WHEN cost_basis.total_shares_dec = 0 THEN EXCLUDED.total_cost_at_trade_fx_krw
+                                               ELSE cost_basis.total_cost_at_trade_fx_krw + EXCLUDED.total_cost_at_trade_fx_krw END,
                       account_id = EXCLUDED.account_id
       `);
     }
-    queries.push(sql`
-      UPDATE purchase_records
-      SET total_value_after = (
-        SELECT COALESCE(SUM(h.shares * h.current_price), 0)
-        FROM holdings h WHERE h.user_id = ${userId} AND h.account_id = ${accountId}
-      )
-      WHERE id = ${recordId}
-    `);
+    queries.push(updateTotalValueAfter(recordId, userId, accountId, valueAfterFx));
     return queries;
   };
 

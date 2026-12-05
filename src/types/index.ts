@@ -41,6 +41,11 @@ export interface PurchaseRecord {
   date: string;
   total_spent: number;
   total_value_after: number;
+  /**
+   * true = 매수 후 평가액(total_value_after)을 기록할 때 환율이 없어 뺀 외화 보유가 있음(부분 합계).
+   * false = 빠진 보유 없음. null = 기록하지 않음(0004 이전 기록·가져오기 기록). 응답에 새로 더한 필드다.
+   */
+  fx_missing?: boolean | null;
   created_at: string;
 }
 

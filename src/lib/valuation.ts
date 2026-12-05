@@ -4,7 +4,9 @@
 // - 보유 하나를 원본 통화(평가액·원가·평단)와 기준 통화(원화 환산 평가액·원가, 주가 손익, 환율 손익)로 평가한다.
 // - 기준 통화와 같은 통화의 보유는 환율 1, 환율 손익 0 이다.
 // - 환율이 없는(unavailable) 외화 보유는 기준 통화 합계에서 빼고, 합계에 '불완전'(incomplete)을 표시한다.
-// - 실제 원화 결제액 합(cost_basis.total_settled_krw)이 없으면 환율 손익은 null(알 수 없음)이다. 다른 값으로 채우지 않는다.
+// - 손익은 주가 (q·P − C)·R / 환율 C·R − Cb / 수수료·기타 K − Cb 로 나눈다(Cb = 체결금액을 거래 당시 환율로 환산한 원가 합,
+//   cost_basis.total_cost_at_trade_fx_krw. K = 실제 원화 결제액 합, cost_basis.total_settled_krw). Cb 가 없으면 환율 손익과
+//   수수료·기타가, K 가 없으면 수수료·기타가 null(알 수 없음)이다. 다른 값으로 채우지 않는다.
 //
 // 규칙
 // - 금액 계산·합산은 모두 money.ts(Decimal)로 한다. number 는 기존 응답 필드에 넣을 때만 마지막에 바꾼다.
@@ -68,6 +70,8 @@ export type HoldingValuationInput = {
   costShares: DecimalInput | null;
   /** cost_basis.total_settled_krw(실제 기준 통화 결제액 합). 모르면 null */
   settledBase: DecimalInput | null;
+  /** cost_basis.total_cost_at_trade_fx_krw(체결금액 × 거래 당시 환율 합, 수수료 제외). 모르면 null */
+  costAtTradeFxBase?: DecimalInput | null;
 };
 
 /** 기준 통화 원가를 어떻게 정했는지: original = 같은 통화, settled = 실제 결제액 합, current_fx = 원본 원가 × 현재 환율 */
@@ -98,10 +102,17 @@ export type HoldingValuation = {
   costBaseBasis: CostBaseBasis | null;
   /** 실제 결제액 합 K (모르면 null) */
   settledBase: Dec | null;
+  /** 거래 당시 환율 원가 Cb (모르면 null). 같은 통화면 C */
+  costAtTradeFxBase: Dec | null;
   /** 주가 손익 (q·P − C)·R */
   pricePnlBase: Dec | null;
-  /** 환율 손익 C·R − K. 같은 통화면 0, 결제액을 모르면 null(알 수 없음) */
+  /** 환율 손익 C·R − Cb. 같은 통화면 0, 거래 당시 환율 원가를 모르면 null(알 수 없음) */
   fxPnlBase: Dec | null;
+  /**
+   * 수수료·기타 K − Cb (실제 결제액 중 체결금액 밖의 부분 — 수수료·환전 비용 등). 손익에서 빠지는 쪽(+면 비용).
+   * 같은 통화면 0(원화 원가는 수수료 포함 금액이라 따로 나누지 않는다 — 환율 손익 0 과 같은 취급). K 또는 Cb 를 모르면 null.
+   */
+  feeOtherBase: Dec | null;
   /** 기준 통화 손익 = 평가액 − 원가 */
   pnlBase: Dec | null;
 };
@@ -111,11 +122,10 @@ const ONE = new Dec(1);
 
 /**
  * 보유 하나를 평가한다.
- * - 같은 통화: R = 1, 원가 = C, 주가 손익 = q·P − C, 환율 손익 = 0.
- * - 외화 + 환율 있음 + 결제액 K 있음: 원가 = K, 주가 손익 = (q·P − C)·R, 환율 손익 = C·R − K.
- *   (cost_basis 에 '원가 × 거래 당시 환율' 합이 없어 money.ts splitPnl 의 Cb 자리에 K 를 넣는다 → 수수료·환전 비용은
- *   환율 손익에 들어간다. PR 본문 참고)
- * - 외화 + 환율 있음 + K 없음: 원가 = C·R(현재 환율), 주가 손익만, 환율 손익 = null.
+ * - 같은 통화: R = 1, 원가 = C, 주가 손익 = q·P − C, 환율 손익 = 0, 수수료·기타 = 0.
+ * - 외화 + 환율 있음: 주가 손익 = (q·P − C)·R, 환율 손익 = C·R − Cb(Cb 없으면 null), 수수료·기타 = K − Cb(K 또는 Cb 없으면 null).
+ *   원가는 K 가 있으면 K, 없으면 C·R(현재 환율). 따라서 K 가 있으면 손익 = 주가 + 환율 − 수수료·기타.
+ *   (money.ts splitPnl 과 같은 식이다.)
  * - 외화 + 환율 없음: 기준 통화 값은 모두 null, 합계에서 뺀다.
  */
 export function valueHolding(
@@ -132,6 +142,7 @@ export function valueHolding(
   const costOriginal = parseNullableDecimal(input.costOriginal) ?? ZERO;
   const costShares = parseNullableDecimal(input.costShares) ?? ZERO;
   const settledBase = parseNullableDecimal(input.settledBase);
+  const costAtTradeFxBase = isBaseCurrency ? costOriginal : parseNullableDecimal(input.costAtTradeFxBase);
   const marketValueOriginal = shares.times(currentPrice);
   const avgPriceOriginal = costShares.greaterThan(0) ? costOriginal.dividedBy(costShares) : null;
 
@@ -153,6 +164,7 @@ export function valueHolding(
     fx: fxInfo,
     dataMissing,
     settledBase,
+    costAtTradeFxBase,
   };
   if (dataMissing || fxInfo.rate === null) {
     return {
@@ -164,6 +176,7 @@ export function valueHolding(
       costBaseBasis: null,
       pricePnlBase: null,
       fxPnlBase: null,
+      feeOtherBase: null,
       pnlBase: null,
     };
   }
@@ -173,7 +186,7 @@ export function valueHolding(
     quantity: shares,
     currentPrice,
     costInOriginal: costOriginal,
-    costInBaseAtTradeRate: settledBase,
+    costInBaseAtTradeRate: costAtTradeFxBase,
     settledInBase: settledBase,
     currentFxRate: rate,
     currencyCode: input.currencyCode,
@@ -202,6 +215,7 @@ export function valueHolding(
     costBaseBasis,
     pricePnlBase: split.pricePnl,
     fxPnlBase: split.fxPnl,
+    feeOtherBase: isBaseCurrency ? ZERO : split.costsInBase,
     pnlBase: marketValueBase.minus(costBase),
   };
 }
@@ -214,6 +228,8 @@ export type ValuationTotals = {
   pricePnlBase: Dec;
   /** 합계에 넣은 보유 중 하나라도 환율 손익을 모르면 null */
   fxPnlBase: Dec | null;
+  /** 합계에 넣은 보유 중 하나라도 수수료·기타를 모르면 null */
+  feeOtherBase: Dec | null;
   /** 환율이 없거나 값이 비어 합계에서 뺀 보유가 있으면 true */
   incomplete: boolean;
   includedCount: number;
@@ -230,6 +246,7 @@ export function summarizeValuations(valuations: readonly HoldingValuation[]): Va
     pnlBase: sumDecimals(included.map((v) => v.pnlBase as Dec)),
     pricePnlBase: sumDecimals(included.map((v) => v.pricePnlBase as Dec)),
     fxPnlBase: sumNullableDecimals(included.map((v) => v.fxPnlBase)),
+    feeOtherBase: sumNullableDecimals(included.map((v) => v.feeOtherBase)),
     incomplete: excludedCount > 0,
     includedCount: included.length,
     excludedCount,
@@ -321,8 +338,12 @@ export type HoldingValuationFields = {
   cost_krw: string | null;
   /** 주가 손익(기준 통화). 합계에서 뺀 보유는 null */
   price_pnl_krw: number | null;
-  /** 환율 손익(기준 통화). null = 알 수 없음(결제액 미상 또는 환율 없음) */
+  /** 환율 손익 C·R − Cb (기준 통화). null = 알 수 없음(거래 당시 환율 원가 미상 또는 환율 없음) */
   fx_pnl_krw: number | null;
+  /** 수수료·기타 K − Cb (기준 통화, +면 비용). null = 알 수 없음(결제액·거래 당시 환율 원가 미상 또는 환율 없음) */
+  fee_other_krw: number | null;
+  /** 거래 당시 환율 원가 Cb (Decimal 문자열). 모르면 null */
+  cost_at_trade_fx_krw: string | null;
   /** 기준 통화 원가를 정한 방법 */
   cost_krw_basis: CostBaseBasis | null;
   fx_rate: string | null;
@@ -345,6 +366,8 @@ export function toHoldingValuationFields(v: HoldingValuation, base: CurrencyInfo
     cost_krw: v.costBase === null ? null : toDecimalString(v.costBase),
     price_pnl_krw: toBaseAmount(v.pricePnlBase, base),
     fx_pnl_krw: toBaseAmount(v.fxPnlBase, base),
+    fee_other_krw: toBaseAmount(v.feeOtherBase, base),
+    cost_at_trade_fx_krw: v.costAtTradeFxBase === null ? null : toDecimalString(v.costAtTradeFxBase),
     cost_krw_basis: v.costBaseBasis,
     fx_rate: v.fx.rate === null ? null : toDecimalString(v.fx.rate),
     fx_status: v.fx.status,
@@ -360,6 +383,8 @@ export type ValuationTotalsFields = {
   total_price_pnl_krw: number;
   /** null = 하나라도 환율 손익을 알 수 없음 */
   total_fx_pnl_krw: number | null;
+  /** null = 하나라도 수수료·기타를 알 수 없음 */
+  total_fee_other_krw: number | null;
   /** true = 환율이 없어 원화 합계에서 뺀 보유가 있음 */
   valuation_incomplete: boolean;
   excluded_holding_count: number;
@@ -370,6 +395,7 @@ export function toValuationTotalsFields(t: ValuationTotals, base: CurrencyInfo =
     base_currency: base.code,
     total_price_pnl_krw: toBaseAmount(t.pricePnlBase, base) as number,
     total_fx_pnl_krw: toBaseAmount(t.fxPnlBase, base),
+    total_fee_other_krw: toBaseAmount(t.feeOtherBase, base),
     valuation_incomplete: t.incomplete,
     excluded_holding_count: t.excludedCount,
   };

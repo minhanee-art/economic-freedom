@@ -115,7 +115,11 @@ export function DividendAutoFetch({
         picked.map((r) => ({ holdingId: holding.id, amount: r.amount, date: r.date, memo: AUTO_MEMO }))
       );
       setState({ status: "idle" });
-      await onSaved(`${holding.name} 분배금 ${result.inserted + result.updated}건을 저장했습니다(새 기록 ${result.inserted}건, 덮어씀 ${result.updated}건).`);
+      // skipped: 같은 날 직접 입력한 다른 기록이 있어 서버가 건너뛴 건 — 조용히 넘기지 않고 알린다.
+      const skippedText = result.skipped > 0 ? ` 같은 날 직접 적은 기록이 있어 ${result.skipped}건은 건너뛰었습니다 — 목록에서 확인해주세요.` : "";
+      await onSaved(
+        `${holding.name} 분배금 ${result.inserted + result.updated}건을 저장했습니다(새 기록 ${result.inserted}건, 덮어씀 ${result.updated}건).${skippedText}`
+      );
     } catch (err) {
       if (await onAuthError(err, token)) return;
       setSaveError(err instanceof Error ? err.message : "분배금 기록을 저장하지 못했습니다.");

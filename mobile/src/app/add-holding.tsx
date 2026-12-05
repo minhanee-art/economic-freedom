@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View, type TextInput } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
-import { createHolding, normalizeHoldingInput } from "@/api/holdings";
+import { createForeignHolding, createHolding, normalizeHoldingInput } from "@/api/holdings";
 import { searchStocks, type StockSearchResult } from "@/api/market";
 import { fetchAndSavePrice } from "@/api/prices";
 import { AppShell } from "@/components/AppShell";
@@ -43,7 +43,8 @@ export default function AddHoldingScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState("");
   // price: 추가 직후 조회한 현재가(조회하지 못했으면 null)
-  const [added, setAdded] = useState<{ id: string; name: string; code: string; price: number | null } | null>(null);
+  // currency: 해외 종목이면 보유 통화(서버가 정함)
+  const [added, setAdded] = useState<{ id: string; name: string; code: string; price: number | null; currency?: string } | null>(null);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<SearchState>({ status: "idle" });
   // 검색에서 고른 종목 — 두 칸을 그대로 두고 추가하면 kind 를 함께 보낸다(개별 주식 분류용)
@@ -55,6 +56,8 @@ export default function AddHoldingScreen() {
   const searchSeq = useRef(0);
   const account = accounts.find((item) => item.id === selectedAccountId);
   const heldCodes = new Set((summary?.holdings ?? []).map((h) => h.code));
+  // 서버 플래그가 켜졌을 때만 해외 종목도 검색하고 추가한다(꺼져 있으면 화면에 해외 종목이 나오지 않는다).
+  const foreignEnabled = summary?.foreignWritesEnabled === true;
 
   useEffect(
     () => () => {
@@ -66,7 +69,7 @@ export default function AddHoldingScreen() {
   const runSearch = async (text: string, seq: number) => {
     if (!session) return;
     try {
-      const results = await searchStocks(session.token, text);
+      const results = await searchStocks(session.token, text, { includeForeign: foreignEnabled });
       if (seq === searchSeq.current) setSearch({ status: "done", query: text, results });
     } catch (err) {
       if (seq !== searchSeq.current) return;
@@ -118,10 +121,52 @@ export default function AddHoldingScreen() {
     if (errors.code) setErrors((prev) => ({ ...prev, code: undefined }));
   };
 
+  // 해외 종목: 검색에서 고른 그대로(종목명·티커 칸을 고치지 않았을 때)만 추가한다 — 티커·통화는 서버가 출처에서 확인해 정한다.
+  const pickedForeign = picked?.quoteCode && foreignEnabled && picked.name === name.trim() && picked.code === code.trim() ? picked : null;
+
+  const submitForeign = async (item: StockSearchResult & { quoteCode: string }) => {
+    if (!session || !selectedAccountId) {
+      setError("계좌 정보를 아직 불러오지 못했습니다. 잠시 뒤 다시 시도해주세요.");
+      return;
+    }
+    if (heldCodes.has(item.code)) {
+      setErrors({ code: "이 계좌에 이미 있는 종목코드입니다." });
+      return;
+    }
+    submitLock.current = true;
+    setIsSubmitting(true);
+    try {
+      const created = await createForeignHolding(session.token, selectedAccountId, item.quoteCode);
+      setAdded({ id: created.id, name: created.name || item.name, code: created.ticker || item.code, price: null, currency: created.currency });
+      setName("");
+      setCode("");
+      setPicked(null);
+      notifyPortfolioChanged();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        if (await handleUnauthorized(session.token)) router.replace("/login");
+        return;
+      }
+      setError(err instanceof Error ? err.message : "종목을 추가하지 못했습니다.");
+    } finally {
+      submitLock.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (submitLock.current) return;
     setAdded(null);
     setError("");
+    if (pickedForeign) {
+      setErrors({});
+      await submitForeign(pickedForeign as StockSearchResult & { quoteCode: string });
+      return;
+    }
+    if (picked?.quoteCode && !foreignEnabled) {
+      setError("해외 종목 입력이 아직 열리지 않았습니다.");
+      return;
+    }
     const checked = normalizeHoldingInput({ name, code });
     if (!checked.ok) {
       setErrors(checked.error.startsWith("종목명") ? { name: checked.error } : { code: checked.error });
@@ -175,7 +220,7 @@ export default function AddHoldingScreen() {
   return (
     <AppShell refreshing={isLoading} onRefresh={refresh}>
       <EmojiList>
-        <EmojiLine emoji="🔎" size="sm">국내 ETF·주식은 검색해서 고르기</EmojiLine>
+        <EmojiLine emoji="🔎" size="sm">{foreignEnabled ? "국내·해외 ETF·주식은 검색해서 고르기" : "국내 ETF·주식은 검색해서 고르기"}</EmojiLine>
         <EmojiLine emoji="🗂️" size="sm">검색에 없으면 이름과 종목코드 직접 입력</EmojiLine>
         <EmojiLine emoji="🛒" size="sm">수량·단가는 추가한 뒤 매수 기록으로</EmojiLine>
       </EmojiList>
@@ -185,7 +230,11 @@ export default function AddHoldingScreen() {
 
       <TextField
         label="종목 검색"
-        info="국내 상장 ETF와 개별 주식이 검색됩니다. 해외 종목은 아직 지원하지 않습니다. 검색에 없으면 아래 칸에 직접 적어주세요."
+        info={
+          foreignEnabled
+            ? "국내 상장 ETF·개별 주식과 해외 종목이 검색됩니다. 해외 종목은 검색에서 골라야 추가됩니다. 국내 종목이 검색에 없으면 아래 칸에 직접 적어주세요."
+            : "국내 상장 ETF와 개별 주식이 검색됩니다. 해외 종목은 아직 지원하지 않습니다. 검색에 없으면 아래 칸에 직접 적어주세요."
+        }
         autoCorrect={false}
         autoCapitalize="none"
         maxLength={40}
@@ -229,11 +278,13 @@ export default function AddHoldingScreen() {
       {added ? (
         <View style={{ gap: spacing.sm }}>
           <StatusMessage>
-            {added.price !== null
-              ? `${added.name}(${added.code})을(를) 0주로 추가했습니다. 현재가 ${formatKRWFull(added.price)}을 불러왔습니다.`
-              : `${added.name}(${added.code})을(를) 0주로 추가했습니다.`}
+            {added.currency
+              ? `${added.name}(${added.code}, ${added.currency})을(를) 0주로 추가했습니다.`
+              : added.price !== null
+                ? `${added.name}(${added.code})을(를) 0주로 추가했습니다. 현재가 ${formatKRWFull(added.price)}을 불러왔습니다.`
+                : `${added.name}(${added.code})을(를) 0주로 추가했습니다.`}
           </StatusMessage>
-          {added.price === null ? (
+          {added.price === null && !added.currency ? (
             <Text style={type.caption}>
               {"현재가를 불러오지 못해 첫 매수 기록의 단가로 평가합니다. 자산 탭의 '시세 새로고침'으로 다시 불러올 수 있습니다."}
             </Text>
@@ -276,7 +327,7 @@ function SearchResults({
         const held = heldCodes.has(item.code);
         return (
           <Pressable
-            key={item.code}
+            key={item.quoteCode ?? item.code}
             accessibilityRole="button"
             accessibilityLabel={held ? `${item.name}, ${kindLabel(item.kind)}, ${item.code}, 이미 추가됨` : `${item.name}, ${kindLabel(item.kind)}, ${item.code} 선택`}
             accessibilityState={{ disabled: held }}
@@ -288,9 +339,11 @@ function SearchResults({
             <View style={styles.resultMain}>
               <Text style={[type.body, held && styles.resultHeld]}>{item.name}</Text>
               <Text style={[type.caption, styles.tabular]}>
-                {item.price !== null
-                  ? `${kindLabel(item.kind)} · ${item.code} · ${formatKRWFull(item.price)}`
-                  : `${kindLabel(item.kind)} · ${item.code}`}
+                {item.quoteCode
+                  ? `해외 · ${kindLabel(item.kind)} · ${item.code}${item.nationCode ? ` · ${item.nationCode}` : ""}`
+                  : item.price !== null
+                    ? `${kindLabel(item.kind)} · ${item.code} · ${formatKRWFull(item.price)}`
+                    : `${kindLabel(item.kind)} · ${item.code}`}
               </Text>
             </View>
             {held ? <Text style={type.caption}>이미 추가됨</Text> : null}

@@ -3,12 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
-import { createDividend, deleteDividend, listDividends } from "@/api/records";
+import { createDividend, createDividendBreakdown, deleteDividend, listDividends } from "@/api/records";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows } from "@/components/Card";
+import { ChoiceGroup } from "@/components/Choice";
 import { DividendAutoFetch } from "@/components/DividendAutoFetch";
 import { DateField, TextField } from "@/components/Field";
+import { FxRateField, type FxSource } from "@/components/FxRateField";
 import { EmojiLine, EmojiList } from "@/components/InfoTip";
 import { FormError, Notice, StatusMessage } from "@/components/Parts";
 import { HoldingPicker, RecordAccountBanner } from "@/components/RecordParts";
@@ -19,9 +21,13 @@ import { spacing, type } from "@/styles/theme";
 import type { DividendRecord } from "@/types";
 import { confirmDestructive } from "@/utils/confirm";
 import { formatKRWFull } from "@/utils/format";
-import { parsePositiveInt, todayString, validateDate } from "@/utils/records";
+import { baseCurrencyOf, findCurrency, formatFxRate, formatMoney, holdingCurrency, isForeignHolding } from "@/utils/money";
+import { decimalInputError, FX_RATE_DECIMALS, newRequestKey, parseDecimalInput, parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
-type Errors = { holding?: string; amount?: string; date?: string };
+type Errors = { holding?: string; amount?: string; gross?: string; net?: string; date?: string; fxRate?: string; received?: string };
+type SameDayMode = "replace" | "add";
+
+const BASIS_LABEL: Record<string, string> = { gross: "세전", net: "세후", unknown: "세전·세후 모름" };
 
 const RECENT_LIMIT = 10;
 
@@ -30,6 +36,17 @@ export default function RecordDividendScreen() {
   const [holdingId, setHoldingId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayString());
+  // 세전·세후 입력(서버 플래그가 켜졌을 때). 외화 보유는 항상 이 방식, 원화 보유는 '세전·세후 나눠 적기'를 눌렀을 때.
+  const [splitInput, setSplitInput] = useState(false);
+  const [gross, setGross] = useState("");
+  const [net, setNet] = useState("");
+  const [fxRate, setFxRate] = useState("");
+  const [fxSource, setFxSource] = useState<FxSource>("user");
+  const [received, setReceived] = useState("");
+  // 같은 종목·같은 날 기록이 있을 때: 덮어쓰기(기존 동작) 또는 새 기록으로 추가(mode "add")
+  const [sameDayMode, setSameDayMode] = useState<SameDayMode>("replace");
+  // 같은 저장 시도를 다시 보내도 두 번 들어가지 않도록, 추가 모드의 요청 키는 성공할 때까지 유지한다.
+  const requestKey = useRef<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
@@ -51,6 +68,14 @@ export default function RecordDividendScreen() {
     [allRecords, holdingId]
   );
   const account = accounts.find((item) => item.id === selectedAccountId);
+  const base = baseCurrencyOf(summary);
+  const flagOn = summary?.foreignWritesEnabled === true;
+  const foreign = holding != null && isForeignHolding(holding, base);
+  const currencyCode = holding ? holdingCurrency(holding, base) : base;
+  const currencyInfo = findCurrency(summary?.currencies, currencyCode);
+  const foreignBlocked = foreign && !flagOn;
+  // 세전·세후 칸을 쓰는지: 외화 보유(플래그 켜짐)는 항상, 원화 보유는 사용자가 펼쳤을 때만(기본 화면은 지금과 같다)
+  const breakdownMode = flagOn && (foreign || splitInput);
 
   const clearError = (key: keyof Errors) => {
     if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }));
@@ -86,10 +111,86 @@ export default function RecordDividendScreen() {
     void loadRecords();
   }, [loadRecords]);
 
+  const addKey = () => {
+    if (!(hasSameDay && sameDayMode === "add")) return null;
+    if (!requestKey.current) requestKey.current = newRequestKey();
+    return requestKey.current;
+  };
+
+  // 세전·세후(·지급일 환율·원화 입금액) 저장. 적은 칸만 보낸다 — 한쪽만 알면 다른 쪽은 비워 둔다(앱이 계산해 채우지 않는다).
+  const submitBreakdown = async () => {
+    if (!holding) return;
+    const minor = currencyInfo?.minorUnit ?? (foreign ? null : 0);
+    if (minor === null) {
+      setError(`${currencyCode} 통화 정보를 서버에서 받지 못했습니다. 잠시 뒤 다시 시도해주세요.`);
+      return;
+    }
+    const g = gross.trim() ? parseDecimalInput(gross, minor) : null;
+    const n = net.trim() ? parseDecimalInput(net, minor) : null;
+    const r = foreign && fxRate.trim() ? parseDecimalInput(fxRate, FX_RATE_DECIMALS) : null;
+    const k = foreign && received.trim() ? parseDecimalInput(received, 0, { allowZero: true }) : null;
+    const found: Errors = {};
+    if (!g && !n) found.net = "세전 또는 세후 금액 중 하나는 적어주세요.";
+    const gErr = g ? decimalInputError("세전 금액", g, minor) : null;
+    if (gErr) found.gross = gErr;
+    const nErr = n ? decimalInputError("세후 금액", n, minor) : null;
+    if (nErr) found.net = nErr;
+    const rErr = r ? decimalInputError("지급일 환율", r, FX_RATE_DECIMALS) : null;
+    if (rErr) found.fxRate = rErr;
+    const kErr = k ? decimalInputError("원화 입금액", k, 0) : null;
+    if (kErr) found.received = kErr;
+    const dateError = validateDate(date);
+    if (dateError) found.date = dateError;
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    if (!session || !selectedAccountId) {
+      setError("계좌 정보를 아직 불러오지 못했습니다. 잠시 뒤 다시 시도해주세요.");
+      return;
+    }
+    submitLock.current = true;
+    setIsSubmitting(true);
+    try {
+      await createDividendBreakdown(session.token, selectedAccountId, {
+        holdingId: holding.id,
+        date: date.trim(),
+        currency: currencyCode,
+        grossAmount: g?.ok ? g.value : null,
+        netAmount: n?.ok ? n.value : null,
+        payFxRate: r?.ok ? r.value : null,
+        receivedKrw: k?.ok ? k.value : null,
+        addRequestKey: addKey(),
+      });
+      const shown = n?.ok ? `세후 ${formatMoney(n.value, currencyCode, summary?.currencies, base)}` : g?.ok ? `세전 ${formatMoney(g.value, currencyCode, summary?.currencies, base)}` : "";
+      setDone(`${holding.name} 배당 수령 ${shown}을 기록했습니다.`);
+      setGross("");
+      setNet("");
+      setFxRate("");
+      setFxSource("user");
+      setReceived("");
+      requestKey.current = null;
+      notifyPortfolioChanged();
+      await loadRecords();
+    } catch (err) {
+      if (await handleAuthErrors(err, session.token)) return;
+      setError(err instanceof Error ? err.message : "배당 수령 기록을 저장하지 못했습니다.");
+    } finally {
+      submitLock.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (submitLock.current) return;
     setDone("");
     setError("");
+    if (foreignBlocked) {
+      setError("해외 종목 입력이 아직 열리지 않았습니다.");
+      return;
+    }
+    if (breakdownMode) {
+      await submitBreakdown();
+      return;
+    }
     const won = parsePositiveInt(amount);
     const found: Errors = {};
     if (!holding) found.holding = "배당을 받은 종목을 골라주세요.";
@@ -106,9 +207,10 @@ export default function RecordDividendScreen() {
     submitLock.current = true;
     setIsSubmitting(true);
     try {
-      await createDividend(session.token, selectedAccountId, { holdingId: holding.id, amount: won, date: date.trim() });
+      await createDividend(session.token, selectedAccountId, { holdingId: holding.id, amount: won, date: date.trim(), addRequestKey: addKey() });
       setDone(`${holding.name} 배당 수령 ${formatKRWFull(won)}을 기록했습니다.`);
       setAmount("");
+      requestKey.current = null;
       notifyPortfolioChanged();
       await loadRecords();
     } catch (err) {
@@ -143,13 +245,32 @@ export default function RecordDividendScreen() {
   const confirmDelete = (record: DividendRecord) => {
     confirmDestructive({
       title: "기록 삭제",
-      message: `${record.date} ${record.holdingName ?? ""} ${formatKRWFull(record.amount)} 기록을 삭제할까요?`,
+      message: `${record.date} ${record.holdingName ?? ""} ${recordAmount(record)} 기록을 삭제할까요?`,
       confirmText: "삭제",
       onConfirm: () => void performDelete(record),
     });
   };
 
   const hasSameDay = recordedDates.has(date.trim());
+
+  // 원화 기록은 지금과 같은 "4,321원". 외화 기록은 원본 통화 금액(서버 값)과 세전/세후 구분.
+  function recordAmount(record: DividendRecord): string {
+    if (record.currency && record.currency !== base && record.amountDec) {
+      return formatMoney(record.amountDec, record.currency, summary?.currencies, base);
+    }
+    return formatKRWFull(record.amount);
+  }
+  function recordDetail(record: DividendRecord): string | null {
+    if (!record.currency || record.currency === base) {
+      return record.basis === "gross" ? "세전" : null;
+    }
+    const parts = [BASIS_LABEL[record.basis ?? "unknown"] ?? null];
+    if (record.receivedKrw) parts.push(`입금 ${formatKRWFull(Number(record.receivedKrw))}`);
+    else if (record.amountKrw != null) parts.push(`원화 약 ${formatKRWFull(record.amountKrw)}`);
+    else parts.push("원화 금액 알 수 없음");
+    if (record.payFxRate) parts.push(`지급일 환율 ${formatFxRate(record.payFxRate, record.currency)}`);
+    return parts.filter(Boolean).join(" · ");
+  }
 
   const handleAutoSaved = async (message: string) => {
     setError("");
@@ -182,6 +303,9 @@ export default function RecordDividendScreen() {
       {/* 종목이 없는 계좌는 위의 빈 상태(종목 추가)만 보인다 — 고를 종목이 없는데 입력칸·저장 버튼을 두지 않는다. */}
       {noHoldings ? null : (
         <>
+          {foreignBlocked ? <Notice tone="caution">해외 종목 입력이 아직 열리지 않았습니다. 이 종목의 배당은 웹이나 다음 앱 버전에서 기록할 수 있습니다.</Notice> : null}
+          {/* 분배금 자동 조회는 국내 ETF 전용(원화)이라 해외 종목에서는 보이지 않는다 */}
+          {foreign ? null : (
           <DividendAutoFetch
             holding={holding}
             token={session?.token ?? null}
@@ -191,6 +315,33 @@ export default function RecordDividendScreen() {
             onSaved={handleAutoSaved}
             onAuthError={handleAuthErrors}
           />
+          )}
+          {breakdownMode && !foreignBlocked ? (
+            <>
+              {foreign ? <Text style={type.caption}>{`해외 종목(${currencyCode}) — 금액은 ${currencyCode}로 적습니다. 아는 칸만 적으세요.`}</Text> : null}
+              <TextField
+                label={`세전 배당금(${currencyCode})`}
+                info="세금을 떼기 전 금액입니다. 모르면 비워 두세요."
+                inputMode={currencyInfo?.minorUnit ? "decimal" : "numeric"}
+                keyboardType={currencyInfo?.minorUnit ? "decimal-pad" : "number-pad"}
+                placeholder="선택"
+                value={gross}
+                onChangeText={(t) => { setGross(t); clearError("gross"); clearError("net"); }}
+                error={errors.gross}
+              />
+              <TextField
+                label={`세후 배당금(${currencyCode})`}
+                info="세금을 뗀 뒤 받은 금액입니다. 모르면 비워 두세요. 세전과 세후 중 하나는 있어야 합니다."
+                inputMode={currencyInfo?.minorUnit ? "decimal" : "numeric"}
+                keyboardType={currencyInfo?.minorUnit ? "decimal-pad" : "number-pad"}
+                placeholder="선택"
+                value={net}
+                onChangeText={(t) => { setNet(t); clearError("net"); }}
+                error={errors.net}
+              />
+            </>
+          ) : null}
+          {breakdownMode || foreignBlocked ? null : (
           <TextField
             label="수령 금액(원)"
             info="세금을 뗀 뒤 계좌에 실제로 들어온 금액을 적습니다."
@@ -207,6 +358,19 @@ export default function RecordDividendScreen() {
             submitBehavior="submit"
             onSubmitEditing={() => dateRef.current?.focus()}
           />
+          )}
+          {flagOn && !foreign && holding ? (
+            <Button
+              label={splitInput ? "한 금액으로 적기" : "세전·세후 나눠 적기"}
+              variant="link"
+              compact
+              onPress={() => {
+                setSplitInput(!splitInput);
+                setErrors({});
+              }}
+            />
+          ) : null}
+          {foreignBlocked ? null : (
           <DateField
             ref={dateRef}
             label="수령일"
@@ -219,10 +383,50 @@ export default function RecordDividendScreen() {
             returnKeyType="done"
             onSubmitEditing={handleSubmit}
           />
-          {hasSameDay ? <Notice tone="caution">같은 종목·같은 날짜의 기록이 이미 있으면 새 금액으로 덮어씁니다.</Notice> : null}
+          )}
+          {breakdownMode && foreign && !foreignBlocked ? (
+            <>
+              <FxRateField
+                label="지급일 환율(원)"
+                currency={currencyCode}
+                date={date}
+                token={session?.token ?? null}
+                value={fxRate}
+                source={fxSource}
+                onChange={(t, src) => { setFxRate(t); setFxSource(src); clearError("fxRate"); }}
+                error={errors.fxRate}
+                onAuthError={handleAuthErrors}
+              />
+              <TextField
+                label="실제 원화 입금액(원)"
+                info="계좌에 원화로 들어온 금액입니다. 모르면 비워 두세요."
+                inputMode="numeric"
+                keyboardType="number-pad"
+                placeholder="선택"
+                value={received}
+                onChangeText={(t) => { setReceived(t); clearError("received"); }}
+                error={errors.received}
+              />
+            </>
+          ) : null}
+          {hasSameDay && !foreignBlocked ? (
+            <ChoiceGroup<SameDayMode>
+              label="같은 날 기록이 이미 있음"
+              options={[
+                { value: "replace", label: "덮어쓰기" },
+                { value: "add", label: "새 기록으로 추가" },
+              ]}
+              value={sameDayMode}
+              onChange={(next) => {
+                setSameDayMode(next);
+                requestKey.current = null;
+              }}
+            />
+          ) : null}
+          {hasSameDay && sameDayMode === "replace" ? <Notice tone="caution">같은 종목·같은 날짜의 기록이 이미 있으면 새 금액으로 덮어씁니다.</Notice> : null}
           {error ? <FormError>{error}</FormError> : null}
           {done ? <StatusMessage>{done}</StatusMessage> : null}
-          <Button label="기록 저장" busy={isSubmitting} busyLabel="저장 중" disabled={deletingId !== null} onPress={handleSubmit} />
+          {foreignBlocked ? null : <Button label="기록 저장" busy={isSubmitting} busyLabel="저장 중" disabled={deletingId !== null} onPress={handleSubmit} />}
 
           <Card title="최근 배당 수령 기록">
             {recordsError ? <FormError>{recordsError}</FormError> : null}
@@ -233,8 +437,9 @@ export default function RecordDividendScreen() {
                   <View style={styles.recordMain}>
                     <Text style={type.body}>{record.holdingName ?? "종목"}</Text>
                     <Text style={[type.caption, styles.tabular]}>
-                      {record.date} · {formatKRWFull(record.amount)}
+                      {record.date} · {recordAmount(record)}
                     </Text>
+                    {recordDetail(record) ? <Text style={[type.caption, styles.tabular]}>{recordDetail(record)}</Text> : null}
                   </View>
                   <Button
                     label="삭제"

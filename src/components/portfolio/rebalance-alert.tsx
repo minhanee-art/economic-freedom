@@ -85,7 +85,7 @@ interface Props {
   categoryData: CategoryBalance[];
   onTargetPctChange?: (holdingId: string, targetPct: number) => Promise<void>;
   onCategoryTargetPctChange?: (category: string, targetPct: number) => Promise<void>;
-  onTradeComplete?: (result: { holding: Holding; costBasis: CostBasis | null }) => void;
+  onTradeComplete?: (result: { holding: Holding; costBasis: CostBasis | null; foreign?: unknown }) => void;
   onAddHolding?: (payload: NewHoldingPayload) => Promise<void>;
   onDeleteHolding?: (holdingId: string) => Promise<void>;
   onHoldingDetailsChange?: (holdingId: string, patch: HoldingDetailsPatch) => Promise<void>;
@@ -1270,7 +1270,7 @@ function HiddenHoldingManager({
   onManualHiddenChange?: (holdingId: string, hidden: boolean) => void;
   portfolioTotalValue: number;
   onTargetPctChange?: (holdingId: string, targetPct: number) => Promise<void>;
-  onTradeComplete?: (result: { holding: Holding; costBasis: CostBasis | null }) => void;
+  onTradeComplete?: (result: { holding: Holding; costBasis: CostBasis | null; foreign?: unknown }) => void;
   onDeleteHolding?: (holdingId: string) => Promise<void>;
   onHoldingDetailsChange?: (holdingId: string, patch: HoldingDetailsPatch) => Promise<void>;
   isSavingTargetPct?: boolean;

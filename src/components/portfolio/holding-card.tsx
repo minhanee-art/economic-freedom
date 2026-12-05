@@ -12,12 +12,14 @@ import { InfoTip } from "@/components/ui/info-tip";
 import Link from "next/link";
 import { FxStatusNote, isForeignValuation, PnlSplit, useMoney } from "@/components/portfolio/money";
 import { formatMoney, formatMoneyOrUnknown, formatQuantity, formatUnitPrice } from "@/lib/currency-format";
+import { ForeignTradeForm, type ForeignTradeAction } from "@/components/portfolio/foreign-trade-form";
 
 interface HoldingCardProps {
   holding: HoldingWithPnL;
   portfolioTotalValue?: number;
   onTargetPctChange?: (holdingId: string, targetPct: number) => Promise<void>;
-  onTradeComplete?: (result: { holding: Holding; costBasis: CostBasis | null }) => void;
+  /** 외화 보유 매매면 foreign 이 함께 온다(이 경우 holding 의 옛 숫자 필드는 null — 부르는 쪽은 서버 평가를 다시 받는다) */
+  onTradeComplete?: (result: { holding: Holding; costBasis: CostBasis | null; foreign?: unknown }) => void;
   onHoldingDetailsChange?: (holdingId: string, patch: { code?: string; name?: string; shares?: number; avg_price?: number; category?: string; sub_category?: string }) => Promise<void>;
   isSavingTargetPct?: boolean;
 }
@@ -62,11 +64,16 @@ export function HoldingCard({
   onHoldingDetailsChange,
   isSavingTargetPct = false,
 }: HoldingCardProps) {
-  const { mode, currencies } = useMoney();
+  const { mode, currencies, foreignWritesEnabled } = useMoney();
   // 외화 보유: 금액은 서버 평가값(valuation)으로 보인다. 원본 통화 보기면 그 통화로, 원화 보기면 원화 환산으로.
   const fv = isForeignValuation(h.valuation) ? h.valuation : null;
   const showOriginal = fv !== null && mode === "original";
   const fxMissing = fv !== null && !fv.valuation_included;
+  // 외화 매매 입력: 통화 자릿수는 /api/config currencies 에서만 읽는다(없으면 폼을 열지 않는다)
+  const fvMinorUnit = fv ? (currencies.find((c) => c.code === fv.currency_code)?.minor_unit ?? null) : null;
+  const fvHasShares = fv !== null && /[1-9]/.test(fv.shares_dec);
+  const [foreignTradeAction, setForeignTradeAction] = useState<ForeignTradeAction | null>(null);
+  const [foreignTradeStatus, setForeignTradeStatus] = useState("");
   const diff = h.actual_pct - h.target_pct;
   const showDiff = h.target_pct > 0 && Math.abs(diff) >= 3;
   const hasPnL = h.total_cost > 0;
@@ -481,7 +488,59 @@ export function HoldingCard({
           )}
         </div>
 
-        {fv ? (
+        {fv && foreignWritesEnabled && fvMinorUnit !== null ? (
+          <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800" data-testid="foreign-trade-actions">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setForeignTradeStatus("");
+                  setForeignTradeAction(foreignTradeAction === "buy" ? null : "buy");
+                }}
+                className="h-9 border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+              >
+                매수 기록
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setForeignTradeStatus("");
+                  setForeignTradeAction(foreignTradeAction === "sell" ? null : "sell");
+                }}
+                disabled={!fvHasShares}
+                className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+              >
+                매도 기록
+              </button>
+            </div>
+            {foreignTradeAction && (
+              <ForeignTradeForm
+                key={foreignTradeAction}
+                holdingId={h.id}
+                holdingName={displayName}
+                action={foreignTradeAction}
+                currency={fv.currency_code}
+                minorUnit={fvMinorUnit}
+                sharesDec={fv.shares_dec}
+                onCancel={() => setForeignTradeAction(null)}
+                onSaved={(result) => {
+                  setForeignTradeStatus(`${result.action === "buy" ? "매수" : "매도"} 반영 완료`);
+                  setForeignTradeAction(null);
+                  // 외화 보유의 평가(원본 통화 수량·원가·환율 손익)는 서버가 다시 계산한다 — 부르는 쪽이 새로 받아 온다
+                  onTradeComplete?.({
+                    holding: result.holding as Holding,
+                    costBasis: (result.costBasis ?? null) as CostBasis | null,
+                    foreign: result.foreign ?? null,
+                  });
+                }}
+              />
+            )}
+            {foreignTradeStatus && <StatusLine className="mt-2" ok message={foreignTradeStatus} />}
+            <p className="mt-2 text-xs text-ink-mute">
+              여러 종목을 한 번에 사는 기록은 <Link href="/dashboard/history" className="font-semibold text-brand underline">매수 기록</Link> 화면에서 할 수 있습니다.
+            </p>
+          </div>
+        ) : fv ? (
           <p className="border-t border-zinc-100 pt-3 text-xs text-ink-mute dark:border-zinc-800" data-testid="foreign-trade-note">
             해외 종목의 매수는 <Link href="/dashboard/history" className="font-semibold text-brand underline">매수 기록</Link> 화면에서 원본 통화·환율과 함께 기록합니다.
           </p>

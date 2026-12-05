@@ -44,3 +44,44 @@ export function formatDateInput(text: string): string {
 export function quickDates(now = new Date()): { today: string; yesterday: string } {
   return { today: todayString(now), yesterday: todayString(new Date(now.getTime() - 86_400_000)) };
 }
+
+/**
+ * 소수 입력(외화 수량·단가·금액·환율). 쉼표·공백을 지우고 "123", "0.5", "12.3456" 꼴만 받는다.
+ * - maxDecimals: 소수 자릿수 상한(수량 8, 금액은 서버가 준 통화 자릿수)
+ * - allowZero: 0 허용 여부(기본: 0보다 커야 함)
+ * 돌려주는 값은 다듬은 문자열이다 — number 로 바꾸지 않는다(서버가 Decimal 로 검증·계산한다).
+ */
+export type DecimalCheck = { ok: true; value: string } | { ok: false; reason: "empty" | "format" | "decimals" | "zero" };
+
+export function parseDecimalInput(value: string, maxDecimals: number, options: { allowZero?: boolean } = {}): DecimalCheck {
+  const text = value.replace(/[,\s]/g, "");
+  if (!text) return { ok: false, reason: "empty" };
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(text);
+  if (!match) return { ok: false, reason: "format" };
+  const frac = (match[2] ?? "").replace(/0+$/, "");
+  if (frac.length > maxDecimals) return { ok: false, reason: "decimals" };
+  const int = match[1].replace(/^0+(?=\d)/, "");
+  const normalized = frac ? `${int}.${frac}` : int;
+  if (!options.allowZero && /^0+$/.test(int) && !frac) return { ok: false, reason: "zero" };
+  return { ok: true, value: normalized };
+}
+
+/** parseDecimalInput 실패 사유를 사용자 문구로. */
+export function decimalInputError(label: string, check: DecimalCheck, maxDecimals: number): string | null {
+  if (check.ok) return null;
+  if (check.reason === "empty") return `${label}을(를) 입력해주세요.`;
+  if (check.reason === "decimals") return maxDecimals === 0 ? `${label}은(는) 정수로 입력해주세요.` : `${label}은(는) 소수 ${maxDecimals}자리까지 입력할 수 있습니다.`;
+  if (check.reason === "zero") return `${label}은(는) 0보다 커야 합니다.`;
+  return `${label}은(는) 숫자로 입력해주세요.`;
+}
+
+/** 외화 수량 소수 자릿수(사용자 결정: 8자리, 서버 NUMERIC(24,8)과 같다). */
+export const FOREIGN_QUANTITY_DECIMALS = 8;
+/** 환율 소수 자릿수(서버 NUMERIC(18,8)) */
+export const FX_RATE_DECIMALS = 8;
+
+/** 같은 날 배당 추가(mode "add")의 요청 키 — 영문·숫자·._:- 1~100자(서버 규칙). 한 번의 저장 시도 동안 같은 값을 쓴다. */
+export function newRequestKey(now = Date.now()): string {
+  const rand = Math.random().toString(36).slice(2, 12);
+  return `app-${now.toString(36)}-${rand}`;
+}

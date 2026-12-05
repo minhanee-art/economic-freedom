@@ -21,7 +21,34 @@ export type Holding = {
   profitLossPct: number;
   allocationPct: number;
   targetPct?: number;
+  // ── 다중 통화 추가 필드(docs/multi-currency-api.md). 구버전 서버는 보내지 않는다 ──
+  /** 보유 통화 */
+  currencyCode?: string;
+  /** 원본 통화 수량·현재가·평단·평가액·원가(Decimal 문자열) */
+  sharesDec?: string | null;
+  currentPriceOriginal?: string | null;
+  avgPriceOriginal?: string | null;
+  currentValueOriginal?: string | null;
+  totalCostOriginal?: string | null;
+  /** 주가 손익(원) */
+  pricePnL?: number | null;
+  /** 환율 손익(원). null = 알 수 없음 */
+  fxPnL?: number | null;
+  /** 수수료·기타(원, +면 비용). null = 알 수 없음 */
+  feeOtherPnL?: number | null;
+  costKrwBasis?: "original" | "settled" | "current_fx" | null;
+  fxRate?: string | null;
+  fxStatus?: "base" | "fresh" | "stored" | "unavailable" | (string & {});
+  fxAsOf?: string | null;
+  fxIsStale?: boolean;
+  /** false = 환율이 없어 원화 합계에서 뺀 보유 */
+  valuationIncluded?: boolean;
 };
+
+/** 서버가 켠 통화와 소수 자릿수(portfolio-summary currencies[]). */
+export type CurrencyInfo = { code: string; minorUnit: number; name?: string; symbol?: string };
+
+export type FxRateInfo = { currency: string; rate: string | null; status: string; asOf: string | null; isStale: boolean };
 
 export type DividendMonth = {
   month: string;
@@ -61,6 +88,18 @@ export type PortfolioSummary = {
   holdings: Holding[];
   dividends: DividendMonth[];
   dividendCalendar?: DividendCalendarItem[];
+  // ── 다중 통화 추가 필드 ──
+  baseCurrency?: string;
+  totalPricePnL?: number | null;
+  totalFxPnL?: number | null;
+  totalFeeOtherPnL?: number | null;
+  valuationIncomplete?: boolean;
+  excludedHoldingCount?: number;
+  dividendIncomplete?: boolean;
+  fxRates?: FxRateInfo[];
+  /** 외화 입력(해외 종목·외화 매수·소수 수량·세전/세후 배당)이 열렸는지 */
+  foreignWritesEnabled?: boolean;
+  currencies?: CurrencyInfo[];
 };
 
 export type AuthUser = {
@@ -208,6 +247,14 @@ export type PurchaseItem = {
   quantity: number;
   price: number;
   cost: number;
+  /** 다중 통화: 항목 통화와 원본 값(Decimal 문자열). 구버전 서버면 없다 */
+  currency?: string;
+  quantityDec?: string | null;
+  priceDec?: string | null;
+  amountDec?: string | null;
+  fxRate?: string | null;
+  settledKrw?: string | null;
+  fee?: string | null;
 };
 
 export type PurchaseRecord = {
@@ -215,6 +262,8 @@ export type PurchaseRecord = {
   date: string;
   totalSpent: number;
   items: PurchaseItem[];
+  currency?: string;
+  totalSpentDec?: string | null;
 };
 
 export type DividendRecord = {
@@ -225,4 +274,13 @@ export type DividendRecord = {
   amount: number;
   date: string;
   memo: string | null;
+  /** 다중 통화 */
+  currency?: string;
+  amountDec?: string | null;
+  basis?: "unknown" | "gross" | "net" | null;
+  grossAmount?: string | null;
+  netAmount?: string | null;
+  payFxRate?: string | null;
+  receivedKrw?: string | null;
+  amountKrw?: number | null;
 };

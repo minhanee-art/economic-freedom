@@ -7,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows, ValueRow } from "@/components/Card";
 import { EmptyHoldings } from "@/components/EmptyHoldings";
+import { FxSummaryNotes, PnlBreakdownRows } from "@/components/MoneyParts";
 import { EmojiLine, EmojiList, InfoTip } from "@/components/InfoTip";
 import { Notice, ProgressBar, ScreenTitle } from "@/components/Parts";
 import { PortfolioStatus } from "@/components/PortfolioStatus";
@@ -15,6 +16,7 @@ import { usePortfolioSummary } from "@/hooks/usePortfolioSummary";
 import { colors, spacing, type } from "@/styles/theme";
 import type { PensionSummary, PortfolioSummary } from "@/types";
 import { formatKRW, formatPercent, formatSignedKRW, pnlArrow, pnlColor } from "@/utils/format";
+import { hasForeignHoldings } from "@/utils/money";
 
 /**
  * 홈. 첫 숫자는 이 제품만의 것: 올해 세액공제 남은 한도, 은퇴 시점 예상 월 현금흐름 대 목표(둘 다 서버 연금 요약 값, 가족 합산).
@@ -181,6 +183,8 @@ function AccountContent({ summary }: { summary: PortfolioSummary }) {
   // 원가가 없으면(매수 기록 없음) 손익은 계산하지 않은 것이므로 방향 색을 쓰지 않는다. 0원도 중립.
   const hasCost = summary.totalCost > 0;
   const categories = summary.categories ?? [];
+  // 외화 보유가 있을 때만 손익을 주가·환율·수수료·기타로 나누어 보인다(서버 합계 값 그대로, null 은 '알 수 없음').
+  const foreign = hasForeignHoldings(summary);
 
   return (
     <>
@@ -192,8 +196,10 @@ function AccountContent({ summary }: { summary: PortfolioSummary }) {
             value={hasCost ? `${pnlArrow(totalPnL)} ${formatSignedKRW(totalPnL)} (${formatPercent(totalPnLPct)})`.trim() : "매수 기록 전"}
             valueColor={hasCost ? pnlColor(totalPnL) : colors.inkMuted}
           />
+          {foreign ? <PnlBreakdownRows pricePnL={summary.totalPricePnL} fxPnL={summary.totalFxPnL} feeOtherPnL={summary.totalFeeOtherPnL} /> : null}
           <ValueRow label="누적 배당" value={formatKRW(summary.totalDividend)} />
         </Rows>
+        <FxSummaryNotes summary={summary} showDividend />
       </Card>
 
       <Card title="자산 구성">

@@ -1,10 +1,13 @@
 import type { Holding } from "@/types";
+import { isZeroDecimal } from "./money";
 
 /**
  * 보유 수량이 0(이하)인 종목 — 추가만 하고 아직 매수 기록이 없는 종목이나 전량 매도한 행 — 을 가른다.
  * 서버 응답은 그대로 두고 화면에서만 나눈다. 수량을 모르는 종목(shares 없음)은 보유 중으로 본다.
  */
 export function isHeld(holding: Holding): boolean {
+  // 외화 보유는 옛 숫자 수량(shares)이 없고 원본 수량(sharesDec, Decimal 문자열)만 있다 — 문자열로 0 인지만 본다.
+  if (holding.shares == null && holding.sharesDec != null) return !isZeroDecimal(holding.sharesDec);
   return holding.shares == null || !(holding.shares <= 0);
 }
 

@@ -4,11 +4,14 @@ const CONNECTION_ERROR = "서버에 연결하지 못했습니다. 네트워크 �
 
 export class ApiError extends Error {
   status: number;
+  /** 오류 응답 본문(JSON 이면). 서버가 준 code·참고 값(예: nearest_previous_date)을 읽을 때 쓴다. */
+  data: Record<string, unknown> | null;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, data: Record<string, unknown> | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -50,7 +53,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new ApiError(typeof data?.error === "string" ? data.error : fallbackError, response.status);
+    throw new ApiError(
+      typeof data?.error === "string" ? data.error : fallbackError,
+      response.status,
+      data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null
+    );
   }
 
   return data as T;

@@ -3,11 +3,13 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
-import { refreshHoldingPrices } from "@/api/prices";
+import { refreshForeignPrices, refreshHoldingPrices } from "@/api/prices";
 import { AccountSwitcher } from "@/components/AccountSwitcher";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows } from "@/components/Card";
+import { ChoiceGroup } from "@/components/Choice";
+import { FxSummaryNotes, PnlBreakdownLine } from "@/components/MoneyParts";
 import { EmptyHoldings } from "@/components/EmptyHoldings";
 import { InfoTip } from "@/components/InfoTip";
 import { FormError, ScreenTitle, StatusMessage } from "@/components/Parts";
@@ -16,8 +18,11 @@ import { usePortfolioSummary } from "@/hooks/usePortfolioSummary";
 import { notifyPortfolioChanged } from "@/storage/account";
 import { handleUnauthorized } from "@/storage/session";
 import { colors, spacing, type } from "@/styles/theme";
-import type { Holding } from "@/types";
+import type { CurrencyInfo, Holding } from "@/types";
 import { formatKRWFull, formatPercent, formatSignedKRW, pnlArrow, pnlColor } from "@/utils/format";
+import { baseCurrencyOf, formatDecimal, formatMoney, hasForeignHoldings, holdingCurrency, holdingFxNote, isForeignHolding } from "@/utils/money";
+
+type DisplayMode = "base" | "original";
 
 export default function HoldingsScreen() {
   const { summary, session, accounts, selectedAccountId, selectAccount, isLoading, error, refresh } = usePortfolioSummary();
@@ -26,6 +31,11 @@ export default function HoldingsScreen() {
   const [priceResult, setPriceResult] = useState<{ accountId: string; ok: boolean; text: string } | null>(null);
   // 다른 계좌로 바꾸면 이전 계좌의 새로고침 결과 문구는 보이지 않는다.
   const shownPriceResult = priceResult && priceResult.accountId === selectedAccountId ? priceResult : null;
+  // 기본은 원화. '원본 통화'는 종목마다 그 종목의 통화로 보인다(전체를 한 외화로 바꾸지 않는다). 외화 보유가 있을 때만 고를 수 있다.
+  const [mode, setMode] = useState<DisplayMode>("base");
+  const base = baseCurrencyOf(summary);
+  const showToggle = hasForeignHoldings(summary);
+  const shownMode: DisplayMode = showToggle ? mode : "base";
 
   // 웹 홈의 '시세 새로고침'과 같은 API(/api/prices → PATCH /api/holdings)로 이 계좌 종목의 현재가를 갱신한다.
   const refreshPrices = async () => {
@@ -34,17 +44,39 @@ export default function HoldingsScreen() {
     setPriceBusy(true);
     setPriceResult(null);
     try {
-      const result = await refreshHoldingPrices(
-        session.token,
-        accountId,
-        holdings.map((h) => ({ id: h.id, code: h.code, currentPrice: h.currentPrice }))
-      );
-      const loaded = Object.keys(result.prices).length;
+      // 원화 보유만 /api/prices → PATCH 로 저장한다. 외화 보유를 이 경로로 보내면 서버가 409 로 거절한다(옛 앱 보호).
+      const domestic = holdings.filter((h) => !isForeignHolding(h, base));
+      const foreign = holdings.filter((h) => isForeignHolding(h, base));
+      const result = domestic.length
+        ? await refreshHoldingPrices(
+            session.token,
+            accountId,
+            domestic.map((h) => ({ id: h.id, code: h.code, currentPrice: h.currentPrice }))
+          )
+        : { prices: {}, failed: [] as string[] };
+      // 외화 보유 현재가는 서버가 시세 출처에서 직접 받아 저장한다(플래그가 켜졌을 때만).
+      let foreignText = "";
+      let foreignLoaded = 0;
+      if (foreign.length > 0) {
+        if (summary?.foreignWritesEnabled) {
+          try {
+            const fr = await refreshForeignPrices(session.token, accountId);
+            foreignLoaded = fr.updated;
+            if (fr.failed.length > 0) foreignText = ` 해외 종목 ${fr.failed.length}개는 시세를 찾지 못했습니다.`;
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 401) throw err;
+            foreignText = " 해외 종목 시세는 불러오지 못했습니다.";
+          }
+        } else {
+          foreignText = " 해외 종목 시세는 아직 새로고침할 수 없습니다.";
+        }
+      }
+      const loaded = Object.keys(result.prices).length + foreignLoaded;
       if (loaded === 0) {
-        setPriceResult({ accountId, ok: false, text: "시세를 불러오지 못했습니다. 잠시 뒤 다시 시도해주세요." });
+        setPriceResult({ accountId, ok: false, text: `시세를 불러오지 못했습니다. 잠시 뒤 다시 시도해주세요.${foreignText}` });
       } else {
         const failText = result.failed.length > 0 ? ` 종목코드 ${result.failed.join(", ")}는 시세를 찾지 못했습니다.` : "";
-        setPriceResult({ accountId, ok: true, text: `${loaded}개 종목의 현재가를 새로 불러왔습니다.${failText}` });
+        setPriceResult({ accountId, ok: true, text: `${loaded}개 종목의 현재가를 새로 불러왔습니다.${failText}${foreignText}` });
         notifyPortfolioChanged();
       }
     } catch (err) {
@@ -88,6 +120,19 @@ export default function HoldingsScreen() {
           <Button label="시세 새로고침" variant="link" compact busy={priceBusy} busyLabel="불러오는 중" onPress={refreshPrices} />
         </View>
       ) : null}
+      {summary ? <FxSummaryNotes summary={summary} /> : null}
+      {showToggle ? (
+        <ChoiceGroup<DisplayMode>
+          label="표시 통화"
+          info="원본 통화를 고르면 종목마다 그 종목의 통화(원화 종목은 원화, 해외 종목은 그 나라 통화)로 보입니다. 손익은 원화로 나누어 보입니다."
+          options={[
+            { value: "base", label: "원화" },
+            { value: "original", label: "원본 통화" },
+          ]}
+          value={shownMode}
+          onChange={setMode}
+        />
+      ) : null}
       {shownPriceResult ? (
         shownPriceResult.ok ? <StatusMessage>{shownPriceResult.text}</StatusMessage> : <FormError>{shownPriceResult.text}</FormError>
       ) : null}
@@ -96,7 +141,7 @@ export default function HoldingsScreen() {
         <Card title={`종목 ${holdings.length}개`}>
           <Rows>
             {holdings.map((holding) => (
-              <HoldingRow key={holding.id} holding={holding} />
+              <HoldingRow key={holding.id} holding={holding} base={base} mode={shownMode} currencies={summary?.currencies} />
             ))}
           </Rows>
         </Card>
@@ -105,27 +150,69 @@ export default function HoldingsScreen() {
   );
 }
 
-function HoldingRow({ holding }: { holding: Holding }) {
+function HoldingRow({ holding, base, mode, currencies }: { holding: Holding; base: string; mode: DisplayMode; currencies: CurrencyInfo[] | undefined }) {
   // 원가가 없거나 손익이 0이면 방향 색·화살표를 쓰지 않는다
   const hasCost = holding.totalCost > 0;
   const color = hasCost ? pnlColor(holding.profitLoss) : colors.inkMuted;
   const arrow = hasCost ? pnlArrow(holding.profitLoss) : "";
+  if (!isForeignHolding(holding, base)) {
+    return (
+      <View style={styles.row}>
+        <View style={styles.line}>
+          <Text style={[type.body, styles.name]} numberOfLines={2}>
+            {holding.name}
+          </Text>
+          <Text style={type.number}>{formatKRWFull(holding.currentValue)}</Text>
+        </View>
+        <View style={styles.line}>
+          <Text style={[type.caption, styles.tabular, styles.meta]}>
+            {holding.code} · {holding.category} · 비중 {holding.allocationPct.toFixed(1)}%
+          </Text>
+          <Text style={[type.label, styles.tabular, { color }]}>
+            {hasCost ? `${arrow} ${formatSignedKRW(holding.profitLoss, true)} (${formatPercent(holding.profitLossPct)})`.trim() : "매수 기록 전"}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+  // 외화 보유: 원화 값은 서버가 환산한 값, 원본 통화 값은 서버 Decimal 문자열 그대로 보인다(앱에서 계산하지 않는다).
+  const code = holdingCurrency(holding, base);
+  const included = holding.valuationIncluded !== false;
+  const money = (value: string | null | undefined) => (value ? formatMoney(value, code, currencies, base) : "알 수 없음");
+  const value =
+    mode === "original" ? money(holding.currentValueOriginal) : included ? formatKRWFull(holding.currentValue) : "환율 없음";
+  const fxNote = holdingFxNote(holding, base);
+  const hasShares = holding.sharesDec != null;
   return (
     <View style={styles.row}>
       <View style={styles.line}>
         <Text style={[type.body, styles.name]} numberOfLines={2}>
           {holding.name}
         </Text>
-        <Text style={type.number}>{formatKRWFull(holding.currentValue)}</Text>
+        <Text style={type.number}>{value}</Text>
       </View>
       <View style={styles.line}>
         <Text style={[type.caption, styles.tabular, styles.meta]}>
-          {holding.code} · {holding.category} · 비중 {holding.allocationPct.toFixed(1)}%
+          {included ? `${holding.code} · ${code} · 비중 ${holding.allocationPct.toFixed(1)}%` : `${holding.code} · ${code} · 원화 합계에서 뺌`}
         </Text>
-        <Text style={[type.label, styles.tabular, { color }]}>
-          {hasCost ? `${arrow} ${formatSignedKRW(holding.profitLoss, true)} (${formatPercent(holding.profitLossPct)})`.trim() : "매수 기록 전"}
+        <Text style={[type.label, styles.tabular, { color: included ? color : colors.inkMuted }]}>
+          {!hasCost && !holding.totalCostOriginal
+            ? "매수 기록 전"
+            : included
+              ? `${arrow} ${formatSignedKRW(holding.profitLoss, true)} (${formatPercent(holding.profitLossPct)})`.trim()
+              : "손익 알 수 없음"}
         </Text>
       </View>
+      {hasShares ? (
+        <Text style={[type.caption, styles.tabular]}>
+          {`${formatDecimal(holding.sharesDec!)}주 · 현재가 ${money(holding.currentPriceOriginal)} · 평단 ${money(holding.avgPriceOriginal)}`}
+        </Text>
+      ) : null}
+      {mode === "original" && included ? (
+        <Text style={[type.caption, styles.tabular]}>{`원화 ${formatKRWFull(holding.currentValue)}`}</Text>
+      ) : null}
+      <PnlBreakdownLine pricePnL={holding.pricePnL} fxPnL={holding.fxPnL} feeOtherPnL={holding.feeOtherPnL} />
+      {fxNote ? <Text style={[type.caption, styles.tabular]}>{fxNote}</Text> : null}
     </View>
   );
 }

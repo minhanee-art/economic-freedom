@@ -7,6 +7,9 @@ import { apiRequest } from "./client";
  *   2) PATCH /api/holdings { id, current_price } → 바뀐 종목만 현재가 저장(계좌 헤더·쿼리 함께)
  *   3) POST /api/settings/price-update       → 마지막 시세 갱신 시각 기록(웹 자동 새로고침 기준과 공유)
  *
+ * 원화(기준 통화) 보유만 이 경로로 보낸다. 외화 보유를 넣으면 서버가 PATCH 의 current_price 를 409 로 거절한다
+ * (옛 앱 보호 경로) — 호출하는 쪽이 원화 보유만 골라 넘긴다. 외화 보유 현재가는 refreshForeignPrices 로 서버가 직접 저장한다.
+ *
  * 앱에서 종목명·코드만으로 추가한 종목은 현재가가 0이라, 첫 매수 기록 때 서버가 기록 단가를 현재가로 채운다
  * (src/app/api/purchases/route.ts). 이 새로고침이 그 임시값을 실제 시세로 바꾼다.
  */
@@ -53,4 +56,16 @@ export async function fetchAndSavePrice(token: string, accountId: string, target
   } catch {
     return null;
   }
+}
+
+/**
+ * 외화(해외 종목) 보유 현재가 갱신 — POST /api/holdings/foreign-prices. 서버가 시세 출처에서 원본 통화 그대로 받아 저장한다
+ * (앱은 숫자를 보내지 않는다). 서버 플래그가 꺼져 있으면 부르지 않는다(409). 갱신한 보유 수와 실패한 조회 코드를 돌려준다.
+ */
+export async function refreshForeignPrices(token: string, accountId: string): Promise<{ updated: number; failed: string[] }> {
+  const data = await apiRequest<{ updated?: { holdings?: number }; errors?: Record<string, unknown> }>(
+    `/api/holdings/foreign-prices?accountId=${encodeURIComponent(accountId)}`,
+    { method: "POST", token, accountId, fallbackError: "해외 종목 시세를 불러오지 못했습니다." }
+  );
+  return { updated: Number(data.updated?.holdings) || 0, failed: Object.keys(data.errors ?? {}) };
 }

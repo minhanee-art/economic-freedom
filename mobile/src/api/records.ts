@@ -14,13 +14,22 @@ function scoped(path: string, accountId: string): string {
 type PurchaseRow = {
   id: string;
   date: string;
-  total_spent: number | string;
+  total_spent: number | string | null;
+  currency?: string;
+  total_spent_dec?: string | null;
   purchase_items: Array<{
     code: string;
     name: string;
-    quantity: number | string;
-    price_at_purchase: number | string;
-    cost: number | string;
+    quantity: number | string | null;
+    price_at_purchase: number | string | null;
+    cost: number | string | null;
+    currency?: string;
+    quantity_dec?: string | null;
+    price_dec?: string | null;
+    amount_dec?: string | null;
+    fx_rate?: string | null;
+    settled_krw?: string | null;
+    fee?: string | null;
   }> | null;
 };
 
@@ -29,9 +38,17 @@ type DividendRow = {
   holding_id: string;
   holding_name: string | null;
   holding_code: string | null;
-  amount: number | string;
+  amount: number | string | null;
   date: string;
   memo: string | null;
+  currency?: string;
+  amount_dec?: string | null;
+  basis?: string | null;
+  gross_amount?: string | null;
+  net_amount?: string | null;
+  pay_fx_rate?: string | null;
+  received_krw?: string | null;
+  amount_krw?: number | null;
 };
 
 export type PurchaseInput = {
@@ -65,6 +82,42 @@ export async function createPurchase(token: string, accountId: string, input: Pu
   });
 }
 
+/**
+ * 외화(해외 종목) 매수 — POST /api/purchases { date, currency, items:[{ holdingId, quantity, price, fxRate?, settledKrw?, fee?, fxSource? }] }.
+ * 수량·단가·환율·결제액·수수료는 입력한 Decimal 문자열 그대로 보낸다(앱에서 계산하지 않는다 — 체결금액은 서버가 수량 × 단가로 정한다).
+ * 한 기록에 종목 하나만 넣으므로 통화가 섞이지 않는다. currency 는 보유 통화(서버가 구버전 앱과 구분하는 데 쓴다).
+ */
+export type ForeignPurchaseInput = {
+  date: string;
+  holdingId: string;
+  currency: string;
+  quantity: string;
+  price: string;
+  fxRate?: string | null;
+  fxSource?: "user" | "naver_daily" | null;
+  settledKrw?: string | null;
+  fee?: string | null;
+};
+
+export async function createForeignPurchase(token: string, accountId: string, input: ForeignPurchaseInput): Promise<void> {
+  const item: Record<string, string> = { holdingId: input.holdingId, quantity: input.quantity, price: input.price };
+  if (input.fxRate) {
+    item.fxRate = input.fxRate;
+    item.fxSource = input.fxSource ?? "user";
+  }
+  if (input.settledKrw) item.settledKrw = input.settledKrw;
+  if (input.fee) item.fee = input.fee;
+  await apiRequest(scoped("/api/purchases", accountId), {
+    method: "POST",
+    token,
+    accountId,
+    fallbackError: "매수 기록을 저장하지 못했습니다.",
+    body: { date: input.date, currency: input.currency, items: [item] },
+  });
+}
+
+const decOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+
 export async function listPurchases(token: string, accountId: string, limit = 10): Promise<PurchaseRecord[]> {
   const data = await apiRequest<{ records?: PurchaseRow[] }>(scoped(`/api/purchases?limit=${limit}`, accountId), {
     token,
@@ -75,17 +128,26 @@ export async function listPurchases(token: string, accountId: string, limit = 10
     id: row.id,
     date: String(row.date).slice(0, 10),
     totalSpent: Number(row.total_spent),
+    currency: row.currency,
+    totalSpentDec: decOrNull(row.total_spent_dec),
     items: (row.purchase_items ?? []).map((item) => ({
       code: item.code,
       name: item.name,
       quantity: Number(item.quantity),
       price: Number(item.price_at_purchase),
       cost: Number(item.cost),
+      currency: item.currency,
+      quantityDec: decOrNull(item.quantity_dec),
+      priceDec: decOrNull(item.price_dec),
+      amountDec: decOrNull(item.amount_dec),
+      fxRate: decOrNull(item.fx_rate),
+      settledKrw: decOrNull(item.settled_krw),
+      fee: decOrNull(item.fee),
     })),
   }));
 }
 
-export type DividendInput = { holdingId: string; amount: number; date: string; memo?: string };
+export type DividendInput = { holdingId: string; amount: number; date: string; memo?: string; addRequestKey?: string | null };
 
 export async function createDividend(token: string, accountId: string, input: DividendInput): Promise<void> {
   await apiRequest(scoped("/api/dividends", accountId), {
@@ -93,7 +155,48 @@ export async function createDividend(token: string, accountId: string, input: Di
     token,
     accountId,
     fallbackError: "배당 수령 기록을 저장하지 못했습니다.",
-    body: { holdingId: input.holdingId, amount: input.amount, date: input.date, memo: input.memo || null },
+    // addRequestKey: 같은 날 기록을 덮어쓰지 않고 새로 추가(mode "add"). 없으면 예전처럼 같은 날 기록을 덮어쓴다.
+    body: input.addRequestKey
+      ? { holdingId: input.holdingId, amount: input.amount, date: input.date, memo: input.memo || null, mode: "add", requestKey: input.addRequestKey }
+      : { holdingId: input.holdingId, amount: input.amount, date: input.date, memo: input.memo || null },
+  });
+}
+
+/**
+ * 세전·세후·지급일 환율로 배당을 저장한다(서버 플래그가 켜졌을 때만) — POST /api/dividends
+ * { holdingId, date, currency, grossAmount?, netAmount?, payFxRate?, receivedKrw?, memo?, mode?, requestKey? }.
+ * 적지 않은 값은 보내지 않는다(서버도 계산해 채우지 않는다). mode "add" + requestKey 는 같은 날 새 기록으로 추가한다
+ * (같은 requestKey 를 다시 보내면 새 행 없이 처음 만든 기록을 돌려준다 — 재시도해도 두 번 들어가지 않는다).
+ */
+export type DividendBreakdownInput = {
+  holdingId: string;
+  date: string;
+  currency: string;
+  grossAmount?: string | null;
+  netAmount?: string | null;
+  payFxRate?: string | null;
+  receivedKrw?: string | null;
+  memo?: string;
+  addRequestKey?: string | null;
+};
+
+export async function createDividendBreakdown(token: string, accountId: string, input: DividendBreakdownInput): Promise<void> {
+  const body: Record<string, string> = { holdingId: input.holdingId, date: input.date, currency: input.currency };
+  if (input.grossAmount) body.grossAmount = input.grossAmount;
+  if (input.netAmount) body.netAmount = input.netAmount;
+  if (input.payFxRate) body.payFxRate = input.payFxRate;
+  if (input.receivedKrw) body.receivedKrw = input.receivedKrw;
+  if (input.memo) body.memo = input.memo;
+  if (input.addRequestKey) {
+    body.mode = "add";
+    body.requestKey = input.addRequestKey;
+  }
+  await apiRequest(scoped("/api/dividends", accountId), {
+    method: "POST",
+    token,
+    accountId,
+    fallbackError: "배당 수령 기록을 저장하지 못했습니다.",
+    body,
   });
 }
 
@@ -111,6 +214,14 @@ export async function listDividends(token: string, accountId: string): Promise<D
     amount: Number(row.amount),
     date: String(row.date).slice(0, 10),
     memo: row.memo,
+    currency: row.currency,
+    amountDec: decOrNull(row.amount_dec),
+    basis: row.basis === "gross" || row.basis === "net" || row.basis === "unknown" ? row.basis : null,
+    grossAmount: decOrNull(row.gross_amount),
+    netAmount: decOrNull(row.net_amount),
+    payFxRate: decOrNull(row.pay_fx_rate),
+    receivedKrw: decOrNull(row.received_krw),
+    amountKrw: typeof row.amount_krw === "number" ? row.amount_krw : null,
   }));
 }
 
@@ -148,15 +259,16 @@ export async function saveDividendBatch(
   token: string,
   accountId: string,
   items: DividendBatchItem[]
-): Promise<{ inserted: number; updated: number }> {
-  const data = await apiRequest<{ inserted?: number; updated?: number }>(scoped("/api/dividends/batch", accountId), {
+): Promise<{ inserted: number; updated: number; skipped: number }> {
+  const data = await apiRequest<{ inserted?: number; updated?: number; skipped?: number }>(scoped("/api/dividends/batch", accountId), {
     method: "POST",
     token,
     accountId,
     fallbackError: "분배금 기록을 저장하지 못했습니다.",
     body: { items },
   });
-  return { inserted: Number(data.inserted) || 0, updated: Number(data.updated) || 0 };
+  // skipped: 같은 날 다른 출처(직접 입력 등) 배당이 있어 서버가 건너뛴 건수(구버전 서버는 보내지 않는다 → 0)
+  return { inserted: Number(data.inserted) || 0, updated: Number(data.updated) || 0, skipped: Number(data.skipped) || 0 };
 }
 
 /** 삭제하려는 매수 기록이 서버에 없음(404). 계좌 없음(404)과 구분하기 위한 별도 오류. */

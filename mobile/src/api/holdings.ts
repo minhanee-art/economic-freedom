@@ -40,3 +40,37 @@ export async function createHolding(
   );
   return { id: String(data.holding?.id ?? data.id ?? "") };
 }
+
+/**
+ * 해외 종목 추가(서버 플래그가 켜졌을 때만):
+ *   1) POST /api/instruments { quoteCode } — 서버가 출처에서 다시 확인해 종목 마스터에 등록(티커·통화는 서버가 정한다)
+ *   2) POST /api/holdings { instrument_id } — 0주로 보유를 만든다(현재가는 서버가 시세 출처에서 받는다)
+ * 수량·단가는 이어서 매수 기록(외화)으로 남긴다.
+ */
+export async function createForeignHolding(
+  token: string,
+  accountId: string,
+  quoteCode: string
+): Promise<{ id: string; ticker: string; name: string; currency: string }> {
+  const registered = await apiRequest<{ instrument?: { id?: string; ticker?: string; name?: string; currency?: string } }>("/api/instruments", {
+    method: "POST",
+    token,
+    fallbackError: "해외 종목을 확인하지 못했습니다.",
+    body: { quoteCode },
+  });
+  const instrument = registered.instrument;
+  if (!instrument?.id) throw new Error("해외 종목을 확인하지 못했습니다.");
+  const data = await apiRequest<{ id?: string; holding?: { id?: string } }>(`/api/holdings?accountId=${encodeURIComponent(accountId)}`, {
+    method: "POST",
+    token,
+    accountId,
+    fallbackError: "종목을 추가하지 못했습니다.",
+    body: { instrument_id: instrument.id },
+  });
+  return {
+    id: String(data.holding?.id ?? data.id ?? ""),
+    ticker: String(instrument.ticker ?? ""),
+    name: String(instrument.name ?? ""),
+    currency: String(instrument.currency ?? ""),
+  };
+}

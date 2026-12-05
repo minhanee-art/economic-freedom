@@ -54,14 +54,25 @@ users.forEach((uid, ui) => {
     const newMsgs = n.reports.messages[type];
     const first = newMsgs[0];
     if (newMsgs.length !== o.reports.accountCount) { report.other++; diffs.push(`u${ui}.reports.${type} (메시지 수 ${newMsgs.length}/${o.reports.accountCount})`); continue; }
-    if (first === oldMsg) { multi ? report.multiRawSame++ : report.singleSame++; continue; }
+    if (first === oldMsg) {
+      if (multi) report.multiRawSame++;
+      else report.singleSame++;
+      continue;
+    }
     const stripped = first.split("\n").map((line, i) => (i === 1 ? line.replace(/ · .*$/, "") : line)).join("\n");
     if (multi && stripped === oldMsg) report.multiLabelOnly++;
     else { report.other++; diffs.push(`u${ui}.reports.${type} (텍스트)`); }
   }
   calls++;
-  if (o.reports.messages.reminder[0] !== n.reports.messages.reminder[0]) multi ? report.reminderDiffMulti++ : (report.reminderDiffSingle++, diffs.push(`u${ui}.reports.reminder (텍스트)`));
-  else if (multi) report.multiRawSame++;
+  if (o.reports.messages.reminder[0] === n.reports.messages.reminder[0]) {
+    if (multi) report.multiRawSame++;
+    else report.singleSame++;
+  } else if (multi) {
+    report.reminderDiffMulti++;
+  } else {
+    report.reminderDiffSingle++;
+    diffs.push(`u${ui}.reports.reminder (텍스트)`);
+  }
 });
 console.log(JSON.stringify({ users: users.length, comparedCalls: calls, comparedLeafValues: leaves, diffCount: diffs.length, orderOnlyArrays: orderOnly.length, reports: report }, null, 1));
 console.log("diffs:", diffs.slice(0, 40));

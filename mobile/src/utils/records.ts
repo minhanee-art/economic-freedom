@@ -1,3 +1,4 @@
+import * as Crypto from "expo-crypto";
 /** 서버(src/lib/record-validation.ts)와 같은 상한 — INTEGER 컬럼 최댓값. */
 export const INT_MAX = 2_147_483_647;
 /** 이보다 이른 날짜는 오입력으로 본다(서버 MIN_RECORD_DATE와 동일). */
@@ -80,8 +81,34 @@ export const FOREIGN_QUANTITY_DECIMALS = 8;
 /** 환율 소수 자릿수(서버 NUMERIC(18,8)) */
 export const FX_RATE_DECIMALS = 8;
 
-/** 같은 날 배당 추가(mode "add")의 요청 키 — 영문·숫자·._:- 1~100자(서버 규칙). 한 번의 저장 시도 동안 같은 값을 쓴다. */
-export function newRequestKey(now = Date.now()): string {
-  const rand = Math.random().toString(36).slice(2, 12);
-  return `app-${now.toString(36)}-${rand}`;
+/**
+ * 같은 날 배당 추가(mode "add")의 요청 키 — 영문·숫자·._:- 1~100자(서버 규칙). 무작위 UUID(expo-crypto, 없으면 시각+난수 대체).
+ * 입력값 해시를 키로 쓰지 않는다(충돌하면 다른 입력이 같은 키를 받는다 — docs/multi-currency-api.md 클라이언트 입력 규칙).
+ */
+export function newRequestKey(): string {
+  try {
+    const uuid = Crypto.randomUUID();
+    if (/^[0-9A-Za-z-]{1,100}$/.test(uuid)) return uuid;
+  } catch {
+    // 아래 대체 경로
+  }
+  return `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/**
+ * 웹 RequestKeyTracker(src/components/portfolio/foreign-inputs.tsx)와 같은 규칙:
+ * 마지막으로 보낸 입력의 직렬화 문자열 전체를 기억해, 같으면 같은 키(응답을 못 받고 다시 보내도 두 번 들어가지 않음),
+ * 다르면 새 키(고친 입력이 이전 요청의 재전송으로 처리돼 저장되지 않는 일이 없게). 저장에 성공하면 reset.
+ */
+export class RequestKeyTracker {
+  private last: { serialized: string; key: string } | null = null;
+  constructor(private readonly make: () => string = newRequestKey) {}
+  keyFor(inputs: unknown): string {
+    const serialized = JSON.stringify(inputs);
+    if (!this.last || this.last.serialized !== serialized) this.last = { serialized, key: this.make() };
+    return this.last.key;
+  }
+  reset() {
+    this.last = null;
+  }
 }

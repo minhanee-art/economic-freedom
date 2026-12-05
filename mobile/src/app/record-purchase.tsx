@@ -8,7 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows } from "@/components/Card";
 import { DateField, TextField } from "@/components/Field";
-import { FxRateField, type FxSource } from "@/components/FxRateField";
+import { FxRateField, loadedFxMatches, type FxLoadedFor, type FxSource } from "@/components/FxRateField";
 import { EmojiLine } from "@/components/InfoTip";
 import { FormError, Notice, StatusMessage } from "@/components/Parts";
 import { HoldingPicker, RecordAccountBanner } from "@/components/RecordParts";
@@ -44,12 +44,17 @@ export default function RecordPurchaseScreen() {
   // 외화 매수 전용 칸(선택 입력): 거래 당시 환율·출처, 실제 원화 결제액, 수수료(원본 통화)
   const [fxRate, setFxRate] = useState("");
   const [fxSource, setFxSource] = useState<FxSource>("user");
-  // 불러온 환율은 그 날짜·그 통화의 값이다 — 날짜나 종목(통화)이 바뀌면 불러온 값과 출처를 지운다. 직접 적은 값은 남긴다.
-  const clearLoadedFx = () => {
-    if (fxSource === "naver_daily") {
-      setFxRate("");
-      setFxSource("user");
-    }
+  // 불러온 환율이 어느 (통화, 날짜)의 고시인지 — 저장 직전에 지금 값과 다시 대조한다.
+  const [fxLoadedFor, setFxLoadedFor] = useState<FxLoadedFor>(null);
+  const setFx = (next: string, source: FxSource, loadedFor: FxLoadedFor) => {
+    setFxRate(next);
+    setFxSource(source);
+    setFxLoadedFor(source === "naver_daily" ? loadedFor : null);
+  };
+  // 불러온 환율은 그 날짜·그 통화의 값이다 — 날짜가 바뀌면 불러온 값과 출처를 지운다(직접 적은 값은 남긴다).
+  // 통화가 바뀌면 직접 적은 환율도 다른 통화 기준이라 지운다.
+  const clearLoadedFx = (currencyChanged = false) => {
+    if (currencyChanged || fxSource === "naver_daily") setFx("", "user", null);
   };
   const [settled, setSettled] = useState("");
   const [fee, setFee] = useState("");
@@ -189,7 +194,12 @@ export default function RecordPurchaseScreen() {
     if (pErr) found.price = pErr;
     const dateError = validateDate(date);
     if (dateError) found.date = dateError;
-    const rErr = rate ? decimalInputError("환율", rate, FX_RATE_DECIMALS) : null;
+    const rErr = rate
+      ? decimalInputError("환율", rate, FX_RATE_DECIMALS)
+      : null;
+    if (!rErr && rate && !loadedFxMatches(fxSource, fxLoadedFor, currencyCode, date)) {
+      found.fxRate = "불러온 환율이 지금 거래일·통화의 값이 아닙니다. 다시 불러오거나 직접 적어주세요.";
+    }
     if (rErr) found.fxRate = rErr;
     const kErr = krw ? decimalInputError("원화 결제액", krw, 0) : null;
     if (kErr) found.settled = kErr;
@@ -220,6 +230,7 @@ export default function RecordPurchaseScreen() {
       setPrice("");
       setFxRate("");
       setFxSource("user");
+      setFxLoadedFor(null);
       setSettled("");
       setFee("");
       notifyPortfolioChanged();
@@ -286,7 +297,10 @@ export default function RecordPurchaseScreen() {
         loaded={summary != null}
         selectedId={holdingId}
         onSelect={(id) => {
-          if (id !== holdingId) clearLoadedFx();
+          if (id !== holdingId) {
+            const next = holdings.find((item) => item.id === id);
+            clearLoadedFx((next ? holdingCurrency(next, base) : base) !== currencyCode);
+          }
           setHoldingId(id);
           clearError("holding");
         }}
@@ -312,7 +326,7 @@ export default function RecordPurchaseScreen() {
               onQuantity={(t) => { setQuantity(t); clearError("quantity"); }}
               onPrice={(t) => { setPrice(t); clearError("price"); }}
               onDate={(t) => { if (t !== date) clearLoadedFx(); setDate(t); clearError("date"); }}
-              onFxRate={(t, src) => { setFxRate(t); setFxSource(src); clearError("fxRate"); }}
+              onFxRate={(t, src, loadedFor) => { setFx(t, src, loadedFor); clearError("fxRate"); }}
               onSettled={(t) => { setSettled(t); clearError("settled"); }}
               onFee={(t) => { setFee(t); clearError("fee"); }}
               onAuthError={handleAuthErrors}
@@ -440,7 +454,7 @@ function ForeignFields(props: {
   onQuantity: (t: string) => void;
   onPrice: (t: string) => void;
   onDate: (t: string) => void;
-  onFxRate: (t: string, source: FxSource) => void;
+  onFxRate: (t: string, source: FxSource, loadedFor: FxLoadedFor) => void;
   onSettled: (t: string) => void;
   onFee: (t: string) => void;
   onAuthError: (err: unknown, sentToken: string) => Promise<boolean>;

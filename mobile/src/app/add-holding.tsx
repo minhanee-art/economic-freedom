@@ -50,6 +50,8 @@ export default function AddHoldingScreen() {
   // 검색에서 고른 종목 — 두 칸을 그대로 두고 추가하면 kind 를 함께 보낸다(개별 주식 분류용)
   const [picked, setPicked] = useState<StockSearchResult | null>(null);
   const submitLock = useRef(false);
+  // 검색에서 해외 종목으로 나온 코드 — 이 코드는 국내(원화) 보유로 저장하지 않는다(해외 종목이 instrument_id 없는 원화 보유가 되지 않게).
+  const foreignCodes = useRef(new Set<string>());
   const codeRef = useRef<TextInput>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 늦게 도착한 이전 검색 응답을 버리기 위한 번호
@@ -70,6 +72,7 @@ export default function AddHoldingScreen() {
     if (!session) return;
     try {
       const results = await searchStocks(session.token, text, { includeForeign: foreignEnabled });
+      for (const item of results) if (item.quoteCode) foreignCodes.current.add(item.code.toUpperCase());
       if (seq === searchSeq.current) setSearch({ status: "done", query: text, results });
     } catch (err) {
       if (seq !== searchSeq.current) return;
@@ -118,11 +121,14 @@ export default function AddHoldingScreen() {
   const changeCode = (text: string) => {
     setCode(text);
     setAdded(null);
+    // 해외 선택 뒤 티커를 고치면 해외 선택을 푼다(고친 코드로 해외 종목을 등록할 수 없다 — 다시 검색해서 고른다).
+    if (picked?.quoteCode && text.trim() !== picked.code) setPicked(null);
     if (errors.code) setErrors((prev) => ({ ...prev, code: undefined }));
   };
 
-  // 해외 종목: 검색에서 고른 그대로(종목명·티커 칸을 고치지 않았을 때)만 추가한다 — 티커·통화는 서버가 출처에서 확인해 정한다.
-  const pickedForeign = picked?.quoteCode && foreignEnabled && picked.name === name.trim() && picked.code === code.trim() ? picked : null;
+  // 해외 종목: 검색에서 고른 선택은 종목명을 고쳐도 유지한다(고친 이름은 서버에 함께 보낸다). 티커·통화는 서버가 출처에서 확인해 정한다.
+  // 티커 칸을 고치면 선택이 풀린다(changeCode) — 그때 해외 코드는 아래에서 국내 경로로 저장하지 못하게 막는다.
+  const pickedForeign = picked?.quoteCode && foreignEnabled && picked.code === code.trim() ? picked : null;
 
   const submitForeign = async (item: StockSearchResult & { quoteCode: string }) => {
     if (!session || !selectedAccountId) {
@@ -136,7 +142,8 @@ export default function AddHoldingScreen() {
     submitLock.current = true;
     setIsSubmitting(true);
     try {
-      const created = await createForeignHolding(session.token, selectedAccountId, item.quoteCode);
+      const editedName = name.trim() && name.trim() !== item.name ? name.trim() : undefined;
+      const created = await createForeignHolding(session.token, selectedAccountId, item.quoteCode, { name: editedName });
       setAdded({ id: created.id, name: created.name || item.name, code: created.ticker || item.code, price: null, currency: created.currency });
       setName("");
       setCode("");
@@ -170,6 +177,10 @@ export default function AddHoldingScreen() {
     const checked = normalizeHoldingInput({ name, code });
     if (!checked.ok) {
       setErrors(checked.error.startsWith("종목명") ? { name: checked.error } : { code: checked.error });
+      return;
+    }
+    if (foreignCodes.current.has(checked.value.code.toUpperCase())) {
+      setErrors({ code: "해외 종목은 직접 입력으로 추가할 수 없습니다. 검색 결과에서 골라주세요." });
       return;
     }
     if ((summary?.holdings ?? []).some((h) => h.code === checked.value.code)) {

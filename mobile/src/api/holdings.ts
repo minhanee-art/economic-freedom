@@ -50,7 +50,8 @@ export async function createHolding(
 export async function createForeignHolding(
   token: string,
   accountId: string,
-  quoteCode: string
+  quoteCode: string,
+  options: { name?: string } = {}
 ): Promise<{ id: string; ticker: string; name: string; currency: string }> {
   const registered = await apiRequest<{ instrument?: { id?: string; ticker?: string; name?: string; currency?: string } }>("/api/instruments", {
     method: "POST",
@@ -65,12 +66,13 @@ export async function createForeignHolding(
     token,
     accountId,
     fallbackError: "종목을 추가하지 못했습니다.",
-    body: { instrument_id: instrument.id },
+    // name: 사용자가 고친 종목명(없으면 서버가 종목 마스터 이름을 쓴다). 티커·통화는 보내지 않는다.
+    body: options.name ? { instrument_id: instrument.id, name: options.name } : { instrument_id: instrument.id },
   });
   return {
     id: String(data.holding?.id ?? data.id ?? ""),
     ticker: String(instrument.ticker ?? ""),
-    name: String(instrument.name ?? ""),
+    name: options.name ?? String(instrument.name ?? ""),
     currency: String(instrument.currency ?? ""),
   };
 }

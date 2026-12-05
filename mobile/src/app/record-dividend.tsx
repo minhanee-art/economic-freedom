@@ -10,7 +10,7 @@ import { Card, Rows } from "@/components/Card";
 import { ChoiceGroup } from "@/components/Choice";
 import { DividendAutoFetch } from "@/components/DividendAutoFetch";
 import { DateField, TextField } from "@/components/Field";
-import { FxRateField, type FxSource } from "@/components/FxRateField";
+import { FxRateField, loadedFxMatches, type FxLoadedFor, type FxSource } from "@/components/FxRateField";
 import { EmojiLine, EmojiList } from "@/components/InfoTip";
 import { FormError, Notice, StatusMessage } from "@/components/Parts";
 import { HoldingPicker, RecordAccountBanner } from "@/components/RecordParts";
@@ -22,7 +22,7 @@ import type { DividendRecord } from "@/types";
 import { confirmDestructive } from "@/utils/confirm";
 import { formatKRWFull } from "@/utils/format";
 import { baseCurrencyOf, findCurrency, formatFxRate, formatMoney, holdingCurrency, isForeignHolding } from "@/utils/money";
-import { decimalInputError, FX_RATE_DECIMALS, newRequestKey, parseDecimalInput, parsePositiveInt, todayString, validateDate } from "@/utils/records";
+import { decimalInputError, FX_RATE_DECIMALS, parseDecimalInput, RequestKeyTracker, parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
 type Errors = { holding?: string; amount?: string; gross?: string; net?: string; date?: string; fxRate?: string; received?: string };
 type SameDayMode = "replace" | "add";
@@ -42,19 +42,24 @@ export default function RecordDividendScreen() {
   const [net, setNet] = useState("");
   const [fxRate, setFxRate] = useState("");
   const [fxSource, setFxSource] = useState<FxSource>("user");
-  // 불러온 환율은 그 날짜·그 통화의 값이다 — 날짜나 종목(통화)이 바뀌면 불러온 값과 출처를 지운다. 직접 적은 값은 남긴다.
-  const clearLoadedFx = () => {
-    if (fxSource === "naver_daily") {
-      setFxRate("");
-      setFxSource("user");
-    }
+  // 불러온 환율이 어느 (통화, 날짜)의 고시인지 — 저장 직전에 지금 값과 다시 대조한다.
+  const [fxLoadedFor, setFxLoadedFor] = useState<FxLoadedFor>(null);
+  const setFx = (next: string, source: FxSource, loadedFor: FxLoadedFor) => {
+    setFxRate(next);
+    setFxSource(source);
+    setFxLoadedFor(source === "naver_daily" ? loadedFor : null);
+  };
+  // 불러온 환율은 그 날짜·그 통화의 값이다 — 날짜가 바뀌면 불러온 값과 출처를 지운다(직접 적은 값은 남긴다).
+  // 통화가 바뀌면 직접 적은 환율도 다른 통화 기준이라 지운다.
+  const clearLoadedFx = (currencyChanged = false) => {
+    if (currencyChanged || fxSource === "naver_daily") setFx("", "user", null);
   };
   const [received, setReceived] = useState("");
   // 같은 종목·같은 날 기록이 있을 때: 덮어쓰기(기존 동작) 또는 새 기록으로 추가(mode "add")
   const [sameDayMode, setSameDayMode] = useState<SameDayMode>("replace");
-  // 같은 저장 시도를 다시 보내도 두 번 들어가지 않도록, 추가 모드의 요청 키는 처음 필요할 때 한 번 만들고
-  // 저장이 성공하거나 화면을 떠날 때(언마운트)까지 유지한다. 재시도·모드 전환마다 새로 만들지 않는다.
-  const requestKey = useRef<string | null>(null);
+  // 같은 날 추가(mode "add")의 요청 키: 마지막으로 보낸 입력과 같으면 같은 키(재시도해도 한 번만 저장), 입력이 바뀌면 새 키,
+  // 저장에 성공하면 지운다. 화면을 떠나면(언마운트) 함께 사라진다.
+  const [keyTracker] = useState(() => new RequestKeyTracker());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Errors>({});
@@ -119,10 +124,10 @@ export default function RecordDividendScreen() {
     void loadRecords();
   }, [loadRecords]);
 
-  const addKey = () => {
+  // inputs: 서버로 보낼 입력 전체(종목·날짜·통화·금액·환율·입금액·메모). 이 값의 직렬화 문자열로 키를 고른다.
+  const addKey = (inputs: Record<string, unknown>) => {
     if (!(hasSameDay && sameDayMode === "add")) return null;
-    if (!requestKey.current) requestKey.current = newRequestKey();
-    return requestKey.current;
+    return keyTracker.keyFor({ accountId: selectedAccountId, ...inputs });
   };
 
   // 세전·세후(·지급일 환율·원화 입금액) 저장. 적은 칸만 보낸다 — 한쪽만 알면 다른 쪽은 비워 둔다(앱이 계산해 채우지 않는다).
@@ -145,6 +150,9 @@ export default function RecordDividendScreen() {
     if (nErr) found.net = nErr;
     const rErr = r ? decimalInputError("지급일 환율", r, FX_RATE_DECIMALS) : null;
     if (rErr) found.fxRate = rErr;
+    else if (r && !loadedFxMatches(fxSource, fxLoadedFor, currencyCode, date)) {
+      found.fxRate = "불러온 환율이 지금 지급일·통화의 값이 아닙니다. 다시 불러오거나 직접 적어주세요.";
+    }
     const kErr = k ? decimalInputError("원화 입금액", k, 0) : null;
     if (kErr) found.received = kErr;
     const dateError = validateDate(date);
@@ -158,7 +166,7 @@ export default function RecordDividendScreen() {
     submitLock.current = true;
     setIsSubmitting(true);
     try {
-      await createDividendBreakdown(session.token, selectedAccountId, {
+      const inputs = {
         holdingId: holding.id,
         date: date.trim(),
         currency: currencyCode,
@@ -166,16 +174,17 @@ export default function RecordDividendScreen() {
         netAmount: n?.ok ? n.value : null,
         payFxRate: r?.ok ? r.value : null,
         receivedKrw: k?.ok ? k.value : null,
-        addRequestKey: addKey(),
-      });
+      };
+      await createDividendBreakdown(session.token, selectedAccountId, { ...inputs, addRequestKey: addKey({ kind: "breakdown", ...inputs }) });
       const shown = n?.ok ? `세후 ${formatMoney(n.value, currencyCode, summary?.currencies, base)}` : g?.ok ? `세전 ${formatMoney(g.value, currencyCode, summary?.currencies, base)}` : "";
       setDone(`${holding.name} 배당 수령 ${shown}을 기록했습니다.`);
       setGross("");
       setNet("");
       setFxRate("");
       setFxSource("user");
+      setFxLoadedFor(null);
       setReceived("");
-      requestKey.current = null;
+      keyTracker.reset();
       notifyPortfolioChanged();
       await loadRecords();
     } catch (err) {
@@ -215,10 +224,11 @@ export default function RecordDividendScreen() {
     submitLock.current = true;
     setIsSubmitting(true);
     try {
-      await createDividend(session.token, selectedAccountId, { holdingId: holding.id, amount: won, date: date.trim(), addRequestKey: addKey() });
+      const inputs = { holdingId: holding.id, amount: won, date: date.trim() };
+      await createDividend(session.token, selectedAccountId, { ...inputs, addRequestKey: addKey({ kind: "amount", ...inputs }) });
       setDone(`${holding.name} 배당 수령 ${formatKRWFull(won)}을 기록했습니다.`);
       setAmount("");
-      requestKey.current = null;
+      keyTracker.reset();
       notifyPortfolioChanged();
       await loadRecords();
     } catch (err) {
@@ -303,7 +313,10 @@ export default function RecordDividendScreen() {
         loaded={summary != null}
         selectedId={holdingId}
         onSelect={(id) => {
-          if (id !== holdingId) clearLoadedFx();
+          if (id !== holdingId) {
+            const next = holdings.find((item) => item.id === id);
+            clearLoadedFx((next ? holdingCurrency(next, base) : base) !== currencyCode);
+          }
           setHoldingId(id);
           clearError("holding");
         }}
@@ -404,7 +417,7 @@ export default function RecordDividendScreen() {
                 token={session?.token ?? null}
                 value={fxRate}
                 source={fxSource}
-                onChange={(t, src) => { setFxRate(t); setFxSource(src); clearError("fxRate"); }}
+                onChange={(t, src, loadedFor) => { setFx(t, src, loadedFor); clearError("fxRate"); }}
                 error={errors.fxRate}
                 onAuthError={handleAuthErrors}
               />

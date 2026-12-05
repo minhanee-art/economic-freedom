@@ -887,7 +887,7 @@ const krwSigned = (n) => (n == null ? "알 수 없음" : `${n > 0 ? "+" : ""}${k
 const usd2 = (dec) => `$${Number(dec).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 let mcAccountId = null;
 let mcInstrumentId = null;
-const MC = { ticker: "E2EUS", quoteCode: "E2EUS.O", name: "E2E미국배당ETF" };
+const MC = { ticker: "E2EUS", quoteCode: "E2EUS.O", name: "E2E미국배당ETF", saved: "E2E미국배당ETF 내이름" };
 
 async function summaryFor(accountId) {
   const res = await apiDirect(`/api/mobile/portfolio-summary?accountId=${accountId}`, { token, accountId });
@@ -970,13 +970,18 @@ if (FOREIGN_ON) {
     await field("종목 검색").fill("E2E미국");
     await visible(page.getByRole("button", { name: new RegExp(`${MC.name}.*선택`) })).first().click();
     assert(searchUrl.includes("include=foreign"), `검색 요청에 include=foreign 없음: ${searchUrl}`);
+    // 종목명만 고쳐도 해외 선택이 풀리지 않는다(국내 경로로 원화 보유가 되지 않게) — 고친 이름은 서버에 함께 보낸다.
+    await field("종목명").fill(MC.saved);
     const post = waitApi("/api/holdings", "POST");
     await button("종목 추가").click();
     const res = await post;
     assert(res.status() === 201, `해외 보유 생성 ${res.status()}`);
     const body = JSON.parse(res.request().postData() ?? "{}");
-    assert(body.instrument_id === mcInstrumentId && body.code === undefined, `보유 생성 본문 ${JSON.stringify(body)}`);
-    await expectText(`${MC.name}(${MC.ticker}, USD)을(를) 0주로 추가했습니다`);
+    assert(body.instrument_id === mcInstrumentId && body.code === undefined && body.name === MC.saved, `보유 생성 본문 ${JSON.stringify(body)}`);
+    await expectText(`${MC.saved}(${MC.ticker}, USD)을(를) 0주로 추가했습니다`);
+    const listed = await apiDirect(`/api/holdings?accountId=${mcAccountId}`, { token, accountId: mcAccountId });
+    const row = listed.data.find((h) => h.code === MC.ticker);
+    assert(row?.instrument_id === mcInstrumentId && row?.currency === "USD", `해외 보유가 원화·instrument 없이 저장됨: ${JSON.stringify(row)}`);
     await page.unroute("**/api/market/search-stocks**");
     await page.unroute("**/api/instruments");
     await shot("mc-foreign-added");
@@ -991,8 +996,10 @@ if (FOREIGN_ON) {
     await field("단가(USD)").fill("100.5");
     const prev = new Date(new Date(`${today}T00:00:00Z`).getTime() - 3 * 86_400_000).toISOString().slice(0, 10);
     // 고시 응답: 오늘 → 200, 그 밖의 날짜 → 404(nearest_previous_date 참고). 네이버는 서버가 읽으므로 앱이 부르는 서버 응답만 가짜로.
+    let slowFx = false;
     await page.route("**/api/fx/rate**", async (route) => {
       if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+      if (slowFx) await new Promise((r) => setTimeout(r, 1500));
       const asked = new URL(route.request().url()).searchParams.get("date");
       if (asked !== today) {
         return route.fulfill({ status: 404, headers: corsHeaders, contentType: "application/json",
@@ -1022,6 +1029,13 @@ if (FOREIGN_ON) {
     await button("그날 고시 불러오기").click();
     await expectText(`${today} 고시 값을 넣었습니다`);
     assert((await fxInput().inputValue()) === "1300.5", "다시 불러온 환율이 칸에 없음");
+    // 조회 중에 직접 고치면 늦게 온 응답이 덮어쓰지 않고 출처는 직접 입력(user)
+    slowFx = true;
+    await button("그날 고시 불러오기").click();
+    await fxInput().fill("1290");
+    await page.waitForTimeout(2500);
+    assert((await fxInput().inputValue()) === "1290", "조회 중 직접 고친 환율이 늦은 응답에 덮어써짐");
+    slowFx = false;
     await page.unroute("**/api/fx/rate**");
     const post = waitApi("/api/purchases", "POST");
     await button("기록 저장").click();
@@ -1030,10 +1044,10 @@ if (FOREIGN_ON) {
     s.notes.push(`POST 본문 ${JSON.stringify(body)} → HTTP ${res.status()}`);
     assert(res.status() === 201, `외화 매수 저장 ${res.status()}`);
     const item = body.items?.[0] ?? {};
-    assert(body.currency === "USD" && item.quantity === "1.23456789" && item.price === "100.5" && item.fxRate === "1300.5" && item.fxSource === "naver_daily", "외화 매수 본문이 기대와 다름");
+    assert(body.currency === "USD" && item.quantity === "1.23456789" && item.price === "100.5" && item.fxRate === "1290" && item.fxSource === "user", "외화 매수 본문이 기대와 다름");
     assert(item.cost === undefined && item.settledKrw === undefined, "앱이 체결금액을 계산해 보냈거나 빈 결제액을 보냄");
     await expectText("1.23456789주 매수 기록을 추가했습니다");
-    await expectText(`${MC.name} 1.23456789주 × $100.50`);
+    await expectText(`${MC.saved} 1.23456789주 × $100.50`);
     await expectText("원화 결제액 모름");
     await shot("mc-foreign-purchase");
     await leaveRecordScreen();
@@ -1129,37 +1143,41 @@ if (FOREIGN_ON) {
     // 같은 날 한 번 더: '새 기록으로 추가'
     await radio("같은 날 기록이 이미 있음 새 기록으로 추가").click();
     await field("세전 배당금(USD)").fill("4");
-    // 첫 시도는 연결 실패로 만들고 다시 누른다 — 요청 키가 재시도마다 바뀌지 않아야 한다(두 번 들어가지 않게).
-    let aborted = null;
+    // 요청 키 규칙: 연결 실패 뒤 같은 입력으로 다시 보내면 같은 키, 입력을 고치면 새 키(고친 값이 재전송으로 묻히지 않게).
+    const aborted = [];
     await page.route("**/api/dividends**", async (route) => {
       const req = route.request();
-      if (req.method() === "POST" && !aborted) {
-        aborted = JSON.parse(req.postData() ?? "{}");
+      if (req.method() === "POST" && aborted.length < 2) {
+        aborted.push(JSON.parse(req.postData() ?? "{}"));
         return route.abort("connectionfailed");
       }
       return route.fallback();
     });
     await button("기록 저장").click();
     await expectText("서버에 연결하지 못했습니다");
-    // 모드를 한 번 바꿨다 되돌려도 같은 폼이면 키는 그대로
+    // 모드를 한 번 바꿨다 되돌려도 입력이 같으면 키는 그대로
     await radio("같은 날 기록이 이미 있음 덮어쓰기").click();
     await radio("같은 날 기록이 이미 있음 새 기록으로 추가").click();
+    await button("기록 저장").click();
+    for (let i = 0; i < 150 && aborted.length < 2; i++) await page.waitForTimeout(100);
+    await expectText("서버에 연결하지 못했습니다");
+    await button("기록 저장").waitFor({ state: "visible", timeout: 15000 });
+    assert(aborted.length === 2 && aborted[0].requestKey && aborted[0].requestKey === aborted[1].requestKey, `같은 입력 재시도에서 키가 바뀜: ${JSON.stringify(aborted.map((a) => a.requestKey))}`);
+    await field("세전 배당금(USD)").fill("4.5");
     const post2 = waitApi("/api/dividends", "POST");
     await button("기록 저장").click();
     const r2 = await post2;
     await page.unroute("**/api/dividends**");
     const b2 = JSON.parse(r2.request().postData() ?? "{}");
-    assert(aborted?.requestKey && aborted.requestKey === b2.requestKey, `재시도에서 requestKey 가 바뀜: ${aborted?.requestKey} → ${b2.requestKey}`);
-    s.notes.push(`2차 본문 ${JSON.stringify(b2)} → HTTP ${r2.status()}`);
-    assert(r2.status() === 201, `같은 날 추가 ${r2.status()}`);
-    assert(b2.mode === "add" && /^[A-Za-z0-9._:-]{1,100}$/.test(b2.requestKey ?? "") && b2.grossAmount === "4" && b2.netAmount === undefined, "같은 날 추가 본문이 다름");
-    await expectText(`${today} · $4.00`);
+    assert(b2.requestKey && b2.requestKey !== aborted[0].requestKey, "입력을 고쳤는데 같은 requestKey 를 다시 씀");
+    assert(b2.mode === "add" && /^[A-Za-z0-9._:-]{1,100}$/.test(b2.requestKey ?? "") && b2.grossAmount === "4.5" && b2.netAmount === undefined, "같은 날 추가 본문이 다름");
+    await expectText(`${today} · $4.50`);
     await expectText(`${today} · $3.21`);
     const list = await apiDirect(`/api/dividends?accountId=${mcAccountId}`, { token, accountId: mcAccountId });
     const mine = list.data.filter((d) => d.date === today);
     assert(mine.length === 2, `같은 날 배당 ${mine.length}건(기대 2)`);
     const grossRow = mine.find((d) => d.basis === "gross");
-    assert(grossRow && grossRow.gross_amount === "4" && grossRow.net_amount === null, `세전만 적은 행의 세후가 채워짐: ${JSON.stringify(grossRow)}`);
+    assert(grossRow && grossRow.gross_amount === "4.5" && grossRow.net_amount === null, `세전만 적은 행의 세후가 채워짐: ${JSON.stringify(grossRow)}`);
     await shot("mc-dividend-breakdown");
     await leaveRecordScreen();
   });

@@ -20,7 +20,7 @@ export default async function PnLPage() {
   const [valuation, purchaseRecords] = await Promise.all([
     // 새 컬럼·환율로 평가 — current_price/total_cost 는 원화 환산값(원화 보유는 원래 값), 배당 amount 도 원화
     loadAccountValuation(userId, accountId, { dividends: true }),
-    sql`SELECT id, user_id, account_id, total_spent, total_value_after, date::text, created_at::text FROM purchase_records WHERE user_id = ${userId} AND account_id = ${accountId} ORDER BY date ASC`,
+    sql`SELECT id, user_id, account_id, total_spent, total_value_after, fx_missing, date::text, created_at::text FROM purchase_records WHERE user_id = ${userId} AND account_id = ${accountId} ORDER BY date ASC`,
   ]);
   const holdings = valuation.holdings.map((h) => h.holding);
   const costBases = valuation.costBases;

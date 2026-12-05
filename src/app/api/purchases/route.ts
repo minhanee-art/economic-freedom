@@ -40,6 +40,7 @@ export async function GET(request: Request) {
 
   const records = await sql`
     SELECT pr.id, pr.user_id, pr.account_id, pr.total_spent, pr.total_value_after,
+           pr.fx_missing,
            pr.date::text AS date, pr.created_at,
            json_agg(json_build_object(
              'id', pi.id, 'record_id', pi.record_id, 'holding_id', pi.holding_id, 'code', pi.code, 'name', pi.name,

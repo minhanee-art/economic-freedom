@@ -233,6 +233,22 @@ test("(a) 외화 보유가 있으면 현재 환율로 환산해 더하고(평가
   valuationData.clearFxFailureGrace();
   const t2 = await valuationTotal();
   assert.deepEqual([t2.value, t2.incomplete], ["372000", true]);
+
+  // 조회 경로가 fx_missing 을 돌려줘 부분 합계를 구분할 수 있다(기존 필드는 그대로, 필드 추가만)
+  await db.pool.query(
+    "INSERT INTO purchase_records (user_id, account_id, date, total_spent, total_value_after) VALUES ($1, $2, '2026-01-02', 1000, 1000)",
+    [U1, ACC]
+  );
+  const listed = await call("매수 기록 조회", purchasesRoute.GET(authRequest("GET", { url: `${URL_BASE}/purchases?limit=10` })), 200);
+  const byDate = new Map((listed.records as Record<string, unknown>[]).map((r) => [String(r.date), r]));
+  assert.deepEqual(
+    ["2026-11-12", "2026-11-13", "2026-01-02"].map((d) => [byDate.get(d)?.fx_missing, byDate.get(d)?.total_value_after]),
+    [[false, "930400"], [true, "372000"], [null, "1000"]], // BIGINT 는 문자열(기존 응답과 같다)
+    "false = 완전, true = 환율 없는 외화 보유를 뺀 부분 합계, null = 기록 안 함(0004 이전)"
+  );
+  const { getPurchaseRecords } = await import("@/lib/queries");
+  const rows = await getPurchaseRecords(U1, 10, 0, ACC);
+  assert.deepEqual(rows.filter((r) => r.date === "2026-11-13").map((r) => r.fx_missing), [true]);
 });
 
 test("(a) 환율 조회 실패여도 저장된 환율이 있으면 그 값으로 환산한다(stored)", { skip }, async () => {

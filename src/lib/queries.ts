@@ -61,6 +61,7 @@ export async function getPurchaseRecords(userId: string, limit = 20, offset = 0,
   const activeAccountId = accountId ?? await getActivePortfolioAccountId(userId);
   const rows = await sql`
     SELECT pr.id, pr.user_id, pr.account_id, pr.total_spent, pr.total_value_after,
+           pr.fx_missing,
            pr.date::text, pr.created_at::text,
            json_agg(json_build_object(
              'id', pi.id, 'record_id', pi.record_id, 'holding_id', pi.holding_id, 'code', pi.code, 'name', pi.name,

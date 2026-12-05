@@ -135,6 +135,8 @@ export function intlCurrencySupported(probeCurrency: CurrencyInfo): boolean {
     supported = false;
   }
   intlState = { supported };
+  // 화면 확인·E2E 용 표시(어느 경로로 그렸는지). 동작에는 영향이 없다.
+  (globalThis as { __MC_MONEY_FORMAT_PATH?: string }).__MC_MONEY_FORMAT_PATH = supported ? "intl" : "fallback";
   return supported;
 }
 

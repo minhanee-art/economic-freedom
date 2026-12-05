@@ -7,6 +7,8 @@
 //   E2E_DIRECT_API_URL  Next 서버 직접 주소(CORS 확인·데이터 준비용, 예: http://127.0.0.1:3461)
 //   E2E_OUT             스크린샷·결과 JSON 저장 경로 (기본: mobile/e2e/artifacts — .gitignore 처리됨)
 //   PLAYWRIGHT_DIR      playwright 패키지가 설치된 디렉터리(node_modules 의 부모). 저장소에 넣지 않고 임시 설치해 쓴다.
+//   E2E_FOREIGN_WRITES  "1" 이면 서버를 외화 입력 플래그 ON 으로 띄운 것으로 보고 다중 통화 외화 단계를 더 돈다(run.sh 가 넘긴다).
+//   E2E_DB_URL          외화 단계의 데이터 준비(해외 종목 마스터·환율 한 줄)용 일회용 로컬 DB 주소(run.sh 가 넘긴다, localhost 만).
 //
 // 결과: 단계별 통과/실패와 콘솔 오류·실패한 요청을 표준 출력과 $E2E_OUT/results.json 에 남긴다.
 // 하나라도 실패하면 종료 코드 1.
@@ -872,6 +874,287 @@ await step("연금 탭: 명의자별 세액공제 블록과 '제외된 계좌' �
   }
   await shot("retirement-owner-credit");
 });
+
+// ── 다중 통화(앱 화면 2) ──────────────────────────────────
+// (1) 원화만 있는 계정: 위의 기존 단계가 그대로 통과하고, 다중 통화 표시(표시 통화 전환·손익 3분할)가 보이지 않는다.
+// (2)~(4) 외화: 서버를 FOREIGN_WRITES_ENABLED=1 로 띄웠을 때만(E2E_FOREIGN_WRITES=1). 네이버·환율 응답은 page.route 로 가짜,
+//         저장은 실제 로컬 서버. 해외 종목 마스터·환율 한 줄은 DB 에 직접 넣는다(E2E_DB_URL — run.sh 가 일회용 컨테이너 주소를 준다).
+const FOREIGN_ON = process.env.E2E_FOREIGN_WRITES === "1";
+const corsHeaders = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,OPTIONS" };
+const field = (label) => visible(page.getByLabel(label, { exact: true })).first();
+const krwFull = (n) => `${n < 0 ? "-" : ""}${Math.round(Math.abs(n)).toLocaleString("ko-KR")}원`;
+const krwSigned = (n) => (n == null ? "알 수 없음" : `${n > 0 ? "+" : ""}${krwFull(n)}`);
+const usd2 = (dec) => `$${Number(dec).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+let mcAccountId = null;
+let mcInstrumentId = null;
+const MC = { ticker: "E2EUS", quoteCode: "E2EUS.O", name: "E2E미국배당ETF" };
+
+async function summaryFor(accountId) {
+  const res = await apiDirect(`/api/mobile/portfolio-summary?accountId=${accountId}`, { token, accountId });
+  assert(res.status === 200, `요약 ${res.status}`);
+  return res.data;
+}
+
+await step("다중 통화(1): 원화만 있는 계정은 표시 통화 전환·손익 3분할이 보이지 않음", async (s) => {
+  const summary = await summaryFor(firstAccountId);
+  s.notes.push(`서버 foreignWritesEnabled=${summary.foreignWritesEnabled}, baseCurrency=${summary.baseCurrency}, 통화 ${JSON.stringify(summary.currencies)}`);
+  assert(summary.holdings.every((h) => (h.currencyCode ?? summary.baseCurrency) === summary.baseCurrency), "원화 계정에 외화 보유가 있음");
+  await openTab("자산");
+  const mine = radio(/내 계좌/);
+  if ((await mine.getAttribute("aria-selected")) !== "true") await mine.click();
+  await expectText("테스트배당ETF");
+  for (const hidden of ["표시 통화", "환율 손익", "수수료·기타", "일부 자산 환율 없음"]) {
+    assert((await visible(page.getByText(hidden)).count()) === 0, `원화 계정 자산 탭에 '${hidden}'가 보임`);
+  }
+  await openTab("홈");
+  await expectText("총 평가금액");
+  for (const hidden of ["주가 손익", "환율 손익"]) {
+    assert((await visible(page.getByText(hidden)).count()) === 0, `원화 계정 홈에 '${hidden}'가 보임`);
+  }
+  await shot("mc-krw-only-home");
+});
+
+if (FOREIGN_ON) {
+  await step("다중 통화 데이터 준비: 해외 종목 마스터·환율(DB), 해외 계좌(API)", async (s) => {
+    assert(process.env.E2E_DB_URL, "E2E_DB_URL 없음");
+    const dbHost = new URL(process.env.E2E_DB_URL).hostname;
+    assert(["localhost", "127.0.0.1"].includes(dbHost), `로컬 DB 만 허용: ${dbHost}`);
+    const pg = createRequire(path.join(here, "..", "..", "package.json"))("pg");
+    const client = new pg.Client({ connectionString: process.env.E2E_DB_URL });
+    await client.connect();
+    try {
+      const inst = await client.query(
+        `INSERT INTO instruments (ticker, quote_source, quote_code, market, nation_code, currency_code, name, asset_type)
+         VALUES ($1, 'naver', $2, 'NASDAQ', 'USA', 'USD', $3, 'etf')
+         ON CONFLICT (quote_source, quote_code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+        [MC.ticker, MC.quoteCode, MC.name]
+      );
+      mcInstrumentId = inst.rows[0].id;
+      // 환율 조회가 막혀 있어도 평가할 수 있게 저장된 고시 한 줄(3일 전)을 둔다. 네트워크가 되면 서버가 최신 값을 쓴다.
+      await client.query(
+        `INSERT INTO fx_rates (base_currency, quote_currency, rate, quoted_rate, quoted_unit, rate_kind, source, rate_date)
+         VALUES ('USD', 'KRW', 1350, 1350, 1, 'base_rate', 'naver_hana', (now() AT TIME ZONE 'Asia/Seoul')::date - 3)
+         ON CONFLICT DO NOTHING`
+      );
+    } finally {
+      await client.end();
+    }
+    const created = await apiDirect("/api/accounts", { method: "POST", token, body: { name: "해외 계좌", ownerType: "self" } });
+    assert(created.status === 201, `계좌 추가 ${created.status}`);
+    mcAccountId = created.data.account.id;
+    const cfg = await apiDirect("/api/config", { token });
+    assert(cfg.data?.foreign_writes_enabled === true, `서버 플래그가 꺼져 있음: ${JSON.stringify(cfg.data)}`);
+    s.notes.push(`instrument=${mcInstrumentId}, 해외 계좌=${mcAccountId}`);
+  });
+
+  await step("다중 통화: 해외 종목 추가(검색 include=foreign → 등록 → 0주)", async (s) => {
+    await page.reload({ waitUntil: "networkidle" });
+    await openTab("자산");
+    await radio(/해외 계좌/).click();
+    await expectText("아직 종목이 없습니다");
+    let searchUrl = "";
+    await page.route("**/api/market/search-stocks**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+      searchUrl = route.request().url();
+      const items = [{ code: MC.ticker, name: MC.name, market: "NASDAQ", kind: "etf", price: null, category: "", quoteCode: MC.quoteCode, nationCode: "USA" }];
+      return route.fulfill({ status: 200, headers: corsHeaders, contentType: "application/json", body: JSON.stringify({ items }) });
+    });
+    // 등록 API 는 서버가 네이버로 다시 확인한다 — 그 응답만 가짜로(시드한 종목 마스터 id 를 돌려준다). 보유 생성은 실제 서버.
+    await page.route("**/api/instruments", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+      const body = { instrument: { id: mcInstrumentId, ticker: MC.ticker, quoteSource: "naver", quoteCode: MC.quoteCode, market: "NASDAQ", nationCode: "USA", currency: "USD", name: MC.name, assetType: "etf" } };
+      return route.fulfill({ status: 201, headers: corsHeaders, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await button("종목 추가").click();
+    await expectText("추가할 계좌");
+    await field("종목 검색").fill("E2E미국");
+    await visible(page.getByRole("button", { name: new RegExp(`${MC.name}.*선택`) })).first().click();
+    assert(searchUrl.includes("include=foreign"), `검색 요청에 include=foreign 없음: ${searchUrl}`);
+    const post = waitApi("/api/holdings", "POST");
+    await button("종목 추가").click();
+    const res = await post;
+    assert(res.status() === 201, `해외 보유 생성 ${res.status()}`);
+    const body = JSON.parse(res.request().postData() ?? "{}");
+    assert(body.instrument_id === mcInstrumentId && body.code === undefined, `보유 생성 본문 ${JSON.stringify(body)}`);
+    await expectText(`${MC.name}(${MC.ticker}, USD)을(를) 0주로 추가했습니다`);
+    await page.unroute("**/api/market/search-stocks**");
+    await page.unroute("**/api/instruments");
+    await shot("mc-foreign-added");
+  });
+
+  await step("다중 통화(3): 외화 매수 — 소수 수량, 그날 고시 404 는 참고만(자동 입력 없음), 불러오기 성공 시 채움", async (s) => {
+    await visible(page.getByRole("button", { name: "이 종목의 매수 기록 추가", exact: true })).first().click();
+    await expectText("이미 한 거래를 기록합니다");
+    await field("단가(USD)").waitFor({ state: "visible", timeout: 30000 });
+    assert((await visible(page.getByText("기록 금액")).count()) === 0, "외화 매수에 앱 계산 금액이 보임");
+    await field("수량(주)").fill("1.23456789");
+    await field("단가(USD)").fill("100.5");
+    const prev = new Date(new Date(`${today}T00:00:00Z`).getTime() - 3 * 86_400_000).toISOString().slice(0, 10);
+    let fxCalls = 0;
+    await page.route("**/api/fx/rate**", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+      fxCalls += 1;
+      if (fxCalls === 1) {
+        return route.fulfill({ status: 404, headers: corsHeaders, contentType: "application/json",
+          body: JSON.stringify({ error: "고시 없음", code: "no_quote", date: today, nearest_previous_date: prev }) });
+      }
+      return route.fulfill({ status: 200, headers: corsHeaders, contentType: "application/json",
+        body: JSON.stringify({ base: "USD", quote: "KRW", rate: "1300.5", rate_date: today, status: "historical", provisional: false }) });
+    });
+    await button("그날 고시 불러오기").click();
+    await expectText(`가장 가까운 이전 고시일은 ${prev}입니다`);
+    assert((await field("거래 당시 환율(원)").inputValue()) === "", "404 인데 환율 칸이 채워짐(자동 입력 금지)");
+    await shot("mc-fx-404-reference");
+    await button("그날 고시 불러오기").click();
+    await expectText(`${today} 고시 값을 넣었습니다`);
+    assert((await field("거래 당시 환율(원)").inputValue()) === "1300.5", "불러온 환율이 칸에 없음");
+    await page.unroute("**/api/fx/rate**");
+    const post = waitApi("/api/purchases", "POST");
+    await button("기록 저장").click();
+    const res = await post;
+    const body = JSON.parse(res.request().postData() ?? "{}");
+    s.notes.push(`POST 본문 ${JSON.stringify(body)} → HTTP ${res.status()}`);
+    assert(res.status() === 201, `외화 매수 저장 ${res.status()}`);
+    const item = body.items?.[0] ?? {};
+    assert(body.currency === "USD" && item.quantity === "1.23456789" && item.price === "100.5" && item.fxRate === "1300.5" && item.fxSource === "naver_daily", "외화 매수 본문이 기대와 다름");
+    assert(item.cost === undefined && item.settledKrw === undefined, "앱이 체결금액을 계산해 보냈거나 빈 결제액을 보냄");
+    await expectText("1.23456789주 매수 기록을 추가했습니다");
+    await expectText(`${MC.name} 1.23456789주 × $100.50`);
+    await expectText("원화 결제액 모름");
+    await shot("mc-foreign-purchase");
+    await leaveRecordScreen();
+  });
+
+  await step("다중 통화(2): USD 보유 — 원화 기본 표시, 원본 통화 전환, 손익 3분할(서버 값)·'알 수 없음'", async (s) => {
+    const summary = await summaryFor(mcAccountId);
+    const h = summary.holdings.find((x) => x.code === MC.ticker);
+    assert(h, "요약에 해외 보유 없음");
+    s.notes.push(`서버: currency=${h.currencyCode} sharesDec=${h.sharesDec} valueOrig=${h.currentValueOriginal} value=${h.currentValue} price=${h.pricePnL} fx=${h.fxPnL} fee=${h.feeOtherPnL} fxStatus=${h.fxStatus} included=${h.valuationIncluded}`);
+    assert(h.currencyCode === "USD" && h.sharesDec === "1.23456789", "보유 원본 값이 기대와 다름");
+    assert(h.feeOtherPnL === null, "결제액을 적지 않았는데 수수료·기타가 null 이 아님");
+    await openTab("자산");
+    await expectText(MC.name);
+    await expectText("표시 통화");
+    await expectText(h.valuationIncluded ? krwFull(h.currentValue) : "환율 없음");
+    await expectText(`주가 ${krwSigned(h.pricePnL)}`);
+    await expectText(`환율 ${krwSigned(h.fxPnL)}`);
+    await expectText("수수료·기타 알 수 없음");
+    await expectText("1.23456789주 · 현재가 $100.50");
+    await expectText(/환율 없음|1 USD = [\d,.]+원/);
+    await shot("mc-holdings-base");
+    await radio("표시 통화 원본 통화").click();
+    await expectText(usd2(h.currentValueOriginal));
+    const path1 = await page.evaluate(() => globalThis.__MC_MONEY_FORMAT_PATH ?? "unknown");
+    await shot("mc-holdings-original");
+    // 대체 경로(Intl 통화 형식이 없는 엔진)도 같은 표기인지: 강제로 켜고 다시 그린다.
+    await page.evaluate(() => { globalThis.__MC_FORCE_MONEY_FALLBACK = true; });
+    await radio("표시 통화 원화").click();
+    await radio("표시 통화 원본 통화").click();
+    await expectText(usd2(h.currentValueOriginal));
+    await expectText("1.23456789주 · 현재가 $100.50");
+    await page.evaluate(() => { globalThis.__MC_FORCE_MONEY_FALLBACK = false; });
+    s.notes.push(`금액 표기 경로: 기본=${path1}, 강제 대체 경로에서도 같은 표기 확인`);
+    await radio("표시 통화 원화").click();
+    // 홈: 손익 3분할(합계)
+    await openTab("홈");
+    await expectText("주가 손익");
+    await expectText("환율 손익");
+    await expectText(krwSigned(summary.totalPricePnL));
+    await expectText("알 수 없음"); // 수수료·기타 합계(결제액 모름)
+    assert(summary.totalFeeOtherPnL === null, `수수료·기타 합계가 null 이 아님: ${summary.totalFeeOtherPnL}`);
+    await shot("mc-home-breakdown");
+  });
+
+  await step("다중 통화: 환율이 없으면 '환율 없음'·'일부 자산 환율 없음'(요약 응답을 바꿔 확인)", async () => {
+    const pattern = "**/api/mobile/portfolio-summary**";
+    await page.route(pattern, async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+      const res = await route.fetch();
+      const data = await res.json();
+      for (const h of data.holdings ?? []) {
+        if (h.currencyCode && h.currencyCode !== data.baseCurrency) Object.assign(h, { fxStatus: "unavailable", fxRate: null, valuationIncluded: false, currentValue: 0, pricePnL: null, fxPnL: null });
+      }
+      Object.assign(data, { valuationIncomplete: true, excludedHoldingCount: 1, totalPricePnL: null, totalFxPnL: null });
+      return route.fulfill({ response: res, headers: { ...res.headers(), ...corsHeaders }, body: JSON.stringify(data) });
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    await openTab("자산");
+    await expectText(MC.name);
+    await expectText("일부 자산 환율 없음");
+    await expectText("환율 없음", 30000, true);
+    await expectText("주가 알 수 없음");
+    await shot("mc-fx-unavailable");
+    await page.unroute(pattern);
+    await page.reload({ waitUntil: "networkidle" });
+  });
+
+  await step("다중 통화(4): 배당 세전/세후 — 세후만 적으면 세전은 비움, 같은 날 '새 기록으로 추가'(mode add + requestKey)", async (s) => {
+    await openTab("배당");
+    await expectText("예상 연 배당");
+    await button("배당 수령 기록 추가").click();
+    await expectText("이미 받은 배당을 기록합니다");
+    await radio(new RegExp(MC.name)).click();
+    await field("세후 배당금(USD)").waitFor({ state: "visible", timeout: 30000 });
+    assert((await visible(page.getByText("분배금 자동 조회")).count()) === 0, "해외 종목에 국내 분배금 자동 조회가 보임");
+    await field("세후 배당금(USD)").fill("3.21");
+    const post1 = waitApi("/api/dividends", "POST");
+    await button("기록 저장").click();
+    const r1 = await post1;
+    const b1 = JSON.parse(r1.request().postData() ?? "{}");
+    s.notes.push(`1차 본문 ${JSON.stringify(b1)} → HTTP ${r1.status()}`);
+    assert(r1.status() === 201, `배당 저장 ${r1.status()}`);
+    assert(b1.currency === "USD" && b1.netAmount === "3.21" && b1.grossAmount === undefined && b1.mode === undefined, "세후만 적었는데 본문이 다름");
+    await expectText(`${today} · $3.21`);
+    await expectText(/세후 · (원화 약 [\d,]+원|원화 금액 알 수 없음)/);
+    // 같은 날 한 번 더: '새 기록으로 추가'
+    await radio("같은 날 기록이 이미 있음 새 기록으로 추가").click();
+    await field("세전 배당금(USD)").fill("4");
+    const post2 = waitApi("/api/dividends", "POST");
+    await button("기록 저장").click();
+    const r2 = await post2;
+    const b2 = JSON.parse(r2.request().postData() ?? "{}");
+    s.notes.push(`2차 본문 ${JSON.stringify(b2)} → HTTP ${r2.status()}`);
+    assert(r2.status() === 201, `같은 날 추가 ${r2.status()}`);
+    assert(b2.mode === "add" && /^[A-Za-z0-9._:-]{1,100}$/.test(b2.requestKey ?? "") && b2.grossAmount === "4" && b2.netAmount === undefined, "같은 날 추가 본문이 다름");
+    await expectText(`${today} · $4.00`);
+    await expectText(`${today} · $3.21`);
+    const list = await apiDirect(`/api/dividends?accountId=${mcAccountId}`, { token, accountId: mcAccountId });
+    const mine = list.data.filter((d) => d.date === today);
+    assert(mine.length === 2, `같은 날 배당 ${mine.length}건(기대 2)`);
+    const grossRow = mine.find((d) => d.basis === "gross");
+    assert(grossRow && grossRow.gross_amount === "4" && grossRow.net_amount === null, `세전만 적은 행의 세후가 채워짐: ${JSON.stringify(grossRow)}`);
+    await shot("mc-dividend-breakdown");
+    await leaveRecordScreen();
+  });
+
+  await step("다중 통화: 서버 플래그가 꺼지면 외화 입력이 보이지 않음(요약 응답의 플래그만 바꿔 확인)", async () => {
+    const pattern = "**/api/mobile/portfolio-summary**";
+    await page.route(pattern, async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: corsHeaders });
+      const res = await route.fetch();
+      const data = await res.json();
+      data.foreignWritesEnabled = false;
+      return route.fulfill({ response: res, headers: { ...res.headers(), ...corsHeaders }, body: JSON.stringify(data) });
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    await openTab("자산");
+    await expectText(MC.name);
+    await button("매수 기록 추가").click();
+    await expectText("이미 한 거래를 기록합니다");
+    await radio(new RegExp(MC.name)).click();
+    await expectText("해외 종목 입력이 아직 열리지 않았습니다");
+    assert((await visible(page.getByLabel("단가(USD)", { exact: true })).count()) === 0, "플래그가 꺼졌는데 외화 단가 칸이 보임");
+    assert((await visible(page.getByRole("button", { name: "기록 저장", exact: true })).count()) === 0, "플래그가 꺼졌는데 저장 버튼이 보임");
+    await shot("mc-flag-off");
+    await leaveRecordScreen();
+    await page.unroute(pattern);
+    // 다음 단계는 내 계좌에서
+    await page.reload({ waitUntil: "networkidle" });
+    await openTab("홈");
+    await radio(/내 계좌/).click();
+    await expectText("총 평가금액");
+  });
+}
 
 await step("비밀번호 변경 후에도 로그인 상태 유지", async (s) => {
   await openTab("설정");

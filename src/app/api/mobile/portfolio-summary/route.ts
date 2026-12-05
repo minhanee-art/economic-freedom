@@ -104,7 +104,7 @@ export async function GET(request: Request) {
       fxPnL: item.fx_pnl_krw ?? null,
       /** 수수료·기타(원, +면 비용). null = 알 수 없음 */
       feeOtherPnL: item.fee_other_krw ?? null,
-      /** 원화 원가를 정한 방법: original | settled(실제 결제액 합) | current_fx(원본 원가 × 현재 환율) | null */
+      /** 원화 원가를 정한 방법: original | settled(실제 결제액 합) | trade_fx(거래 당시 환율 원가) | current_fx(원본 원가 × 현재 환율) | null */
       costKrwBasis: item.valuation?.cost_krw_basis ?? null,
       fxRate: item.valuation?.fx_rate ?? null,
       fxStatus: item.valuation?.fx_status ?? "base",

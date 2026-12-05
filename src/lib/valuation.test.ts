@@ -86,10 +86,32 @@ test("USD + 결제액은 있고 거래 환율 원가가 없으면 환율 손익�
   assert.equal(toHoldingValuationFields(v).cost_at_trade_fx_krw, null);
 });
 
-test("USD + 거래 환율 원가는 있고 결제액이 없으면 환율 손익은 계산, 수수료·기타는 null", () => {
+test("USD + 거래 환율 원가는 있고 결제액이 없으면 원가 = Cb(trade_fx), 손익 = 주가 + 환율, 수수료·기타는 null", () => {
   const v = valueHolding(usdNoSettled, fresh);
+  assert.equal(v.costBaseBasis, "trade_fx");
+  assert.equal(v.costBase!.toFixed(), "317000");
   assert.equal(v.fxPnlBase!.toFixed(), "8000");
   assert.equal(v.feeOtherBase, null);
+  assert.equal(v.pnlBase!.toFixed(), "73812.5"); // 65812.5 + 8000
+  assert.equal(toHoldingValuationFields(v).cost_krw_basis, "trade_fx");
+});
+
+test("네 경우(원화 / K 있음 / Cb 만 / 둘 다 없음) 모두 합계 손익 = 알려진 분리 손익의 합", () => {
+  const cases: [string, HoldingValuationInput, FxSnapshot | undefined, string][] = [
+    ["원화", krw, undefined, "original"],
+    ["K 있음", usdSettled, fresh, "settled"],
+    ["Cb 만", usdNoSettled, fresh, "trade_fx"],
+    ["둘 다 없음", { ...usdNoSettled, costAtTradeFxBase: null }, fresh, "current_fx"],
+  ];
+  for (const [name, input, fx, basis] of cases) {
+    const v = valueHolding(input, fx);
+    assert.equal(v.costBaseBasis, basis, name);
+    const split = v.pricePnlBase!.plus(v.fxPnlBase ?? 0).minus(v.feeOtherBase ?? 0);
+    assert.equal(v.pnlBase!.toFixed(), split.toFixed(), name);
+    assert.equal(v.pnlBase!.toFixed(), v.marketValueBase!.minus(v.costBase!).toFixed(), name);
+  }
+  const t = summarizeValuations(cases.map(([, input, fx]) => valueHolding(input, fx)));
+  assert.equal(t.pnlBase.toFixed(), t.marketValueBase.minus(t.costBase).toFixed());
 });
 
 test("원화 보유: 수수료·기타 0(원가가 수수료 포함 금액), 거래 환율 원가 = 원가", () => {

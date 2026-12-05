@@ -74,8 +74,11 @@ export type HoldingValuationInput = {
   costAtTradeFxBase?: DecimalInput | null;
 };
 
-/** 기준 통화 원가를 어떻게 정했는지: original = 같은 통화, settled = 실제 결제액 합, current_fx = 원본 원가 × 현재 환율 */
-export type CostBaseBasis = "original" | "settled" | "current_fx";
+/**
+ * 기준 통화 원가를 어떻게 정했는지: original = 같은 통화, settled = 실제 결제액 합(K),
+ * trade_fx = 거래 당시 환율 원가(Cb, K 가 없을 때), current_fx = 원본 원가 × 현재 환율(K·Cb 모두 없을 때)
+ */
+export type CostBaseBasis = "original" | "settled" | "trade_fx" | "current_fx";
 
 export type HoldingValuation = {
   currencyCode: string;
@@ -124,7 +127,8 @@ const ONE = new Dec(1);
  * 보유 하나를 평가한다.
  * - 같은 통화: R = 1, 원가 = C, 주가 손익 = q·P − C, 환율 손익 = 0, 수수료·기타 = 0.
  * - 외화 + 환율 있음: 주가 손익 = (q·P − C)·R, 환율 손익 = C·R − Cb(Cb 없으면 null), 수수료·기타 = K − Cb(K 또는 Cb 없으면 null).
- *   원가는 K 가 있으면 K, 없으면 C·R(현재 환율). 따라서 K 가 있으면 손익 = 주가 + 환율 − 수수료·기타.
+ *   원가는 K → Cb → C·R(현재 환율) 순. 따라서 K 가 있으면 손익 = 주가 + 환율 − 수수료·기타,
+ *   K 없이 Cb 만 있으면 손익 = 주가 + 환율(수수료·기타 null), 둘 다 없으면 손익 = 주가(환율·수수료·기타 null).
  *   (money.ts splitPnl 과 같은 식이다.)
  * - 외화 + 환율 없음: 기준 통화 값은 모두 null, 합계에서 뺀다.
  */
@@ -201,6 +205,9 @@ export function valueHolding(
   } else if (settledBase !== null) {
     costBase = settledBase;
     costBaseBasis = "settled";
+  } else if (costAtTradeFxBase !== null) {
+    costBase = costAtTradeFxBase;
+    costBaseBasis = "trade_fx";
   } else {
     costBase = costOriginal.times(rate);
     costBaseBasis = "current_fx";

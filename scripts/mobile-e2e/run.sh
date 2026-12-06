@@ -4,7 +4,8 @@
 #   ./scripts/mobile-e2e/run.sh
 #
 # 하는 일 (모두 로컬, 운영 DB·운영 서버에는 요청하지 않는다):
-#   1. 일회용 Docker Postgres(postgres:16)를 띄우고 neon-schema.sql 을 적용한다.
+#   1. 일회용 Docker Postgres(postgres:16)를 띄우고 새 DB 절차(scripts/schema/base.sql + scripts/migrate.mjs up,
+#      scripts/schema/bootstrap.mjs)로 최종 스키마를 만든다(이력 schema_migrations 가 남는다).
 #   2. Next.js 개발 서버를 더미 환경변수로 띄운다(.env.local 을 읽지 않도록 env -i 로 격리).
 #      서버는 Neon HTTP 드라이버라 로컬 Postgres 에 직접 붙지 못한다 → neon-pg-shim.mjs 를
 #      NODE_OPTIONS=--import 로 주입해 드라이버의 fetch 를 pg 로 실행한다(앱 코드는 그대로).
@@ -22,7 +23,7 @@
 #                 PLAYWRIGHT_DIR, PLAYWRIGHT_VERSION(1.60.0), E2E_KEEP_UP=1(테스트 뒤 서버를 남겨 두고 Enter 로 정리)
 #                 E2E_SCRIPT(mobile/e2e/ 아래에서 실행할 스크립트, 기본 smoke.mjs. 스토어 스크린샷: screenshots.mjs — 출력 위치는 E2E_SCREENSHOT_DIR)
 #                 E2E_FOREIGN_WRITES=1(서버를 FOREIGN_WRITES_ENABLED=1 로 띄우고 smoke.mjs 의 다중 통화 외화 단계를 함께 돈다.
-#                   neon-schema.sql 에 마이그레이션 0003 이 들어 있어 플래그만 켜면 외화 입력이 열린다)
+#                   1번에서 마이그레이션 0003 까지 적용되므로 플래그만 켜면 외화 입력이 열린다)
 #                 E2E_CONTAINER(컨테이너 이름, 기본 pension-mobile-e2e-<pid>) — 여러 작업이 동시에 돌 때 이름·포트를 겹치지 않게 준다
 set -euo pipefail
 
@@ -81,11 +82,12 @@ echo "▶ 1/5 Postgres ($CONTAINER, 127.0.0.1:$DB_PORT)"
 docker run -d --rm --name "$CONTAINER" -e POSTGRES_PASSWORD="$DB_PASS" -e POSTGRES_DB="$DB_NAME" \
   -p "127.0.0.1:${DB_PORT}:5432" postgres:16 >/dev/null
 for _ in $(seq 1 60); do
-  docker exec "$CONTAINER" pg_isready -U postgres -d "$DB_NAME" >/dev/null 2>&1 && break
+  # 초기화 중의 임시 서버는 소켓만 받는다 — -h 127.0.0.1 로 최종 서버가 뜬 것을 기다린다.
+  docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres -d "$DB_NAME" >/dev/null 2>&1 && break
   sleep 1
 done
-sleep 2 # 초기화 중 재시작 대기
-docker exec -i "$CONTAINER" psql -U postgres -d "$DB_NAME" -v ON_ERROR_STOP=1 -q < "$ROOT/neon-schema.sql" 2>&1 | grep -v NOTICE || true
+E2E_DB_URL="postgres://postgres:${DB_PASS}@127.0.0.1:${DB_PORT}/${DB_NAME}" \
+  node "$ROOT/scripts/schema/bootstrap.mjs" --database-url-env E2E_DB_URL | tail -2
 
 echo "▶ 2/5 Next.js 개발 서버 (127.0.0.1:$NEXT_PORT, 더미 환경변수)"
 (

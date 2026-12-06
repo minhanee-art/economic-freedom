@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // 마이그레이션 0001 전후 비교 검사.
+// ※ 0001~0004 전용으로 고정한 도구다(scripts/verify-migration.sh 와 함께). 옛 INTEGER 컬럼·동기화 트리거가 있다고 가정하므로
+//   0005 이후(옛 컬럼 정리) 스키마에는 쓰지 않는다.
 //
 //   capture      --database-url <URL> --out before.json   마이그레이션 전 기준값 기록(읽기 전용)
 //   check        --database-url <URL> --before before.json --expect applied|reverted

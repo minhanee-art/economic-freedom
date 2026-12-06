@@ -3,14 +3,20 @@
 #
 #   ./scripts/verify-migration/old-code-new-schema.sh
 #
-# BASE_REF(기본 origin/main)를 임시 git worktree 로 꺼내고, 그 안의 neon-schema.sql 만 이 브랜치의 것(0001 포함)으로
+# BASE_REF(기본 origin/main)를 임시 git worktree 로 꺼내고, 그 안의 neon-schema.sql 만 SCHEMA_REF 의 것(0001~0004 포함)으로
 # 바꾼 뒤, 옛 코드의 DB 통합 테스트(src/test/*.db.test.ts)를 일회용 Docker Postgres 에서 하나씩 모두 돌린다.
+#
+# ※ 0001~0004 전용으로 고정한 도구다. 옛 코드의 테스트는 neon-schema.sql 을 "두 번 실행해도 안전한 이어 붙인 본문"으로
+#   여러 번 적용한다. 지금 neon-schema.sql 은 빈 DB 전용 생성물(scripts/schema/snapshot.mjs)이라 그렇게 쓸 수 없으므로,
+#   마지막으로 손으로 이어 붙여 관리하던 판(SCHEMA_REF, 기본 efda4c4 = 0001~0004 본문)을 꺼내 쓴다.
 # 한 파일이 실패해도 멈추지 않고 끝까지 돌린 뒤 파일별 결과를 요약한다. 임시 worktree·컨테이너는 끝나면 지운다.
 # node_modules 는 이 작업 트리의 것을 심볼릭 링크로 쓴다(의존성은 decimal.js 추가 외에 같다).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BASE_REF="${BASE_REF:-origin/main}"
+# neon-schema.sql 이 생성물로 바뀌기 직전 커밋 — 0001~0004 본문을 이어 붙인 마지막 판
+SCHEMA_REF="${SCHEMA_REF:-efda4c40351481cb9d09efece110bd8e53759d48}"
 CONTAINER="${CONTAINER:-pension-old-code-new-schema}"
 PORT="${PORT:-55443}"
 DB_NAME="pension_test"
@@ -27,9 +33,9 @@ cleanup() {
 trap cleanup EXIT
 
 git -C "$ROOT" worktree add --detach --quiet "$WT" "$BASE_REF"
-cp "$ROOT/neon-schema.sql" "$WT/neon-schema.sql"
+git -C "$ROOT" show "$SCHEMA_REF:neon-schema.sql" > "$WT/neon-schema.sql"
 ln -s "$ROOT/node_modules" "$WT/node_modules"
-echo "옛 코드: $BASE_REF ($(git -C "$WT" rev-parse --short HEAD)), 스키마: 이 브랜치의 neon-schema.sql ($(git -C "$ROOT" rev-parse --short HEAD))"
+echo "옛 코드: $BASE_REF ($(git -C "$WT" rev-parse --short HEAD)), 스키마: $SCHEMA_REF:neon-schema.sql (0001~0004 이어 붙인 판)"
 
 docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
 docker run -d --rm --name "$CONTAINER" -e POSTGRES_PASSWORD="$DB_PASS" -e POSTGRES_DB="$DB_NAME" \

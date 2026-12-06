@@ -28,6 +28,13 @@ export interface Holding {
   created_at: string;
   updated_at: string;
   /**
+   * getHoldings(설정·비교·기록·시장 화면용)가 채운다. 통화 코드가 기준 통화(KRW)가 아니면 외화 보유이고,
+   * 이때 current_price·shares 는 0 이다(옛 컬럼이 null) — 실제 값은 shares_dec·current_price_dec(원본 통화, Decimal 문자열).
+   */
+  currency_code?: string;
+  shares_dec?: string | null;
+  current_price_dec?: string | null;
+  /**
    * 서버 평가 결과(다중 통화, src/lib/valuation-data.ts 가 채운다). 있으면 current_price 는 기준 통화(원) 환산 단가이고,
    * 원본 통화 값·환율 손익 등은 여기 있다. 직접 DB 에서 읽은 행에는 없다.
    */

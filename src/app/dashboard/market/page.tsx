@@ -15,7 +15,7 @@ export default async function MarketPage() {
   const holdings = await getHoldings(session.userId).catch(() => []);
   return (
     <MarketClient
-      holdings={holdings.map((h) => ({ id: h.id, code: h.code, name: h.name, shares: h.shares, currentPrice: Number(h.current_price) }))}
+      holdings={holdings.map((h) => ({ id: h.id, code: h.code, name: h.name, shares: h.shares, currentPrice: Number(h.current_price), currencyCode: h.currency_code ?? null, sharesDec: h.shares_dec ?? null, currentPriceDec: h.current_price_dec ?? null }))}
     />
   );
 }

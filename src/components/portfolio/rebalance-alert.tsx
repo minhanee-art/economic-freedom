@@ -485,9 +485,12 @@ export function RebalanceAlert({
     );
   }
 
+  // 목표 비중이 하나도 없으면(설정 합계 0%) 테마 비교 자체가 없다 — "3%p 이내"라고 말하지 않는다
   const headerSummary = categoryAlerts.length > 0
     ? `목표와 3%p 이상 차이 나는 테마 ${categoryAlerts.length}개`
-    : "모든 테마가 목표 비중 3%p 이내";
+    : targetTotalPct <= 0
+      ? "목표 비중이 아직 설정되지 않았습니다"
+      : "모든 테마가 목표 비중 3%p 이내";
 
   return (
     <section id="holdings" aria-labelledby="holdings-weights-title" className="scroll-mt-24 space-y-4 border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">

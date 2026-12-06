@@ -8,6 +8,7 @@ import { SERIES_COLORS } from "@/lib/colors";
 import { cn, formatKRW, formatKRWFull } from "@/lib/utils";
 import { CATEGORIES } from "@/lib/constants";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
+import { formatQuantity } from "@/lib/currency-format";
 import {
   RadarChart,
   Radar,
@@ -49,7 +50,8 @@ interface ETFDetail {
 }
 
 interface CompareItem extends SearchETF {
-  shares: number;
+  /** 보유 수량 — 외화 보유는 shares_dec(원본 수량, 소수 가능), 원화는 shares */
+  shares: number | string;
   targetPct: number;
   detail?: ETFDetail;
 }
@@ -239,7 +241,7 @@ export function CompareClient({ holdings }: Props) {
     const h = holdingMap.get(etf.code);
     setSelected([
       ...selected,
-      { ...etf, shares: h?.shares ?? 0, targetPct: h?.target_pct ?? 0 },
+      { ...etf, shares: h && h.currency_code && h.currency_code !== "KRW" ? (h.shares_dec ?? 0) : (h?.shares ?? 0), targetPct: h?.target_pct ?? 0 },
     ]);
   };
 
@@ -615,7 +617,7 @@ export function CompareClient({ holdings }: Props) {
                 />
                 <CRow
                   label={COMPARISON_LABELS.shares}
-                  vals={selected.map((s) => s.shares > 0 ? `${s.shares.toLocaleString()}주` : "-")}
+                  vals={selected.map((s) => Number(s.shares) > 0 ? `${formatQuantity(s.shares)}주` : "-")}
                 />
               </tbody>
             </table>

@@ -524,3 +524,14 @@ test("RebalanceAlert: 다른 화면의 '종목 추가'(#holdings)로 들어오�
   assert.ok(document.getElementById("holdings"));
   window.location.hash = "";
 });
+
+test("RebalanceAlert: 목표 비중이 하나도 없으면 '3%p 이내'라고 하지 않고 설정 안내를 보인다", async () => {
+  render(
+    <RebalanceAlert
+      holdings={[makeHolding({ target_pct: 0, actual_pct: 100 })]}
+      categoryData={[{ name: "주식", target: 0, current: 100 }]}
+    />
+  );
+  assert.ok(screen.getByText(/목표 비중이 아직 설정되지 않았습니다/));
+  assert.equal(screen.queryByText(/모든 테마가 목표 비중 3%p 이내/), null);
+});

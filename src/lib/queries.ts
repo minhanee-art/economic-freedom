@@ -14,10 +14,20 @@ export async function getHoldings(userId: string, accountId?: string): Promise<H
     SELECT id, user_id, account_id, code, name, category, sub_category,
            current_price, shares,
            target_pct::float, expense_ratio::float,
-           created_at::text, updated_at::text
+           created_at::text, updated_at::text,
+           currency_code,
+           COALESCE(shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN shares END)::text AS shares_dec,
+           COALESCE(current_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN current_price END)::text
+             AS current_price_dec
     FROM holdings WHERE user_id = ${userId} AND account_id = ${activeAccountId} ORDER BY target_pct DESC
   `;
-  return rows as unknown as Holding[];
+  // 외화 보유는 옛 컬럼(current_price·shares)이 null 이다(0003 계약) — 화면이 null 에 메서드를 부르지 않도록 0 으로 채우고,
+  // 원본 통화 값은 currency_code·shares_dec·current_price_dec 로 준다. 0 은 "값 없음"일 뿐 원화 값이 아니다.
+  return (rows as unknown as (Omit<Holding, "current_price" | "shares"> & { current_price: number | null; shares: number | null })[]).map((r) => ({
+    ...r,
+    current_price: r.current_price ?? 0,
+    shares: r.shares ?? 0,
+  }));
 }
 
 export async function getCostBases(userId: string, accountId?: string): Promise<CostBasis[]> {

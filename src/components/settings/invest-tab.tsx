@@ -8,10 +8,21 @@ import { formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerI
 import { getCategoryColor } from "@/lib/colors";
 import { CATEGORIES } from "@/lib/constants";
 import type { Holding } from "@/types";
+import { formatQuantity, formatUnitPrice } from "@/lib/currency-format";
 import { SaveButton, SaveMessage, type SaveState } from "@/components/settings/save-status";
 import { panelClass, type SettingsTools } from "@/components/settings/settings-shared";
 
 type HoldingGroupBy = "none" | "category" | "sub_category";
+
+/** 외화 보유(통화 코드가 기준 통화가 아님) — 옛 컬럼(현재가·수량)이 비어 있어 원본 통화 값(*_dec)으로 보인다 */
+function foreignCurrency(h: Holding): string | null {
+  return h.currency_code && h.currency_code !== "KRW" ? h.currency_code : null;
+}
+
+/** 보유 수량이 0 인지 — 외화는 shares_dec, 원화는 shares */
+function hasNoShares(h: Holding): boolean {
+  return foreignCurrency(h) ? !(Number(h.shares_dec ?? 0) > 0) : !(Number(h.shares) > 0);
+}
 
 interface Props {
   /** 서버에 저장된 월 적립금. 값이 없을 때(null)만 빈칸 — 0 은 "0"(미설정)으로 보인다 */
@@ -179,7 +190,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
   // 종목 삭제
   const handleDeleteHolding = async (id: string) => {
     const h = holdings.find((h) => h.id === id);
-    if (!h || h.shares > 0) return;
+    if (!h || !hasNoShares(h)) return;
     const ok = await confirm({ title: `"${h.name}"을(를) 삭제하시겠습니까?`, confirmLabel: "종목 삭제" });
     if (!ok) return;
 
@@ -429,10 +440,10 @@ function HoldingSettingCard({
           <div>
             <p className="text-sm font-semibold"><span aria-hidden="true" className="dot-bg mr-1.5 inline-block h-2 w-2 shrink-0 align-middle" style={{"--dot-bg": getCategoryColor(h.category) } as CSSProperties} />{h.name}</p>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
-              {h.code} · {h.category}/{h.sub_category} · {Number(h.shares).toLocaleString()}주 보유
+              {h.code} · {h.category}/{h.sub_category} · {foreignCurrency(h) ? formatQuantity(h.shares_dec) : Number(h.shares).toLocaleString()}주 보유
             </p>
           </div>
-          {h.shares === 0 && (
+          {hasNoShares(h) && (
             <button
               type="button"
               onClick={() => onDelete(h.id)}
@@ -458,26 +469,42 @@ function HoldingSettingCard({
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor={`holding-${h.id}-price`} className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">현재가 (원)</label>
-            <input id={`holding-${h.id}-price`}
-              name={`holding-${h.id}-price`}
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              defaultValue={h.current_price.toLocaleString()}
-              onChange={(e) => {
-                // 비운 칸은 0 으로 저장하지 않는다 — 오류만 보이고 직전에 저장된 값이 남는다
-                const error = requiredIntegerError("현재가", e.target.value);
-                setPriceError(error);
-                const price = parseIntegerInput(e.target.value);
-                if (error || price === null) { onCancel(h.id, "current_price"); return; }
-                onUpdate(h.id, "current_price", price);
-              }}
-              aria-invalid={priceError ? true : undefined}
-              aria-describedby={priceError ? `holding-${h.id}-price-error` : undefined}
-              className="w-full h-8 border border-hairline bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
-            />
-            <IntegerFieldError id={`holding-${h.id}-price-error`} error={priceError} />
+            {foreignCurrency(h) ? (
+              // 외화 종목: 원본 통화로 보여 주기만 한다 — 원화 현재가 칸에 외화 값을 저장하는 경로를 만들지 않는다(서버도 409)
+              <>
+                <p className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">현재가 ({foreignCurrency(h)})</p>
+                <p
+                  data-testid={`holding-${h.id}-foreign-price`}
+                  className="flex h-8 items-center justify-end border border-hairline bg-canvas-soft px-2 text-sm tabular-nums text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                >
+                  {h.current_price_dec ? formatUnitPrice(h.current_price_dec, foreignCurrency(h)!) : "알 수 없음"}
+                </p>
+                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">외화 종목의 현재가는 이 탭에서 고치지 않습니다.</p>
+              </>
+            ) : (
+              <>
+                <label htmlFor={`holding-${h.id}-price`} className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">현재가 (원)</label>
+                <input id={`holding-${h.id}-price`}
+                  name={`holding-${h.id}-price`}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  defaultValue={Number(h.current_price ?? 0).toLocaleString()}
+                  onChange={(e) => {
+                    // 비운 칸은 0 으로 저장하지 않는다 — 오류만 보이고 직전에 저장된 값이 남는다
+                    const error = requiredIntegerError("현재가", e.target.value);
+                    setPriceError(error);
+                    const price = parseIntegerInput(e.target.value);
+                    if (error || price === null) { onCancel(h.id, "current_price"); return; }
+                    onUpdate(h.id, "current_price", price);
+                  }}
+                  aria-invalid={priceError ? true : undefined}
+                  aria-describedby={priceError ? `holding-${h.id}-price-error` : undefined}
+                  className="w-full h-8 border border-hairline bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+                />
+                <IntegerFieldError id={`holding-${h.id}-price-error`} error={priceError} />
+              </>
+            )}
           </div>
           <div>
             <label htmlFor={`holding-${h.id}-target`} className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">목표 비중 (%)</label>

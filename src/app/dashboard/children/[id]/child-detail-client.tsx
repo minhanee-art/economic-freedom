@@ -688,8 +688,10 @@ function HoldingsTab({
           {holdings.map((h) => {
             const fv = isForeignValuation(h.valuation) ? h.valuation : null;
             if (fv) return <ForeignChildHoldingRow key={h.id} h={h} v={fv} onDelete={() => handleDelete(h.id)} />;
-            const currentValue = h.shares * h.current_price;
-            const costValue = h.shares * h.avg_price;
+            // 평가가 없는 행도 옛 컬럼이 null 일 수 있다(외화 행) — 메서드·산술 전에 0 으로 본다
+            const sharesNum = Number(h.shares ?? 0);
+            const currentValue = sharesNum * Number(h.current_price ?? 0);
+            const costValue = sharesNum * Number(h.avg_price ?? 0);
             const pnl = currentValue - costValue;
             return (
               <div
@@ -698,7 +700,7 @@ function HoldingsTab({
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold">{h.name}</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{h.code} · {Number(h.shares).toLocaleString()}주</p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{h.code} · {sharesNum.toLocaleString()}주</p>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">평균단가 {domesticAvgPriceLabel(h)}</p>
                 </div>
                 <div className="text-right mx-3">

@@ -89,7 +89,12 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
     setBudgetTried(true);
     const problem = requiredIntegerError("월 적립금", budgetInput);
     const monthlyBudget = parseIntegerInput(budgetInput);
-    if (problem || monthlyBudget === null) { setBudgetState({ kind: "error", message: problem ?? "월 적립금을 입력하세요." }); return; }
+    if (problem || monthlyBudget === null) {
+      // 오류는 칸 아래 한 번만 — 상태 줄은 짧은 안내(#112 의 다른 폼과 같다)
+      setBudgetState({ kind: "error", message: "월 적립금을 확인해 주세요." });
+      document.getElementById("settings-field-2")?.focus();
+      return;
+    }
     setBudgetState({ kind: "saving" });
     try {
       const res = await fetch("/api/settings", {
@@ -98,7 +103,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
         body: JSON.stringify({ monthlyBudget }),
       });
       if (!res.ok) throw new Error();
-      setBudgetState({ kind: "done", message: monthlyBudget ? "월 적립금을 저장했습니다." : "월 적립금을 비웠습니다(미설정)." });
+      setBudgetState({ kind: "done", message: monthlyBudget ? "월 적립금을 저장했습니다." : "월 적립금을 0원으로 저장했습니다." });
       flash("월 적립금 저장됨");
     } catch {
       setBudgetState({ kind: "error", message: "월 적립금을 저장하지 못했습니다. 잠시 후 다시 눌러 주세요." });

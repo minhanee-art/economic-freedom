@@ -275,7 +275,7 @@ test("환경변수가 켜져 있어도 holdings.shares 가 NOT NULL(0003 없음)
       flagOn();
       assert.equal(await enabled(), true, "ⓒ 플래그 ON");
     } finally {
-      await q("ALTER TABLE holdings ADD COLUMN shares INTEGER");
+      await q("ALTER TABLE holdings ADD COLUMN shares INTEGER DEFAULT 0");
       await q(trigger);
     }
   } finally {
@@ -284,6 +284,8 @@ test("환경변수가 켜져 있어도 holdings.shares 가 NOT NULL(0003 없음)
     );
     delete process.env[FLAG];
   }
+  const col = await one("SELECT column_default, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'holdings' AND column_name = 'shares'");
+  assert.deepEqual(col, { column_default: "0", is_nullable: "YES" }, "shares 원복: DEFAULT 0·NULL 허용");
   assert.equal(await writes.migration0003Ready(), true, "원복 확인");
   flagOn();
   await register("AAPL.O");

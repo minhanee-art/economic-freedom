@@ -2,7 +2,7 @@
 //   - 필수 값을 비우면 칸 아래 "…을 입력하세요" 오류를 보이고 저장 요청을 보내지 않는다(0 으로 바꿔 보내지 않는다)
 //   - 비우면 '없음'이 맞는 값(자녀 종목 평균 매수가: 0 = 알 수 없음)은 0 대신 본문에서 뺀다
 //   - 직접 입력한 0 은 그대로 보낸다(월 적립금 0 = 미설정으로 되돌리기)
-import test, { after, before, beforeEach } from "node:test";
+import test, { after, before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 
 import { setupDom } from "@/test/dom";
@@ -43,10 +43,10 @@ const writes = () => calls.filter((c) => c.method !== "GET");
 const byId = (id: string) => document.getElementById(id) as HTMLInputElement;
 
 // ── 설정 투자 탭 ────────────────────────────────────────────────────
-function renderInvest(over: { budget?: number; holdings?: unknown[] } = {}) {
+function renderInvest(over: { budget?: number | null; holdings?: unknown[] } = {}) {
   const errors: unknown[] = [];
   const tools = { flash: () => {}, showError: (e: unknown) => errors.push(e), confirm: async () => true };
-  rtl.render(React.createElement(InvestTab, { initialMonthlyBudget: over.budget ?? 500_000, holdings: (over.holdings ?? []) as never, tools }));
+  rtl.render(React.createElement(InvestTab, { initialMonthlyBudget: over.budget === undefined ? 500_000 : over.budget, holdings: (over.holdings ?? []) as never, tools }));
   return errors;
 }
 
@@ -155,4 +155,60 @@ test("종목 카드 목표 비중: 칸을 비워도 0 으로 자동 저장하지
   await rtl.waitFor(() => assert.equal(writes().length, 1), { timeout: 2000 });
   assert.deepEqual(writes()[0].body, { id: "h1", target_pct: 0 });
   assert.equal(document.getElementById("holding-h1-target-error"), null);
+});
+
+// ── 교차 리뷰: 대기 중인 자동 저장 취소 · 월 적립금 0 표시 ─────────────────────
+const holdingH1 = { id: "h1", code: "069500", name: "KODEX 200", category: "주식", sub_category: "국장", current_price: 36000, shares: 3, target_pct: 50 };
+
+test("현재가: 바꾼 뒤 500ms 안에 칸을 비우면 대기 중인 자동 저장을 취소한다(직전 값이 저장되지 않는다)", (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ["setTimeout"] });
+  renderInvest({ holdings: [holdingH1] });
+  rtl.fireEvent.change(byId("holding-h1-price"), { target: { value: "4" } }); // 백스페이스 중간값
+  mock.timers.tick(200);
+  rtl.fireEvent.change(byId("holding-h1-price"), { target: { value: "" } });
+  mock.timers.tick(2000);
+  assert.equal(writes().length, 0);
+  assert.match(document.getElementById("holding-h1-price-error")?.textContent ?? "", /현재가를 입력하세요/);
+});
+
+test("현재가: 소수 같은 틀린 값으로 바꿔도 대기 중인 자동 저장을 취소한다, 오류가 없는 값은 그대로 저장한다", (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ["setTimeout"] });
+  renderInvest({ holdings: [holdingH1] });
+  rtl.fireEvent.change(byId("holding-h1-price"), { target: { value: "40000" } });
+  mock.timers.tick(200);
+  rtl.fireEvent.change(byId("holding-h1-price"), { target: { value: "40000.5" } });
+  mock.timers.tick(2000);
+  assert.equal(writes().length, 0);
+  rtl.fireEvent.change(byId("holding-h1-price"), { target: { value: "41,000" } });
+  mock.timers.tick(600);
+  assert.equal(writes().length, 1);
+  assert.deepEqual(writes()[0].body, { id: "h1", current_price: 41000 });
+});
+
+test("목표 비중: 바꾼 뒤 500ms 안에 칸을 비우면 대기 중인 자동 저장을 취소한다", (t) => {
+  t.after(() => mock.timers.reset());
+  mock.timers.enable({ apis: ["setTimeout"] });
+  renderInvest({ holdings: [holdingH1] });
+  rtl.fireEvent.change(byId("holding-h1-target"), { target: { value: "6" } });
+  mock.timers.tick(200);
+  rtl.fireEvent.change(byId("holding-h1-target"), { target: { value: "" } });
+  mock.timers.tick(2000);
+  assert.equal(writes().length, 0);
+  assert.match(document.getElementById("holding-h1-target-error")?.textContent ?? "", /목표 비중을 입력하세요/);
+});
+
+test("월 적립금: 서버 값이 0 이면 \"0\" 으로 보이고 고치지 않아도 저장할 수 있다, 값이 없을 때만 빈칸", () => {
+  renderInvest({ budget: 0 });
+  assert.equal(byId("settings-field-2").value, "0");
+  rtl.fireEvent.click(rtl.screen.getByTestId("settings-save-budget"));
+  assert.deepEqual(writes().map((c) => c.body), [{ monthlyBudget: 0 }]);
+  assert.equal(document.getElementById("settings-monthly-budget-error"), null);
+  rtl.cleanup();
+  renderInvest({ budget: null });
+  assert.equal(byId("settings-field-2").value, "");
+  rtl.cleanup();
+  renderInvest({ budget: 500000 });
+  assert.equal(byId("settings-field-2").value, "500,000");
 });

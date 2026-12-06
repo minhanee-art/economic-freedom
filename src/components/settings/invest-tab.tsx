@@ -14,7 +14,8 @@ import { panelClass, type SettingsTools } from "@/components/settings/settings-s
 type HoldingGroupBy = "none" | "category" | "sub_category";
 
 interface Props {
-  initialMonthlyBudget: number;
+  /** 서버에 저장된 월 적립금. 값이 없을 때(null)만 빈칸 — 0 은 "0"(미설정)으로 보인다 */
+  initialMonthlyBudget: number | null | undefined;
   holdings: Holding[];
   tools: SettingsTools;
 }
@@ -22,7 +23,7 @@ interface Props {
 export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, tools }: Props) {
   const { flash, showError, confirm } = tools;
   const [holdings, setHoldings] = useState(initialHoldings);
-  const [budgetInput, setBudgetInput] = useState(initialMonthlyBudget ? formatAmountInput(initialMonthlyBudget) : "");
+  const [budgetInput, setBudgetInput] = useState(initialMonthlyBudget == null ? "" : initialMonthlyBudget === 0 ? "0" : formatAmountInput(initialMonthlyBudget));
   const [budgetState, setBudgetState] = useState<SaveState>({ kind: "idle" });
   // 저장을 한 번 누른 뒤에는 비운 칸도 오류로 보인다(처음부터 빨갛게 그리지 않는다)
   const [budgetTried, setBudgetTried] = useState(false);
@@ -127,6 +128,14 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
     },
     [flash]
   );
+
+  // 칸이 비었거나 틀리면 대기 중인 자동 저장을 취소한다 — 안 그러면 직전(백스페이스 중간) 값이 저장된다
+  const cancelUpdate = useCallback((id: string, field: string) => {
+    const key = `${id}-${field}`;
+    const pending = debounceTimers.current.get(key);
+    if (pending) clearTimeout(pending);
+    debounceTimers.current.delete(key);
+  }, []);
 
   // 종목 추가
   const handleAddHolding = async () => {
@@ -385,6 +394,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                     key={h.id}
                     holding={h}
                     onUpdate={updateHolding}
+                    onCancel={cancelUpdate}
                     onDelete={handleDeleteHolding}
                   />
                 ))}
@@ -400,10 +410,12 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
 function HoldingSettingCard({
   holding: h,
   onUpdate,
+  onCancel,
   onDelete,
 }: {
   holding: Holding;
   onUpdate: (id: string, field: string, value: number) => void;
+  onCancel: (id: string, field: string) => void;
   onDelete: (id: string) => void;
 }) {
   // 현재가 칸은 입력하는 대로 자동 저장한다 — 정수가 아니면(소수점 등) 저장하지 않고 칸 아래 오류만 보인다
@@ -458,7 +470,7 @@ function HoldingSettingCard({
                 const error = requiredIntegerError("현재가", e.target.value);
                 setPriceError(error);
                 const price = parseIntegerInput(e.target.value);
-                if (error || price === null) return;
+                if (error || price === null) { onCancel(h.id, "current_price"); return; }
                 onUpdate(h.id, "current_price", price);
               }}
               aria-invalid={priceError ? true : undefined}
@@ -481,6 +493,7 @@ function HoldingSettingCard({
                 const v = parseFloat(e.target.value);
                 if (e.target.value.trim() === "" || !Number.isFinite(v)) {
                   setTargetError("목표 비중을 입력하세요.");
+                  onCancel(h.id, "target_pct");
                   return;
                 }
                 setTargetError(null);

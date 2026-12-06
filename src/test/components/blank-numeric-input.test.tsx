@@ -141,3 +141,18 @@ test("자녀 종목 추가: 세 칸을 모두 채우면 그 값으로 보낸다"
   await rtl.waitFor(() => assert.equal(writes().length, 1));
   assert.deepEqual(writes()[0].body, { code: "069500", name: "KODEX 200", shares: 3, avgPrice: 35000, currentPrice: 36000 });
 });
+
+test("종목 카드 목표 비중: 칸을 비워도 0 으로 자동 저장하지 않고 칸 아래 오류만 보인다, 0 은 직접 입력하면 저장한다", async () => {
+  const h = { id: "h1", code: "069500", name: "KODEX 200", category: "주식", sub_category: "국장", current_price: 36000, shares: 3, target_pct: 50 };
+  renderInvest({ holdings: [h] });
+  rtl.fireEvent.change(byId("holding-h1-target"), { target: { value: "" } });
+  await new Promise((r) => setTimeout(r, 650));
+  assert.equal(writes().length, 0);
+  assert.match(document.getElementById("holding-h1-target-error")?.textContent ?? "", /목표 비중을 입력하세요/);
+  assert.equal(byId("holding-h1-target").getAttribute("aria-invalid"), "true");
+
+  rtl.fireEvent.change(byId("holding-h1-target"), { target: { value: "0" } });
+  await rtl.waitFor(() => assert.equal(writes().length, 1), { timeout: 2000 });
+  assert.deepEqual(writes()[0].body, { id: "h1", target_pct: 0 });
+  assert.equal(document.getElementById("holding-h1-target-error"), null);
+});

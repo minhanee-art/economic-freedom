@@ -408,6 +408,8 @@ function HoldingSettingCard({
 }) {
   // 현재가 칸은 입력하는 대로 자동 저장한다 — 정수가 아니면(소수점 등) 저장하지 않고 칸 아래 오류만 보인다
   const [priceError, setPriceError] = useState<string | null>(null);
+  // 목표 비중 칸도 같다 — 비우면 0 으로 저장하지 않고 오류만 보인다(0% 는 0 을 입력)
+  const [targetError, setTargetError] = useState<string | null>(null);
   return (
     <div className="flex border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-card transition-shadow hover:shadow-float">
       <div className="flex-1 px-4 py-3 space-y-2">
@@ -476,11 +478,19 @@ function HoldingSettingCard({
               autoComplete="off"
               defaultValue={h.target_pct}
               onChange={(e) => {
-                const v = parseFloat(e.target.value) || 0;
+                const v = parseFloat(e.target.value);
+                if (e.target.value.trim() === "" || !Number.isFinite(v)) {
+                  setTargetError("목표 비중을 입력하세요.");
+                  return;
+                }
+                setTargetError(null);
                 onUpdate(h.id, "target_pct", v);
               }}
+              aria-invalid={targetError ? true : undefined}
+              aria-describedby={targetError ? `holding-${h.id}-target-error` : undefined}
               className="w-full h-8 border border-hairline bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />
+            <IntegerFieldError id={`holding-${h.id}-target-error`} error={targetError} />
           </div>
         </div>
       </div>

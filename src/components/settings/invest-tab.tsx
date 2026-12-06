@@ -4,7 +4,7 @@
 import { failureMessage } from "@/components/dashboard/inline-error";
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { cn, formatAmountInput, missingFields } from "@/lib/utils";
-import { firstIntegerError, formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
+import { formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput, requiredIntegerError } from "@/components/portfolio/integer-input";
 import { getCategoryColor } from "@/lib/colors";
 import { CATEGORIES } from "@/lib/constants";
 import type { Holding } from "@/types";
@@ -24,6 +24,8 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
   const [holdings, setHoldings] = useState(initialHoldings);
   const [budgetInput, setBudgetInput] = useState(initialMonthlyBudget ? formatAmountInput(initialMonthlyBudget) : "");
   const [budgetState, setBudgetState] = useState<SaveState>({ kind: "idle" });
+  // 저장을 한 번 누른 뒤에는 비운 칸도 오류로 보인다(처음부터 빨갛게 그리지 않는다)
+  const [budgetTried, setBudgetTried] = useState(false);
 
   // 새 종목 추가
   const [showAdd, setShowAdd] = useState(false);
@@ -33,6 +35,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
   const [newSubCategory, setNewSubCategory] = useState("");
   const [newPrice, setNewPrice] = useState("");
   const [isAdding, setIsAdding] = useState(false);
+  const [addTried, setAddTried] = useState(false);
 
   const [holdingGroupBy, setHoldingGroupBy] = useState<HoldingGroupBy>("none");
   const totalTargetPct = holdings.reduce((s, h) => s + Number(h.target_pct), 0);
@@ -64,14 +67,17 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
   }, [holdings, holdingGroupBy]);
   const isTarget100 = Math.abs(totalTargetPct - 100) < 0.01;
 
-  const budgetError = integerFieldError("월 적립금", budgetInput);
-  const newPriceError = integerFieldError("현재가", newPrice);
+  // 월 적립금·새 종목 현재가는 필수 — 비운 채로 저장하면 0 이 되므로 막는다(0 은 직접 입력)
+  const budgetError = budgetTried ? requiredIntegerError("월 적립금", budgetInput) : integerFieldError("월 적립금", budgetInput);
+  const newPriceError = addTried ? requiredIntegerError("현재가", newPrice) : integerFieldError("현재가", newPrice);
 
   // 월 적립금만 보낸다 — API 는 보낸 값만 바꾸므로 표시 이름은 그대로 남는다.
   const saveBudget = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (budgetError) { setBudgetState({ kind: "error", message: budgetError }); return; }
-    const monthlyBudget = parseIntegerInput(budgetInput) ?? 0;
+    setBudgetTried(true);
+    const problem = requiredIntegerError("월 적립금", budgetInput);
+    const monthlyBudget = parseIntegerInput(budgetInput);
+    if (problem || monthlyBudget === null) { setBudgetState({ kind: "error", message: problem ?? "월 적립금을 입력하세요." }); return; }
     setBudgetState({ kind: "saving" });
     try {
       const res = await fetch("/api/settings", {
@@ -126,8 +132,10 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
   const handleAddHolding = async () => {
     const lack = missingFields([[Boolean(newCode), "종목코드"], [Boolean(newName), "종목명"], [Boolean(newSubCategory), "세부 분류"]]);
     if (lack.length) { showError({ message: `${lack.join("·")}을(를) 입력해 주세요.` }); return; }
-    const numberError = firstIntegerError([["현재가", newPrice]]);
-    if (numberError) { showError({ message: numberError }); return; }
+    setAddTried(true);
+    const numberError = requiredIntegerError("현재가", newPrice);
+    const currentPrice = parseIntegerInput(newPrice);
+    if (numberError || currentPrice === null) { showError({ message: numberError ?? "현재가를 입력하세요." }); return; }
     showError(null);
     setIsAdding(true);
 
@@ -138,7 +146,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
         body: JSON.stringify({
           code: newCode, name: newName, category: newCategory,
           sub_category: newSubCategory,
-          current_price: parseIntegerInput(newPrice) ?? 0,
+          current_price: currentPrice,
           target_pct: 0,
         }),
       });
@@ -149,6 +157,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
       setNewName("");
       setNewSubCategory("");
       setNewPrice("");
+      setAddTried(false);
       setShowAdd(false);
       flash("종목 추가됨");
     } catch (err) {
@@ -186,7 +195,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
         </h2>
         <form onSubmit={saveBudget} className="space-y-2">
           <p id="settings-monthly-budget-help" className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            매달 넣을 금액입니다. 홈 요약과 &lsquo;적립 배분 계산&rsquo;이 이 금액을 목표 비중대로 나눠 보여 줍니다.
+            매달 넣을 금액입니다. 홈 요약과 &lsquo;적립 배분 계산&rsquo;이 이 금액을 목표 비중대로 나눠 보여 줍니다. 적립금을 쓰지 않으면 0 을 입력하세요.
           </p>
           <div className="flex flex-wrap gap-2">
             <div className="relative min-w-0 flex-1 basis-48">
@@ -443,10 +452,12 @@ function HoldingSettingCard({
               autoComplete="off"
               defaultValue={h.current_price.toLocaleString()}
               onChange={(e) => {
-                const error = integerFieldError("현재가", e.target.value);
+                // 비운 칸은 0 으로 저장하지 않는다 — 오류만 보이고 직전에 저장된 값이 남는다
+                const error = requiredIntegerError("현재가", e.target.value);
                 setPriceError(error);
-                if (error) return;
-                onUpdate(h.id, "current_price", parseIntegerInput(e.target.value) ?? 0);
+                const price = parseIntegerInput(e.target.value);
+                if (error || price === null) return;
+                onUpdate(h.id, "current_price", price);
               }}
               aria-invalid={priceError ? true : undefined}
               aria-describedby={priceError ? `holding-${h.id}-price-error` : undefined}

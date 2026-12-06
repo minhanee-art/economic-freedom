@@ -27,6 +27,22 @@ export function integerFieldError(label: string, value: string): string | null {
   return decimalFieldError(label, stripIntegerDisplay(value), 0);
 }
 
+/** 목적격 조사: 받침이 있으면 "을", 없으면 "를", 한글이 아니면 "을(를)" */
+function objectParticle(word: string): string {
+  const code = word.trim().charCodeAt(word.trim().length - 1);
+  if (code < 0xac00 || code > 0xd7a3) return "을(를)";
+  return (code - 0xac00) % 28 === 0 ? "를" : "을";
+}
+
+/**
+ * 필수 칸 오류: 비어 있으면 "…을 입력하세요."(0 으로 바꿔 저장하지 않는다), 아니면 integerFieldError.
+ * 선택 칸(비우면 '없음')은 이 함수가 아니라 integerFieldError 를 쓴다.
+ */
+export function requiredIntegerError(label: string, value: string): string | null {
+  if (!stripIntegerDisplay(value)) return `${label}${objectParticle(label)} 입력하세요.`;
+  return integerFieldError(label, value);
+}
+
 /** 제출 직전 검사: [라벨, 값] 중 첫 오류 문구(없으면 null). 오류가 있으면 저장하지 않는다. */
 export function firstIntegerError(fields: ReadonlyArray<readonly [label: string, value: string]>): string | null {
   for (const [label, value] of fields) {

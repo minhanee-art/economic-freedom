@@ -14,7 +14,7 @@ import { FxStatusNote, isForeignValuation, MoneyProvider, PnlSplit, useMoney } f
 import { ForeignHoldingForm } from "@/components/portfolio/foreign-holding-form";
 import { formatMoney, formatQuantity, formatUnitPrice, UNKNOWN_LABEL, type CurrencyField } from "@/lib/currency-format";
 import type { HoldingValuationFields } from "@/lib/valuation";
-import { firstIntegerError, formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
+import { formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput, requiredIntegerError } from "@/components/portfolio/integer-input";
 
 interface Props {
   child: ChildRow;
@@ -526,15 +526,21 @@ function HoldingsTab({
   // 재조회 번호: 더 나중에 시작한 재조회가 있으면 앞선 재조회 응답은 버린다(나중 것이 적용한다).
   const reloadSeqRef = useRef(0);
 
-  const sharesError = integerFieldError("보유 수량", shares);
+  // 보유 수량·현재가는 필수, 평균 매수가는 선택(비우면 '알 수 없음' — 서버는 빠진 값을 0 으로 두고 화면은 0 을 모름으로 그린다)
+  const [tried, setTried] = useState(false);
+  const sharesError = tried ? requiredIntegerError("보유 수량", shares) : integerFieldError("보유 수량", shares);
   const avgPriceError = integerFieldError("평균 매수가", avgPrice);
-  const currentPriceError = integerFieldError("현재가", currentPrice);
+  const currentPriceError = tried ? requiredIntegerError("현재가", currentPrice) : integerFieldError("현재가", currentPrice);
 
   const handleAdd = async () => {
     const lack = missingFields([[Boolean(code.trim()), "종목코드"], [Boolean(name.trim()), "종목명"]]);
     if (lack.length) { setError(`${lack.join("·")}을(를) 입력해 주세요.`); return; }
-    const numberError = firstIntegerError([["보유 수량", shares], ["평균 매수가", avgPrice], ["현재가", currentPrice]]);
-    if (numberError) { setError(numberError); return; }
+    setTried(true);
+    const sharesValue = parseIntegerInput(shares);
+    const avgPriceValue = parseIntegerInput(avgPrice);
+    const currentPriceValue = parseIntegerInput(currentPrice);
+    const numberError = requiredIntegerError("보유 수량", shares) ?? integerFieldError("평균 매수가", avgPrice) ?? requiredIntegerError("현재가", currentPrice);
+    if (numberError || sharesValue === null || currentPriceValue === null) { setError(numberError ?? "숫자 칸을 확인해 주세요."); return; }
     setIsAdding(true);
     setError("");
     try {
@@ -544,9 +550,9 @@ function HoldingsTab({
         body: JSON.stringify({
           code: code.trim(),
           name: name.trim(),
-          shares: parseIntegerInput(shares) ?? 0,
-          avgPrice: parseIntegerInput(avgPrice) ?? 0,
-          currentPrice: parseIntegerInput(currentPrice) ?? 0,
+          shares: sharesValue,
+          ...(avgPriceValue === null ? {} : { avgPrice: avgPriceValue }),
+          currentPrice: currentPriceValue,
         }),
       });
       const data = await res.json();
@@ -558,6 +564,7 @@ function HoldingsTab({
       setShares("");
       setAvgPrice("");
       setCurrentPrice("");
+      setTried(false);
     } catch (err) {
       setError((err as Error).message);
     } finally {

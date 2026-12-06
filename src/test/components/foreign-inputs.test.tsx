@@ -453,3 +453,19 @@ test("손익: 원화만 있으면 부분 합계 표시가 없다", () => {
   assert.equal(rtl.screen.queryByTestId("pnl-partial"), null);
   assert.doesNotMatch(document.body.textContent ?? "", /알 수 없음|일부 환율 없음/);
 });
+
+test("외화 매수 제출 오류: 칸 아래 오류를 상태 줄에 또 쓰지 않고 첫 오류 칸으로 포커스를 옮긴다(요청 안 보냄)", () => {
+  handler = fxRoute;
+  rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/통화/), { target: { value: "USD" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목 1"), { target: { value: usdHoldings[0].id } });
+  const qty = rtl.screen.getByLabelText(/^수량/) as HTMLInputElement;
+  rtl.fireEvent.change(qty, { target: { value: "0.123456789" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/^단가/), { target: { value: "200" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
+  const text = document.getElementById(qty.id + "-error")?.textContent ?? "";
+  assert.match(text, /소수 8자리/);
+  assert.equal(Array.from(document.querySelectorAll("p")).filter((p) => p.textContent === text).length, 1);
+  assert.equal(document.activeElement, qty);
+  assert.ok(!calls.some((c) => c.url === "/api/purchases"));
+});

@@ -69,6 +69,28 @@ export function firstDecimalError(fields: ReadonlyArray<readonly [label: string,
   return null;
 }
 
+/**
+ * 칸 id 와 함께 첫 오류를 찾는다: [칸 id, 라벨, 값, 소수 자릿수]. 칸 아래에도 같은 문구가 보이므로,
+ * 폼은 상태 줄에 FIELD_ERROR_STATUS 만 두고 그 칸으로 포커스를 옮긴다(같은 문구를 두 번 읽히지 않는다).
+ */
+export function firstDecimalFieldError(
+  fields: ReadonlyArray<readonly [id: string, label: string, value: string, maxDecimals: number]>,
+): { id: string; message: string } | null {
+  for (const [id, label, value, maxDecimals] of fields) {
+    const message = decimalFieldError(label, value, maxDecimals);
+    if (message) return { id, message };
+  }
+  return null;
+}
+
+/** 칸 아래 오류가 이미 보이는 제출 실패에서 상태 줄에 남기는 짧은 안내 */
+export const FIELD_ERROR_STATUS = "빨간 안내가 있는 칸을 고쳐 주세요.";
+
+/** id 로 입력 칸에 포커스를 옮긴다(없으면 아무 일도 하지 않는다) */
+export function focusField(id: string): void {
+  document.getElementById(id)?.focus();
+}
+
 /** 입력 문자열이 0보다 큰 수인지 */
 export function isPositiveDecimal(value: string): boolean {
   if (!/^\d+(\.\d+)?$/.test(value.trim())) return false;

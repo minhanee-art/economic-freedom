@@ -8,7 +8,9 @@ import {
   DecimalField,
   EMPTY_FX,
   fxAfterContextChange,
-  firstDecimalError,
+  FIELD_ERROR_STATUS,
+  firstDecimalFieldError,
+  focusField,
   FX_RATE_DECIMALS,
   FxRateField,
   isPositiveDecimal,
@@ -57,17 +59,19 @@ export function ForeignPurchaseForm({
       return;
     }
     // 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(칸 아래에도 같은 오류가 보인다)
-    const decimalError = firstDecimalError([
-      ["거래 당시 환율", fx.rate, FX_RATE_DECIMALS],
+    const decimalError = firstDecimalFieldError([
+      ["fp-fx-rate", "거래 당시 환율", fx.rate, FX_RATE_DECIMALS],
       ...filled.flatMap((r) => [
-        ["수량", r.quantity, 8] as const,
-        ["단가", r.price, 6] as const,
-        ["수수료", r.fee, minor] as const,
-        ["실제 원화 결제액", r.settledKrw, 0] as const,
+        [`fp-qty-${r.key}`, "수량", r.quantity, 8] as const,
+        [`fp-price-${r.key}`, "단가", r.price, 6] as const,
+        [`fp-fee-${r.key}`, "수수료", r.fee, minor] as const,
+        [`fp-settled-${r.key}`, "실제 원화 결제액", r.settledKrw, 0] as const,
       ]),
     ]);
     if (decimalError) {
-      setStatus({ ok: false, message: decimalError });
+      // 같은 오류가 칸 아래에 보이므로 상태 줄은 짧은 안내만, 포커스는 첫 오류 칸으로
+      setStatus({ ok: false, message: FIELD_ERROR_STATUS });
+      focusField(decimalError.id);
       return;
     }
     if (filled.some((r) => !isPositiveDecimal(r.quantity) || !isPositiveDecimal(r.price))) {

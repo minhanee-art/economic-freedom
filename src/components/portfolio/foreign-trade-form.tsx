@@ -13,6 +13,7 @@ import {
   DecimalField,
   decimalFieldError,
   EMPTY_FX,
+  FIELD_ERROR_STATUS,
   FX_RATE_DECIMALS,
   fxAfterContextChange,
   FxRateField,
@@ -120,9 +121,6 @@ export function buildForeignTradeBody(d: ForeignTradeDraft): { ok: true; body: F
   const checked = checkForeignTrade(d);
   return checked.ok ? checked : { ok: false, message: checked.message };
 }
-
-/** 칸 아래 오류가 이미 같은 문구를 보이고 있을 때 상태 줄에 남기는 짧은 안내 */
-export const FIELD_ERROR_STATUS = "빨간 안내가 있는 칸을 고쳐 주세요.";
 
 export type ForeignTradeResult = { ok: true; action: ForeignTradeAction; holding: unknown; costBasis: unknown; foreign: unknown };
 

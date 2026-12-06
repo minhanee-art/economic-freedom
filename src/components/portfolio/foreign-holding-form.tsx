@@ -10,7 +10,9 @@ import { useMoney } from "@/components/portfolio/money";
 import {
   DecimalField,
   EMPTY_FX,
-  firstDecimalError,
+  FIELD_ERROR_STATUS,
+  firstDecimalFieldError,
+  focusField,
   FX_RATE_DECIMALS,
   FxRateField,
   isPositiveDecimal,
@@ -102,31 +104,33 @@ export function ForeignHoldingForm({
     if (saving || !instrument) return;
     if (childId !== undefined) {
       // 자녀 계좌 저장도 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(수량·평단만 보낸다)
-      const childDecimalError = firstDecimalError([
-        ["보유수량", shares, 8],
-        ["평균단가", avgPrice, 6],
+      const childDecimalError = firstDecimalFieldError([
+        ["fh-shares", "보유수량", shares, 8],
+        ["fh-avg", "평균단가", avgPrice, 6],
       ]);
       if (childDecimalError) {
-        setStatus(childDecimalError);
+        setStatus(FIELD_ERROR_STATUS);
+        focusField(childDecimalError.id);
         return;
       }
       return submitChild(childId, instrument);
     }
     // 소수 자릿수 초과·꼴이 틀린 값은 고쳐 보내지 않고 막는다(칸 아래에도 같은 오류가 보인다)
-    const decimalError = firstDecimalError([
-      ["보유수량", shares, 8],
-      ["평균단가", avgPrice, 6],
-      ["목표 비중", targetPct, 1],
+    const decimalError = firstDecimalFieldError([
+      ["fh-shares", "보유수량", shares, 8],
+      ["fh-avg", "평균단가", avgPrice, 6],
+      ["fh-target", "목표 비중", targetPct, 1],
       ...(hasShares
         ? ([
-            ["거래 당시 환율", fx.rate, FX_RATE_DECIMALS],
-            ["실제 원화 결제액", settledKrw, 0],
-            ["수수료", fee, minor],
+            ["fh-fx-rate", "거래 당시 환율", fx.rate, FX_RATE_DECIMALS],
+            ["fh-settled", "실제 원화 결제액", settledKrw, 0],
+            ["fh-fee", "수수료", fee, minor],
           ] as const)
         : []),
     ]);
     if (decimalError) {
-      setStatus(decimalError);
+      setStatus(FIELD_ERROR_STATUS);
+      focusField(decimalError.id);
       return;
     }
     const target = targetPct.trim() === "" ? 0 : Number(targetPct);

@@ -323,3 +323,38 @@ test("폼: 사라진 폼의 늦은 응답은 onSaved 를 부르지 않는다(새
   await rtl.waitFor(() => assert.deepEqual(savingLog, [true, false]));
   assert.equal(saved.length, 0);
 });
+
+// ── 제출 오류 중복 표시(칸 아래 + 상태 줄) ───────────────────────────────
+test("제출 오류: 칸 아래에 보이는 오류는 상태 줄에 같은 문구로 또 쓰지 않고, 첫 오류 칸으로 포커스를 옮긴다", async () => {
+  renderCard();
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매도 기록" }));
+  const prefix = "ft-sell-h1";
+  rtl.fireEvent.change(document.getElementById(`${prefix}-quantity`)!, { target: { value: "0.123456789" } });
+  rtl.fireEvent.change(document.getElementById(`${prefix}-price`)!, { target: { value: "200" } });
+  rtl.fireEvent.change(document.getElementById(`${prefix}-fee`)!, { target: { value: "1.234" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매도 기록 저장" }));
+
+  const fieldError = document.getElementById(`${prefix}-quantity-error`);
+  assert.ok(fieldError, "칸 아래 오류");
+  const text = fieldError.textContent ?? "";
+  assert.match(text, /소수 8자리/);
+  // 같은 문구가 화면에 한 번만 있다
+  const sameText = Array.from(document.querySelectorAll("p")).filter((p) => p.textContent === text);
+  assert.equal(sameText.length, 1);
+  // 상태 줄은 짧은 안내만(또는 없음) — 칸 오류 문구를 되풀이하지 않는다
+  const status = document.querySelector('[data-testid="foreign-sell-status"]');
+  assert.ok(!status || status.textContent !== text);
+  assert.equal(document.activeElement, document.getElementById(`${prefix}-quantity`));
+  assert.equal(fetchCalls.length, 0);
+});
+
+test("제출 오류: 칸 아래에 없는 오류(보유 초과)는 상태 줄에 그대로 보이고 수량 칸으로 포커스가 간다", async () => {
+  renderCard();
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매도 기록" }));
+  const prefix = "ft-sell-h1";
+  rtl.fireEvent.change(document.getElementById(`${prefix}-quantity`)!, { target: { value: "3" } });
+  rtl.fireEvent.change(document.getElementById(`${prefix}-price`)!, { target: { value: "200" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매도 기록 저장" }));
+  assert.match((await rtl.screen.findByTestId("foreign-sell-status")).textContent ?? "", /보유 수량보다 많이 매도할 수 없습니다/);
+  assert.equal(document.activeElement, document.getElementById(`${prefix}-quantity`));
+});

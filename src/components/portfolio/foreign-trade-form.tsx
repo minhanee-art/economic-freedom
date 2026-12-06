@@ -11,8 +11,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   DecimalField,
+  decimalFieldError,
   EMPTY_FX,
-  firstDecimalError,
   FX_RATE_DECIMALS,
   fxAfterContextChange,
   FxRateField,
@@ -60,28 +60,38 @@ export type ForeignTradeBody = {
   fee?: string;
 };
 
-/**
- * 입력을 검사해 POST /api/trades 본문을 만든다. 비어 있는 선택 값(환율·결제액·수수료)은 넣지 않는다(지어내지 않는다).
- */
-export function buildForeignTradeBody(d: ForeignTradeDraft): { ok: true; body: ForeignTradeBody } | { ok: false; message: string } {
+/** 제출 오류가 가리키는 칸(입력 id 끝부분: `${idPrefix}-${field}`) */
+export type ForeignTradeField = "date" | "quantity" | "price" | "fx-rate" | "fee" | "settled";
+
+type ForeignTradeCheck =
+  | { ok: true; body: ForeignTradeBody }
+  // field: 첫 오류 칸(포커스 대상). belowField: 같은 문구가 그 칸 아래에도 이미 보이는지(그러면 상태 줄에 되풀이하지 않는다)
+  | { ok: false; message: string; field: ForeignTradeField | null; belowField: boolean };
+
+/** 입력을 검사한다. 실패하면 문구와 함께 첫 오류 칸·칸 아래 표시 여부를 알려 준다. */
+export function checkForeignTrade(d: ForeignTradeDraft): ForeignTradeCheck {
   const label = d.action === "buy" ? "매수" : "매도";
   const quantity = d.quantity.trim();
   const price = d.price.trim();
   const fee = d.fee.trim();
   const settledKrw = d.settledKrw.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return { ok: false, message: `${label}일을 입력해 주세요.` };
-  // 소수 꼴·자릿수는 공통 검사(firstDecimalError)로 — 끝의 0 은 자릿수로 세지 않고, 점 둘·숫자 아닌 글자는 막는다.
-  // 값을 고쳐 보내지 않는다(칸 아래에도 같은 오류가 보인다). 비어 있는 선택 칸은 여기서 통과한다.
-  const decimalError = firstDecimalError([
-    ["수량", quantity, FOREIGN_QUANTITY_DECIMALS],
-    ["단가", price, FOREIGN_PRICE_DECIMALS],
-    ["거래 당시 환율", d.fx.rate.trim(), FX_RATE_DECIMALS],
-    ["수수료·세금", fee, d.minorUnit],
-    [`실제 원화 ${d.action === "buy" ? "결제액" : "수령액"}`, settledKrw, 0],
-  ]);
-  if (decimalError) return { ok: false, message: decimalError };
-  if (!isPositiveDecimal(quantity)) return { ok: false, message: "수량은 0보다 커야 합니다." };
-  if (!isPositiveDecimal(price)) return { ok: false, message: `단가(${d.currency})는 0보다 커야 합니다.` };
+  const fail = (message: string, field: ForeignTradeField | null): ForeignTradeCheck => ({ ok: false, message, field, belowField: false });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return fail(`${label}일을 입력해 주세요.`, "date");
+  // 소수 꼴·자릿수는 공통 검사(decimalFieldError)로 — 끝의 0 은 자릿수로 세지 않고, 점 둘·숫자 아닌 글자는 막는다.
+  // 값을 고쳐 보내지 않는다. 이 오류는 칸 아래에도 같은 문구로 보이므로 belowField 로 표시한다. 비어 있는 선택 칸은 여기서 통과한다.
+  const decimalChecks: ReadonlyArray<readonly [ForeignTradeField, string, string, number]> = [
+    ["quantity", "수량", quantity, FOREIGN_QUANTITY_DECIMALS],
+    ["price", "단가", price, FOREIGN_PRICE_DECIMALS],
+    ["fx-rate", "거래 당시 환율", d.fx.rate.trim(), FX_RATE_DECIMALS],
+    ["fee", "수수료·세금", fee, d.minorUnit],
+    ["settled", `실제 원화 ${d.action === "buy" ? "결제액" : "수령액"}`, settledKrw, 0],
+  ];
+  for (const [field, fieldLabel, value, decimals] of decimalChecks) {
+    const message = decimalFieldError(fieldLabel, value, decimals);
+    if (message) return { ok: false, message, field, belowField: true };
+  }
+  if (!isPositiveDecimal(quantity)) return fail("수량은 0보다 커야 합니다.", "quantity");
+  if (!isPositiveDecimal(price)) return fail(`단가(${d.currency})는 0보다 커야 합니다.`, "price");
   if (d.action === "sell") {
     let over = true;
     try {
@@ -89,10 +99,10 @@ export function buildForeignTradeBody(d: ForeignTradeDraft): { ok: true; body: F
     } catch {
       over = true; // 보유 수량을 읽지 못하면 매도를 막는다
     }
-    if (over) return { ok: false, message: "보유 수량보다 많이 매도할 수 없습니다." };
+    if (over) return fail("보유 수량보다 많이 매도할 수 없습니다.", "quantity");
   }
   const tradeFx = resolveFxForSubmit(d.fx, d.currency, d.date);
-  if (tradeFx === "stale") return { ok: false, message: STALE_FX_MESSAGE };
+  if (tradeFx === "stale") return fail(STALE_FX_MESSAGE, "fx-rate");
   const body: ForeignTradeBody = { holdingId: d.holdingId, action: d.action, quantity, price, date: d.date, currency: d.currency };
   if (tradeFx) {
     body.fxRate = tradeFx.rate;
@@ -102,6 +112,17 @@ export function buildForeignTradeBody(d: ForeignTradeDraft): { ok: true; body: F
   if (fee) body.fee = fee;
   return { ok: true, body };
 }
+
+/**
+ * 입력을 검사해 POST /api/trades 본문을 만든다. 비어 있는 선택 값(환율·결제액·수수료)은 넣지 않는다(지어내지 않는다).
+ */
+export function buildForeignTradeBody(d: ForeignTradeDraft): { ok: true; body: ForeignTradeBody } | { ok: false; message: string } {
+  const checked = checkForeignTrade(d);
+  return checked.ok ? checked : { ok: false, message: checked.message };
+}
+
+/** 칸 아래 오류가 이미 같은 문구를 보이고 있을 때 상태 줄에 남기는 짧은 안내 */
+export const FIELD_ERROR_STATUS = "빨간 안내가 있는 칸을 고쳐 주세요.";
 
 export type ForeignTradeResult = { ok: true; action: ForeignTradeAction; holding: unknown; costBasis: unknown; foreign: unknown };
 
@@ -150,11 +171,13 @@ export function ForeignTradeForm({
 
   async function submit() {
     if (savingRef.current) return;
-    const built = buildForeignTradeBody({
+    const built = checkForeignTrade({
       holdingId, action, currency, minorUnit, sharesDec, date, quantity, price, fee, settledKrw, fx,
     });
     if (!built.ok) {
-      setStatus(built.message);
+      // 칸 아래에 같은 오류가 보이면 상태 줄에는 짧은 안내만 두고(같은 문구를 두 번 읽히지 않는다), 첫 오류 칸으로 포커스를 옮긴다
+      setStatus(built.belowField ? FIELD_ERROR_STATUS : built.message);
+      if (built.field) document.getElementById(`${idPrefix}-${built.field}`)?.focus();
       return;
     }
     savingRef.current = true;

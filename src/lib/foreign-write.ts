@@ -1,8 +1,8 @@
 // 외화 쓰기(다중 통화 PR5) 공통 — 기능 플래그, 외화·소수 입력 검증, 옛 정수 컬럼에 쓸 값.
 //
 // 기능 플래그
-// - 서버 환경변수 FOREIGN_WRITES_ENABLED 가 "1" 또는 "true" 이고, 마이그레이션 0003(옛 INTEGER 컬럼 NOT NULL 해제)이
-//   적용된 DB 일 때만 켜진다. 환경변수가 꺼져 있으면 DB 를 보지 않는다(지금 동작과 같은 쿼리만 나간다).
+// - 서버 환경변수 FOREIGN_WRITES_ENABLED 가 "1" 또는 "true" 이고, 옛 INTEGER 컬럼이 NOT NULL 이 아닌 DB(마이그레이션 0003
+//   적용 뒤, 또는 컬럼이 이미 없는 0007 뒤)일 때만 켜진다. 제약 이름이 아니라 구조(holdings.shares)로 판단한다. 환경변수가 꺼져 있으면 DB 를 보지 않는다(지금 동작과 같은 쿼리만 나간다).
 // - 0003 은 "읽기 경로가 모두 새 컬럼으로 옮겨진 뒤(PR4 병합 후)"에만 운영에 적용한다. 0003 없이 환경변수만 켜면
 //   외화 행의 옛 컬럼을 NULL 로 둘 수 없어 저장이 실패하므로, 그때는 꺼진 것으로 본다.
 // - 플래그는 "외화·소수 데이터를 새로 만드는 입력"만 연다. 이미 있는 외화 행을 지키는 검사(구버전 앱의 원화 숫자
@@ -25,21 +25,25 @@ import { BASE_CURRENCY } from "@/lib/valuation";
 /** 기능 플래그 환경변수 이름 */
 export const FOREIGN_WRITES_FLAG = "FOREIGN_WRITES_ENABLED";
 
-/** 0003 이 적용되었는지 확인하는 제약 이름(0003 up 이 만든다) */
-export const MIGRATION_0003_MARKER = "holdings_legacy_values_present";
-
 function flagOn(): boolean {
   const value = (process.env[FOREIGN_WRITES_FLAG] ?? "").trim().toLowerCase();
   return value === "1" || value === "true";
 }
 
-/** 0003 이 적용되어 외화 행의 옛 컬럼을 NULL 로 둘 수 있는지(요청마다 확인 — 캐시하지 않음). */
+/**
+ * 외화 행의 옛 컬럼을 NULL 로 둘 수 있는지(요청마다 확인 — 캐시하지 않음). 구조로 판단한다.
+ * - holdings.shares 가 NULL 허용이면 true (0003 적용 뒤. 0006 이 제약을 지운 뒤에도 같다)
+ * - 컬럼이 아예 없으면(0007 이 지운 뒤, attisdropped 포함) true
+ * - NOT NULL 이면 false (0003 전, 또는 0003 down 뒤). holdings 표가 없어도 false.
+ */
 export async function migration0003Ready(): Promise<boolean> {
   const rows = await sql`
-    SELECT EXISTS (
-      SELECT 1 FROM pg_constraint
-      WHERE conrelid = to_regclass('public.holdings') AND conname = ${MIGRATION_0003_MARKER}
-    ) AS ready
+    SELECT to_regclass('public.holdings') IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM pg_attribute
+         WHERE attrelid = to_regclass('public.holdings') AND attname = 'shares'
+           AND attnum > 0 AND NOT attisdropped AND attnotnull
+       ) AS ready
   `;
   return rows[0]?.ready === true;
 }

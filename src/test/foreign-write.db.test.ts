@@ -1,6 +1,6 @@
 // 외화 쓰기(다중 통화 PR5) 통합 테스트 — 실제 Postgres 에 neon-schema.sql(0001·0002·0003)을 적용하고 실제 API 라우트를 호출한다.
 //   - 기능 플래그 OFF: 해외 종목이 검색·등록되지 않고, instrument_id 로 보유를 만들 수 없다. 환경변수가 켜져 있어도 0003 이
-//     없는 DB 면 꺼진 것으로 본다.
+//     없는(shares 가 NOT NULL 인) DB 면 꺼진 것으로 본다.
 //   - 기능 플래그 ON: 해외 종목 검색(include=foreign)·확인·등록 → USD 보유 추가 → 소수 매수(환율·결제액 있음/없음) →
 //     부분 매도(원본통화 원가·결제액 합을 평균원가 비율로 줄임) → 매수 삭제 되돌림 → 배당 세전/세후 → 자녀 계좌
 //   - 한 매수 기록 안 통화 혼합 거절, 구버전 앱의 원화 숫자 쓰기(PATCH current_price 등) 거절, /api/prices 의 외화 분리,
@@ -35,6 +35,8 @@ mock.module("@/lib/session", {
 });
 
 let db: PgTestDb;
+let configRoute: typeof import("@/app/api/config/route");
+let writes: typeof import("@/lib/foreign-write");
 let holdingsRoute: typeof import("@/app/api/holdings/route");
 let foreignPricesRoute: typeof import("@/app/api/holdings/foreign-prices/route");
 let instrumentsRoute: typeof import("@/app/api/instruments/route");
@@ -122,6 +124,8 @@ before(async () => {
   await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
+  configRoute = await import("@/app/api/config/route");
+  writes = await import("@/lib/foreign-write");
   holdingsRoute = await import("@/app/api/holdings/route");
   foreignPricesRoute = await import("@/app/api/holdings/foreign-prices/route");
   instrumentsRoute = await import("@/app/api/instruments/route");
@@ -230,16 +234,60 @@ test("플래그 OFF: 해외 종목이 검색되지 않고, 등록 API 는 404, i
   assert.ok(!("foreign" in prices), "플래그 OFF 면 응답 모양이 예전과 같다");
 });
 
-test("환경변수가 켜져 있어도 0003 이 없는 DB 면 꺼진 것으로 본다", { skip }, async () => {
+test("환경변수가 켜져 있어도 holdings.shares 가 NOT NULL(0003 없음)이면 꺼진 것으로 본다 — 구조로 판단", { skip }, async () => {
+  const enabled = async () => (await call("config", configRoute.GET(authRequest("GET", { url: `${URL_BASE}/config` })), 200)).foreign_writes_enabled;
+  const q = (text: string) => db.pool.query(text);
+
+  // ⓐ 지금 운영: 0003 제약 있음 + NULL 허용 → 켜짐(플래그 ON 일 때만)
+  assert.equal(await writes.migration0003Ready(), true, "ⓐ 제약 있음");
   flagOn();
-  await db.pool.query("ALTER TABLE holdings DROP CONSTRAINT holdings_legacy_values_present");
+  assert.equal(await enabled(), true, "ⓐ 플래그 ON");
+  delete process.env[FLAG];
+  assert.equal(await enabled(), false, "ⓐ 플래그 OFF");
+
+  // ⓓ NOT NULL(0003 미적용·0003 down 뒤) → 꺼짐. 제약은 NOT NULL 과 함께 쓰이지 않으므로 제약을 두고 NOT NULL 만 건다.
+  await q("ALTER TABLE holdings ALTER COLUMN shares SET NOT NULL");
   try {
+    assert.equal(await writes.migration0003Ready(), false, "ⓓ NOT NULL");
+    flagOn();
+    assert.equal(await enabled(), false, "ⓓ 플래그 ON 이어도 꺼짐");
     await call("등록(0003 없음)", instrumentsRoute.POST(post("/instruments", { quoteCode: "AAPL.O" })), 404);
   } finally {
-    await db.pool.query(
+    await q("ALTER TABLE holdings ALTER COLUMN shares DROP NOT NULL");
+  }
+
+  // ⓑ 제약 없음(0006 흉내) → 켜짐
+  await q("ALTER TABLE holdings DROP CONSTRAINT holdings_legacy_values_present");
+  try {
+    assert.equal(await writes.migration0003Ready(), true, "ⓑ 제약 없음");
+    flagOn();
+    assert.equal(await enabled(), true, "ⓑ 플래그 ON");
+    delete process.env[FLAG];
+    assert.equal(await enabled(), false, "ⓑ 플래그 OFF");
+
+    // ⓒ 컬럼 없음(0007 흉내) → 켜짐. 트리거 함수가 NEW.shares 를 참조하므로 트리거를 먼저 지우고, 끝나면 원복한다.
+    // holdings 는 이 시점에 비어 있다(beforeEach 가 users 를 지워 CASCADE).
+    const trigger = String((await one("SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'holdings'::regclass AND tgname = 'trg_mc_sync_holdings'")).def);
+    await q("DROP TRIGGER trg_mc_sync_holdings ON holdings");
+    await q("ALTER TABLE holdings DROP COLUMN shares");
+    try {
+      assert.equal(await writes.migration0003Ready(), true, "ⓒ 컬럼 없음(attisdropped)");
+      flagOn();
+      assert.equal(await enabled(), true, "ⓒ 플래그 ON");
+    } finally {
+      await q("ALTER TABLE holdings ADD COLUMN shares INTEGER DEFAULT 0");
+      await q(trigger);
+    }
+  } finally {
+    await q(
       "ALTER TABLE holdings ADD CONSTRAINT holdings_legacy_values_present CHECK (currency_code IS DISTINCT FROM mc_legacy_currency_code() OR (shares IS NOT NULL AND current_price IS NOT NULL))"
     );
+    delete process.env[FLAG];
   }
+  const col = await one("SELECT column_default, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'holdings' AND column_name = 'shares'");
+  assert.deepEqual(col, { column_default: "0", is_nullable: "YES" }, "shares 원복: DEFAULT 0·NULL 허용");
+  assert.equal(await writes.migration0003Ready(), true, "원복 확인");
+  flagOn();
   await register("AAPL.O");
 });
 

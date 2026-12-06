@@ -17,6 +17,10 @@
 #   - src/test/fx-rates.db.test.ts        (환율 모듈 저장 — 정규화 CHECK·중복 저장·조회 실패 시 저장값 대체)
 #   - src/test/valuation.db.test.ts       (서버 읽기 전환 — 새 컬럼·환율 평가, 불완전 전파, 스냅샷 fx_missing·환율 연결)
 #   - src/test/preflag.db.test.ts         (매수 후 평가액 환율 환산·fx_missing, 거래 당시 환율 원가·수수료 분리, 원화 크기 단가 거절, /api/fx/rate)
+#   - src/test/schema-snapshot.db.test.ts (생성물 neon-schema.sql = base.sql + 마이그레이션 실행기, 생성물만으로 원화·외화 쓰기)
+# 테스트마다 스키마를 비운 뒤 테스트가 applyTestSchema(scripts/schema/base.sql + scripts/migrate.mjs up)로 스키마를 만든다.
+# 먼저 `npm run schema:snapshot -- --check`(일회용 postgres:17 컨테이너를 따로 띄운다)로 생성물이 최신인지 본다.
+#   CONTAINER=… PORT=… ./scripts/verify-snapshot-db.sh   (기본 pension-verify-snapshot, 55439)
 #   ./scripts/verify-snapshot-db.sh
 set -euo pipefail
 
@@ -31,6 +35,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+echo "생성물 neon-schema.sql 최신 여부(npm run schema:snapshot -- --check)"
+node scripts/schema/snapshot.mjs --check
+
 cleanup
 docker run -d --rm --name "$CONTAINER" \
   -e POSTGRES_PASSWORD="$DB_PASS" \
@@ -38,20 +45,21 @@ docker run -d --rm --name "$CONTAINER" \
   -p "127.0.0.1:${PORT}:5432" \
   postgres:16 >/dev/null
 
+# 초기화 중의 임시 서버는 소켓만 받는다 — -h 127.0.0.1 로 최종 서버가 뜬 것을 기다린다.
 echo "Postgres 기동 대기 (127.0.0.1:${PORT})"
 for _ in $(seq 1 60); do
-  if docker exec "$CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+  if docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
 
-if ! docker exec "$CONTAINER" pg_isready -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+if ! docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
   echo "Postgres가 뜨지 않았습니다." >&2
   exit 1
 fi
 
-for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/dual-write.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts; do
+for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/dual-write.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts; do
   # 테스트마다 스키마를 비워 서로의 테이블 정의가 섞이지 않게 한다.
   docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -q \
     -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null

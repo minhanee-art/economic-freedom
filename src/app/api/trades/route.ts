@@ -358,7 +358,7 @@ async function foreignTrade(input: ForeignTradeInput) {
   if (!dateCheck.ok) return NextResponse.json({ error: dateCheck.error }, { status: 400 });
   const date = dateCheck.date;
   const currencyCode = currency.code!;
-  // 매수·매도 체결가는 보유 현재가(current_price_dec)로도 쓰인다 — 원화로 환산한 단가는 거절한다(src/lib/foreign-price-guard.ts)
+  // 매수·매도 체결가는 원가·매매 기록에 쓰이고, 현재가(current_price_dec)가 0(모름)이면 그 값으로도 채운다 — 원화로 환산한 단가는 거절한다(src/lib/foreign-price-guard.ts)
   const quoteInfo = (await readHoldingQuoteCodes(userId, accountId, [holdingId])).get(holdingId);
   const guard = await guardBaseScalePrices("POST /api/trades", [
     { label: `${quoteInfo?.code ?? "종목"} 가격`, price: price.dec, currency: currencyCode, quoteCode: quoteInfo?.quoteCode ?? null },
@@ -389,7 +389,9 @@ async function foreignTrade(input: ForeignTradeInput) {
       `,
       sql`
         UPDATE holdings
-        SET shares_dec = shares_dec + ${quantity.dec}::numeric, current_price_dec = ${price.dec}::numeric
+        SET shares_dec = shares_dec + ${quantity.dec}::numeric,
+            -- 외화 현재가는 시세 출처가 채우는 값이다 — 모름(0 — 보유 추가 때 시세를 못 받음, NOT NULL 컬럼이라 NULL 대신 0)일 때만 체결가로 채운다
+            current_price_dec = CASE WHEN current_price_dec > 0 THEN current_price_dec ELSE ${price.dec}::numeric END
         WHERE id = ${holdingId} AND user_id = ${userId} AND account_id = ${accountId}
       `,
       sql`
@@ -502,7 +504,9 @@ async function sellForeignAtomically(input: {
       ),
       upd_h AS (
         UPDATE holdings h
-        SET shares_dec = h.shares_dec - ${quantity.dec}::numeric, current_price_dec = ${price.dec}::numeric,
+        SET shares_dec = h.shares_dec - ${quantity.dec}::numeric,
+            -- 외화 현재가는 시세 출처가 채우는 값이다 — 모름(0 — 보유 추가 때 시세를 못 받음, NOT NULL 컬럼이라 NULL 대신 0)일 때만 체결가로 채운다
+            current_price_dec = CASE WHEN h.current_price_dec > 0 THEN h.current_price_dec ELSE ${price.dec}::numeric END,
             updated_at = NOW()
         FROM ok
         WHERE ok.ok AND h.id = ${holdingId} AND h.user_id = ${userId} AND h.account_id = ${accountId}

@@ -300,13 +300,13 @@ test("(b) 매수는 Σ ROUND(체결금액 × 거래 환율)을 쌓고, 매도는
   // 210 × 1350.5 = 283,605
   assert.deepEqual(await cb(a), { c: "610.0000", s: "3.00000000", k: "810000", cb: "803605" });
 
-  // 평가: 현재가 210(마지막 체결가), 환율 1,400
+  // 평가: 현재가 210.5(시세 — 매매 체결가 210 이 덮어쓰지 않는다), 환율 1,400
   let { v } = await valuationTotal();
   let h = v.holdings[0].holding.valuation!;
   assert.equal(h.cost_at_trade_fx_krw, "803605");
   assert.equal(h.fx_pnl_krw, 610 * 1400 - 803605); // 50,395 — 수수료가 섞이지 않는다
   assert.equal(h.fee_other_krw, 810000 - 803605); // 6,395
-  assert.equal(h.price_pnl_krw, (3 * 210 - 610) * 1400);
+  assert.equal(h.price_pnl_krw, (3 * 210.5 - 610) * 1400);
   assert.equal(v.totals.feeOtherBase!.toFixed(), "6395");
 
   // 매도 1.5주: 남는 원가 = ROUND(803605 − 803605 × 1.5 / 3) = ROUND(401802.5) = 401803

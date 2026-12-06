@@ -120,7 +120,8 @@ test("withLegacyPurchaseRecord: 최상위 total_spent 와 중첩 purchase_items[
 
 test("legacyInt: L(e) = CASE WHEN abs(ROUND(e)) <= 2147483647 THEN ROUND(e)::int END — 조각을 펼쳐 넣는다", async () => {
   fake.reset();
-  const e = fake.sql`shares_dec + ${"3"}::numeric`;
+  // 가짜 sql 조각(운영에서는 Neon 의 sql`…` 조각)
+  const e = fake.sql`shares_dec + ${"3"}::numeric` as unknown as Parameters<typeof legacyInt>[0];
   await fake.sql`UPDATE holdings SET shares = ${legacyInt(e)}, shares_dec = ${e} WHERE id = ${"h1"}`;
   assert.equal(fake.calls.length, 1, "조각 자체의 호출 기록은 남지 않는다");
   assert.equal(

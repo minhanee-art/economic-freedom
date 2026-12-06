@@ -342,8 +342,9 @@ async function runWrites(ids: Ids) {
   })), 201);
   await assertSynced("원화 매수", "holdings", "id = ANY($1::uuid[])", [[z, a]]);
   await assertSynced("원화 매수 원가", "cost_basis", "holding_id = ANY($1::uuid[])", [[z, a]]);
-  await assertSynced("원화 매수 기록", "purchase_records", "id = $1", [responses["원화 매수"] && (responses["원화 매수"] as { recordId: string }).recordId]);
-  await assertSynced("원화 매수 항목", "purchase_items", "record_id = $1", [(responses["원화 매수"] as { recordId: string }).recordId]);
+  const buyRecordId = (responses["원화 매수"] as { recordId: string }).recordId;
+  await assertSynced("원화 매수 기록", "purchase_records", "id = $1", [buyRecordId]);
+  await assertSynced("원화 매수 항목", "purchase_items", "record_id = $1", [buyRecordId]);
   covered.add("원화 매수").add("원화 매수 원가");
 
   // 즉시 매수

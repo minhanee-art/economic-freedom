@@ -12,6 +12,7 @@ import type { NewHoldingPayload } from "@/components/portfolio/rebalance-alert";
 let rtl: typeof import("@testing-library/react");
 let React: typeof import("react");
 let RebalanceAlert: typeof import("@/components/portfolio/rebalance-alert").RebalanceAlert;
+let justAddedNoticeMessage: typeof import("@/components/portfolio/rebalance-alert").justAddedNoticeMessage;
 let MoneyProvider: typeof import("@/components/portfolio/money").MoneyProvider;
 let CATEGORIES: readonly string[];
 
@@ -30,7 +31,7 @@ before(async () => {
   setupDom();
   rtl = await import("@testing-library/react");
   React = await import("react");
-  ({ RebalanceAlert } = await import("@/components/portfolio/rebalance-alert"));
+  ({ RebalanceAlert, justAddedNoticeMessage } = await import("@/components/portfolio/rebalance-alert"));
   ({ MoneyProvider } = await import("@/components/portfolio/money"));
   ({ CATEGORIES } = await import("@/lib/constants"));
 });
@@ -131,7 +132,7 @@ test("국내 종목을 목표 비중 0%로 추가하면 숨김 목록에 있다�
   rtl.fireEvent.click(dialog.getByRole("button", { name: "종목 추가" }));
 
   const notice = await rtl.screen.findByTestId("just-added-notice");
-  assert.match(notice.textContent ?? "", /TIGER 미국S&P500: 목표 비중 0%라 .+ 테마의 숨김 목록에 있습니다/);
+  assert.match(notice.textContent ?? "", /TIGER 미국S&P500: 목표 비중 0%라 .+ 테마의 숨김 목록에 있습니다\. 목표 비중을 올려야 일반 목록에 표시됩니다\./);
   assert.equal(holdingCard("new-1"), null, "기본 숨김 규칙은 그대로 — 아직 펼쳐져 있지 않다");
 
   // 접은 뒤에도 안내는 남고, 바로 가기가 섹션·테마·숨김 목록을 펼친다
@@ -168,7 +169,43 @@ test("해외 종목을 목표 0%로 추가하면(서버 보유 id 로 찾아) �
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "해외 종목 추가" }));
 
   const notice = await rtl.screen.findByTestId("just-added-notice");
-  assert.match(notice.textContent ?? "", /Apple Inc: 목표 비중 0%·보유 0주라 주식 테마의 숨김 목록에 있습니다/);
+  assert.match(notice.textContent ?? "", /Apple Inc: 목표 비중 0%·보유 0주라 주식 테마의 숨김 목록에 있습니다\. 목표 비중을 올리고 매수 기록을 해야 일반 목록에 표시됩니다\./);
+  assert.doesNotMatch(notice.textContent ?? "", /올리거나/, "둘 중 하나만 하면 된다고 하지 않는다");
   rtl.fireEvent.click(rtl.within(notice).getByRole("button", { name: "숨김 목록에서 보기" }));
   await rtl.waitFor(() => assert.ok(holdingCard(FOREIGN_HOLDING_ID)));
+});
+
+// 교차 리뷰: 안내 문구가 실제 숨김 조건(보유 0주 || 목표 0% || 직접 숨김 — 하나라도 걸리면 숨김)과 달랐다.
+// 목표 0%·보유 0주인데 "목표 비중을 올리거나 매수 기록을 하면" 이라고 해, 하나만 해도 일반 목록에 나오는 것처럼 읽혔다.
+test("추가 안내 문구: 숨김 이유 조합마다 해야 할 일을 모두 적는다(여러 개면 '…하고 …해야')", () => {
+  const h = (target_pct: number, shares: number) => ({ category: "주식", target_pct, shares });
+  const cases: Array<[target: number, shares: number, manual: boolean, expected: string]> = [
+    [10, 3, false, "A: 주식 테마 목록에 추가했습니다."],
+    [0, 3, false, "A: 목표 비중 0%라 주식 테마의 숨김 목록에 있습니다. 목표 비중을 올려야 일반 목록에 표시됩니다."],
+    [10, 0, false, "A: 보유 0주라 주식 테마의 숨김 목록에 있습니다. 매수 기록을 해야 일반 목록에 표시됩니다."],
+    [10, 3, true, "A: 직접 숨김이라 주식 테마의 숨김 목록에 있습니다. 숨김을 해제해야 일반 목록에 표시됩니다."],
+    [0, 0, false, "A: 목표 비중 0%·보유 0주라 주식 테마의 숨김 목록에 있습니다. 목표 비중을 올리고 매수 기록을 해야 일반 목록에 표시됩니다."],
+    [0, 3, true, "A: 목표 비중 0%·직접 숨김이라 주식 테마의 숨김 목록에 있습니다. 목표 비중을 올리고 숨김을 해제해야 일반 목록에 표시됩니다."],
+    [10, 0, true, "A: 보유 0주·직접 숨김이라 주식 테마의 숨김 목록에 있습니다. 매수 기록을 하고 숨김을 해제해야 일반 목록에 표시됩니다."],
+    [0, 0, true, "A: 목표 비중 0%·보유 0주·직접 숨김이라 주식 테마의 숨김 목록에 있습니다. 목표 비중을 올리고 매수 기록을 하고 숨김을 해제해야 일반 목록에 표시됩니다."],
+  ];
+  for (const [target, shares, manual, expected] of cases) {
+    assert.equal(justAddedNoticeMessage("A", h(target, shares), manual), expected, `목표 ${target}% · ${shares}주 · 직접 숨김 ${manual}`);
+  }
+});
+
+test("직접 숨김 목록에 들어 있는 종목을 추가하면(목표·수량은 있음) '숨김 해제' 를 안내한다", async () => {
+  localStorage.setItem("pension-manager:hidden-holding-ids", JSON.stringify(["new-1"]));
+  rtl.render(React.createElement(Dashboard));
+  const dialog = await openAddDialog();
+  rtl.fireEvent.change(dialog.getByPlaceholderText("예: 삼성전자, TIGER 미국S&P500, 005930"), { target: { value: "TIGER" } });
+  rtl.fireEvent.click(await dialog.findByText("TIGER 미국S&P500", undefined, { timeout: 2000 }));
+  rtl.fireEvent.change(dialog.getByLabelText("보유수량"), { target: { value: "3" } });
+  rtl.fireEvent.change(dialog.getByLabelText("평균단가"), { target: { value: "19000" } });
+  rtl.fireEvent.change(dialog.getByLabelText("목표 비중 (%)"), { target: { value: "10" } });
+  rtl.fireEvent.click(dialog.getByRole("button", { name: "종목 추가" }));
+
+  const notice = await rtl.screen.findByTestId("just-added-notice");
+  assert.match(notice.textContent ?? "", /직접 숨김이라 .+ 테마의 숨김 목록에 있습니다\. 숨김을 해제해야 일반 목록에 표시됩니다\./);
+  assert.ok(rtl.within(notice).getByRole("button", { name: "숨김 목록에서 보기" }));
 });

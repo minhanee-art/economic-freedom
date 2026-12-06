@@ -565,6 +565,7 @@ export function RebalanceAlert({
           holding={justAddedHolding}
           name={justAdded?.name ?? justAddedHolding.name}
           hidden={justAddedHidden}
+          manuallyHidden={manualHiddenHoldingIdSet.has(justAddedHolding.id)}
           onGo={goToJustAdded}
           onDismiss={() => setJustAdded(null)}
         />
@@ -1311,30 +1312,51 @@ function CategoryTargetEditor({
 
 /**
  * 테마 목록의 기본 숨김 규칙: 보유 0주이거나 목표 비중 0%이거나 직접 숨긴 종목은 테마의 '숨김 종목 n개 관리'로 모은다
- * (더 이상 사지 않는 종목 정리용 — 목표 비중을 올리거나 매수 기록을 하면 일반 목록으로 돌아온다).
+ * (더 이상 사지 않는 종목 정리용 — 걸린 조건을 모두 풀어야 일반 목록으로 돌아온다: 목표 비중 올리기·매수 기록·숨김 해제).
  */
 function isRuleHiddenHolding(h: HoldingWithPnL, manualHidden: ReadonlySet<string>): boolean {
   return h.shares <= 0 || h.target_pct <= 0 || manualHidden.has(h.id);
 }
 
-/** 방금 추가한 종목의 위치 안내 + 바로 가기. 숨김 목록이면 이유(목표 비중 0%·보유 0주)를 적는다. */
+/**
+ * 방금 추가한 종목의 안내 문구. 숨김 목록이면 걸린 이유와, 일반 목록에 나오려면 해야 할 일을 이유마다 모두 적는다 —
+ * 숨김 조건(isRuleHiddenHolding)은 "하나라도 걸리면 숨김"이라, 이유가 여럿이면 전부 풀어야 일반 목록에 나온다
+ * (목표 0% → 목표 비중 올리기, 보유 0주 → 매수 기록, 직접 숨김 → 숨김 해제; 여러 개면 "…하고 …해야").
+ */
+export function justAddedNoticeMessage(
+  name: string,
+  holding: Pick<HoldingWithPnL, "category" | "target_pct" | "shares">,
+  manuallyHidden: boolean
+): string {
+  const steps = [
+    holding.target_pct <= 0 ? { reason: "목표 비중 0%", and: "목표 비중을 올리고", last: "목표 비중을 올려야" } : null,
+    holding.shares <= 0 ? { reason: "보유 0주", and: "매수 기록을 하고", last: "매수 기록을 해야" } : null,
+    manuallyHidden ? { reason: "직접 숨김", and: "숨김을 해제하고", last: "숨김을 해제해야" } : null,
+  ].filter((step) => step !== null);
+  if (steps.length === 0) return `${name}: ${holding.category} 테마 목록에 추가했습니다.`;
+  const reasons = steps.map((step) => step.reason).join("·");
+  const particle = manuallyHidden ? "이라" : "라"; // "직접 숨김이라" / "보유 0주라"
+  const todo = [...steps.slice(0, -1).map((step) => step.and), steps[steps.length - 1].last].join(" ");
+  return `${name}: ${reasons}${particle} ${holding.category} 테마의 숨김 목록에 있습니다. ${todo} 일반 목록에 표시됩니다.`;
+}
+
+/** 방금 추가한 종목의 위치 안내 + 바로 가기. 숨김 목록이면 이유와 해야 할 일을 적는다(justAddedNoticeMessage). */
 function JustAddedNotice({
   holding,
   name,
   hidden,
+  manuallyHidden,
   onGo,
   onDismiss,
 }: {
   holding: HoldingWithPnL;
   name: string;
   hidden: boolean;
+  manuallyHidden: boolean;
   onGo: () => void;
   onDismiss: () => void;
 }) {
-  const reasons = [holding.target_pct <= 0 ? "목표 비중 0%" : null, holding.shares <= 0 ? "보유 0주" : null].filter(Boolean);
-  const message = hidden
-    ? `${name}: ${reasons.length > 0 ? `${reasons.join("·")}라 ` : ""}${holding.category} 테마의 숨김 목록에 있습니다. 목표 비중을 올리거나 매수 기록을 하면 일반 목록에 표시됩니다.`
-    : `${name}: ${holding.category} 테마 목록에 추가했습니다.`;
+  const message = justAddedNoticeMessage(name, holding, manuallyHidden);
   return (
     <div role="status" data-testid="just-added-notice" className="flex flex-wrap items-center justify-between gap-2 border border-hairline bg-canvas-soft px-3 py-2 text-xs text-ink dark:border-zinc-800">
       <span className="min-w-0 flex-1 leading-relaxed">{message}</span>

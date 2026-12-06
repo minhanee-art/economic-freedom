@@ -10,7 +10,8 @@ import {
   type FamilyMember,
   type IncomeSourceType,
 } from "@/lib/pension-planning";
-import { formatAmountInput, formatKRWFull, parseAmountInput } from "@/lib/utils";
+import { formatKRWFull } from "@/lib/utils";
+import { IntegerFieldError, formatIntegerInput, integerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 import { Field, SectionCard, inputClass, parseNumberInput, primaryButtonClass, secondaryButtonClass, sendJson } from "./ui";
 
 type FormState = {
@@ -47,8 +48,12 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
+  // 월 수령액은 원 단위 정수 — "1000.50" 을 붙여 넣으면 값을 그대로 두고 칸 아래 오류로 저장을 막는다
+  const monthlyAmountError = integerFieldError("예상 월 수령액", form.monthlyAmount);
+
   const submit = async () => {
-    const monthlyAmount = parseNumberInput(form.monthlyAmount);
+    if (monthlyAmountError) return;
+    const monthlyAmount = parseIntegerInput(form.monthlyAmount);
     const startAge = parseNumberInput(form.startAge);
     const endAge = parseNumberInput(form.endAge);
     const body = {
@@ -88,7 +93,7 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
       member: source.member,
       sourceType: source.source_type,
       label: source.label ?? "",
-      monthlyAmount: String(source.monthly_amount),
+      monthlyAmount: formatIntegerInput(String(source.monthly_amount)),
       startAge: String(source.start_age),
       endAge: source.end_age === null ? "" : String(source.end_age),
     });
@@ -183,9 +188,19 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
         <Field label="메모(선택)">
           <input value={form.label} onChange={(e) => set("label", e.target.value)} placeholder="예: 회사 DB" className={inputClass} />
         </Field>
-        <Field label="예상 월 수령액(원, 세전)">
-          <input inputMode="numeric" value={formatAmountInput(form.monthlyAmount)} onChange={(e) => set("monthlyAmount", parseAmountInput(e.target.value))} className={inputClass} />
-        </Field>
+        <div>
+          <Field label="예상 월 수령액(원, 세전)">
+            <input
+              inputMode="numeric"
+              value={form.monthlyAmount}
+              onChange={(e) => set("monthlyAmount", formatIntegerInput(e.target.value))}
+              aria-invalid={monthlyAmountError ? true : undefined}
+              aria-describedby={monthlyAmountError ? "income-monthly-amount-error" : undefined}
+              className={inputClass}
+            />
+          </Field>
+          <IntegerFieldError id="income-monthly-amount-error" error={monthlyAmountError} />
+        </div>
         <Field label="수령 개시 나이">
           <input inputMode="numeric" value={form.startAge} onChange={(e) => set("startAge", e.target.value)} className={inputClass} />
         </Field>
@@ -195,7 +210,7 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
       </div>
       {error && <p role="alert" className="text-xs leading-relaxed text-danger">{error}</p>}
       <div className="flex gap-2">
-        <button onClick={submit} disabled={isSaving} className={primaryButtonClass}>
+        <button onClick={submit} disabled={isSaving || monthlyAmountError !== null} className={primaryButtonClass}>
           {isSaving ? "저장 중..." : editingId ? "수정 저장" : "항목 추가"}
         </button>
         {editingId && (

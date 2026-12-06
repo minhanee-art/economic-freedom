@@ -7,7 +7,8 @@ import type { IncomeSourceRow, RetirementGoalRow } from "@/lib/pension-data";
 import { ACCOUNT_OWNER_LABELS, computeRetirementCashflow, type CashflowRow } from "@/lib/pension-planning";
 import { pensionIncomeTaxRate, type PensionRuleSet, type SalaryBracket } from "@/lib/pension-rules";
 import type { SpousePresence } from "@/lib/spouse-presence";
-import { formatAmountInput, formatKRWFull, formatKRW, parseAmountInput } from "@/lib/utils";
+import { formatKRWFull, formatKRW } from "@/lib/utils";
+import { IntegerFieldError, formatIntegerInput, integerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 import type { PlanningAccount } from "./account-type-section";
 import {
   Field,
@@ -59,7 +60,7 @@ export function RetirementGoalSection({
 }: Props) {
   const { confirm, dialog } = useConfirmDialog();
   const [form, setForm] = useState({
-    targetMonthly: toText(goal.targetMonthly),
+    targetMonthly: formatIntegerInput(toText(goal.targetMonthly)),
     retirementAge: toText(goal.retirementAge),
     birthYear: toText(goal.birthYear),
     spouseBirthYear: toText(goal.spouseBirthYear),
@@ -77,13 +78,17 @@ export function RetirementGoalSection({
     return n && Number.isInteger(n) && n > 1900 ? `올해 ${year - n}세` : "4자리 연도";
   };
 
+  // 목표 월 생활비는 원 단위 정수 — 소수점이 있으면 값을 그대로 두고 칸 아래 오류로 저장을 막는다
+  const targetMonthlyError = integerFieldError("목표 월 생활비", form.targetMonthly);
+
   const save = async () => {
+    if (targetMonthlyError) return;
     setIsSaving(true);
     setError("");
     setMessage("");
     try {
       const data = await sendJson<{ goal: RetirementGoalRow }>("/api/pension/goal", "PATCH", {
-        targetMonthly: parseNumberInput(form.targetMonthly),
+        targetMonthly: parseIntegerInput(form.targetMonthly),
         retirementAge: parseNumberInput(form.retirementAge),
         birthYear: parseNumberInput(form.birthYear),
         expectedReturnPct: parseNumberInput(form.expectedReturnPct),
@@ -193,9 +198,20 @@ export function RetirementGoalSection({
       description="국민연금(1층)·퇴직연금(2층)·개인연금(3층)과 연금계좌 밖 계좌의 배당을 합쳐 목표 월 생활비와 비교합니다."
     >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Field label="목표 월 생활비(원)">
-          <input inputMode="numeric" value={formatAmountInput(form.targetMonthly)} onChange={(e) => set("targetMonthly", parseAmountInput(e.target.value))} placeholder="예: 3,000,000" className={inputClass} />
-        </Field>
+        <div>
+          <Field label="목표 월 생활비(원)">
+            <input
+              inputMode="numeric"
+              value={form.targetMonthly}
+              onChange={(e) => set("targetMonthly", formatIntegerInput(e.target.value))}
+              placeholder="예: 3,000,000"
+              aria-invalid={targetMonthlyError ? true : undefined}
+              aria-describedby={targetMonthlyError ? "goal-target-monthly-error" : undefined}
+              className={inputClass}
+            />
+          </Field>
+          <IntegerFieldError id="goal-target-monthly-error" error={targetMonthlyError} />
+        </div>
         <Field label="은퇴 나이">
           <input inputMode="numeric" value={form.retirementAge} onChange={(e) => set("retirementAge", e.target.value)} placeholder="60" className={inputClass} />
         </Field>
@@ -250,7 +266,7 @@ export function RetirementGoalSection({
         </div>
       )}
       <div className="flex items-center gap-3">
-        <button onClick={save} disabled={isSaving} className={primaryButtonClass}>
+        <button onClick={save} disabled={isSaving || targetMonthlyError !== null} className={primaryButtonClass}>
           {isSaving ? "저장 중..." : "목표 저장"}
         </button>
         {message && <span role="status" className="text-xs text-success">{message}</span>}

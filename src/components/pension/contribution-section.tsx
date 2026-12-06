@@ -5,7 +5,8 @@ import { EmojiLine } from "@/components/ui/info-tip";
 import { ACCOUNT_TYPE_LABELS, isPensionAccountType } from "@/lib/account-types";
 import { ACCOUNT_OWNER_LABELS, computeFamilyTaxCredit, normalizeAccountOwner } from "@/lib/pension-planning";
 import type { PensionRuleSet, SalaryBracket } from "@/lib/pension-rules";
-import { formatAmountInput, formatKRWFull, formatKRW, parseAmountInput } from "@/lib/utils";
+import { formatKRWFull, formatKRW } from "@/lib/utils";
+import { IntegerFieldError, formatIntegerInput, integerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 import type { PlanningAccount } from "./account-type-section";
 import {
   ProgressBar,
@@ -13,7 +14,6 @@ import {
   Stat,
   TaxDisclaimer,
   inputClass,
-  parseNumberInput,
   secondaryButtonClass,
   sendJson,
 } from "./ui";
@@ -69,9 +69,11 @@ export function ContributionSection({
   const excludedIds = new Set(family.excluded.map((e) => e.accountId));
 
   const save = async (accountId: string) => {
-    const raw = drafts[accountId];
-    const amount = parseNumberInput(raw ?? "");
-    if (amount === null || !Number.isInteger(amount) || amount < 0) {
+    const raw = drafts[accountId] ?? "";
+    // 소수점이 있으면 칸 아래 오류가 이미 보이고 저장 버튼이 막혀 있다 — 여기서도 저장하지 않는다
+    if (integerFieldError("납입액", raw)) return;
+    const amount = parseIntegerInput(raw);
+    if (amount === null || amount < 0) {
       setError("납입액은 0 이상의 숫자(원)로 입력해주세요.");
       return;
     }
@@ -122,6 +124,8 @@ export function ContributionSection({
           {targetAccounts.map((account) => {
             const saved = contributions[account.id] ?? 0;
             const draft = drafts[account.id];
+            const draftError = draft === undefined ? null : integerFieldError("납입액", draft);
+            const errorId = `contribution-${account.id}-error`;
             return (
               <li key={account.id} className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
@@ -135,17 +139,24 @@ export function ContributionSection({
                 <input
                   inputMode="numeric"
                   aria-label={`${account.name} ${year}년 납입액`}
-                  value={formatAmountInput(draft ?? String(saved))}
-                  onChange={(e) => setDrafts((d) => ({ ...d, [account.id]: parseAmountInput(e.target.value) }))}
+                  value={draft ?? formatIntegerInput(String(saved))}
+                  onChange={(e) => setDrafts((d) => ({ ...d, [account.id]: formatIntegerInput(e.target.value) }))}
+                  aria-invalid={draftError ? true : undefined}
+                  aria-describedby={draftError ? errorId : undefined}
                   className={`${inputClass} sm:w-40`}
                 />
                 <button
                   onClick={() => save(account.id)}
-                  disabled={draft === undefined || savingId === account.id}
+                  disabled={draft === undefined || draftError !== null || savingId === account.id}
                   className={secondaryButtonClass}
                 >
                   {savingId === account.id ? "저장 중" : "저장"}
                 </button>
+                {draftError && (
+                  <div className="basis-full">
+                    <IntegerFieldError id={errorId} error={draftError} />
+                  </div>
+                )}
               </li>
             );
           })}

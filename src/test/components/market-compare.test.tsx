@@ -107,3 +107,37 @@ test("시장 현황: 거래량 순위 목록 없이 주요 지수와 내 보유 
   assert.ok(screen.getByText("방금 조회"));
   assert.deepEqual(calls.find((c) => c.url === "/api/prices")!.body, { codes: ["360750"] });
 });
+
+const usdHolding = {
+  id: "f1", user_id: "u", account_id: "a", code: "360750", name: "애플", category: "주식", sub_category: "미장",
+  current_price: 0, shares: 0, target_pct: 0, expense_ratio: 0, created_at: "", updated_at: "",
+  currency_code: "USD", shares_dec: "2.5", current_price_dec: "210.5",
+};
+
+test("시장 현황: 외화 보유 종목은 목록에서 빠지지 않고 원본 수량·원본 통화 가격으로 보이며, 시세 조회에는 국내 종목만 보낸다", async () => {
+  render(
+    <MarketClient
+      holdings={[
+        { id: "h1", code: "360750", name: "KODEX 200", shares: 3, currentPrice: 36000 },
+        { id: "f1", code: "AAPL", name: "애플", shares: 0, currentPrice: 0, currencyCode: "USD", sharesDec: "2.5", currentPriceDec: "210.5" },
+        { id: "f2", code: "MSFT", name: "수량 없는 외화", shares: 0, currentPrice: 0, currencyCode: "USD", sharesDec: "0", currentPriceDec: null },
+      ]}
+    />
+  );
+  assert.ok(screen.getByText("애플"));
+  assert.ok(screen.getByText(/AAPL · 2\.5주 보유/));
+  assert.ok(screen.getByText(/\$210\.50|210\.5/));
+  assert.equal(screen.queryByText("수량 없는 외화"), null);
+  assert.ok(screen.getByText("36,000원"));
+  fireEvent.click(screen.getByRole("button", { name: "지금 시세 조회" }));
+  await screen.findByText("방금 조회");
+  assert.deepEqual(calls.find((c) => c.url === "/api/prices")!.body, { codes: ["360750"] });
+});
+
+test("ETF 비교: 외화 보유 종목의 내 보유수량은 shares_dec(소수 가능)로 보인다", async () => {
+  render(<CompareClient holdings={[usdHolding] as never} />);
+  await screen.findByText("TIGER 미국S&P500");
+  fireEvent.click(screen.getByText("TIGER 미국S&P500").closest("button")!);
+  fireEvent.click(screen.getByText("KODEX 200").closest("button")!);
+  assert.match(document.body.textContent ?? "", /2\.5주/);
+});

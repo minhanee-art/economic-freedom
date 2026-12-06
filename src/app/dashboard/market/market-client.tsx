@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { cn, formatKRWFull } from "@/lib/utils";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
+import { formatQuantity, formatUnitPrice } from "@/lib/currency-format";
 import type { IndexData } from "@/app/api/market/indices/route";
 
 export interface MarketHolding {
@@ -14,6 +15,14 @@ export interface MarketHolding {
   shares: number;
   /** 마지막으로 저장된 현재가 */
   currentPrice: number;
+  /** 외화 보유면 통화 코드(KRW 가 아님). 이때 shares·currentPrice 는 0 이고 실제 값은 아래 원본 통화 값이다 */
+  currencyCode?: string | null;
+  sharesDec?: string | null;
+  currentPriceDec?: string | null;
+}
+
+function foreignCode(h: MarketHolding): string | null {
+  return h.currencyCode && h.currencyCode !== "KRW" ? h.currencyCode : null;
 }
 
 interface NewsItem {
@@ -33,7 +42,10 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
   const [livePrices, setLivePrices] = useState<Record<string, number> | null>(null);
   const [priceStatus, setPriceStatus] = useState<{ kind: "idle" | "loading" | "done" | "error"; text?: string }>({ kind: "idle" });
 
-  const myHoldings = holdings.filter((h) => h.code && (h.shares > 0 || h.currentPrice > 0));
+  // 외화 보유는 원본 수량(shares_dec)·원본 통화 가격으로 판단한다 — 옛 컬럼(0)으로 보면 목록에서 빠진다
+  const myHoldings = holdings.filter((h) =>
+    h.code && (foreignCode(h) ? Number(h.sharesDec ?? 0) > 0 || Number(h.currentPriceDec ?? 0) > 0 : h.shares > 0 || h.currentPrice > 0)
+  );
 
   const fetchIndices = async () => {
     setLoadingIndices(true);
@@ -48,7 +60,8 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
   };
 
   const fetchMyPrices = useCallback(async () => {
-    const codes = myHoldings.map((h) => h.code);
+    // 시세 조회는 국내 종목만 — 외화 종목 코드를 원화 시세 API 에 보내지 않는다
+    const codes = myHoldings.filter((h) => !foreignCode(h)).map((h) => h.code);
     if (codes.length === 0) return;
     setPriceStatus({ kind: "loading" });
     try {
@@ -173,18 +186,19 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
         ) : (
           <ul className="divide-y divide-hairline border border-hairline bg-surface dark:divide-zinc-800 dark:border-zinc-800">
             {myHoldings.map((h) => {
-              const live = livePrices?.[h.code];
+              const fc = foreignCode(h);
+              const live = fc ? undefined : livePrices?.[h.code];
               const price = live ?? h.currentPrice;
               return (
                 <li key={h.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink" title={h.name}>{h.name}</p>
                     <p className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
-                      {h.code} · {h.shares.toLocaleString("ko-KR")}주 보유
+                      {h.code} · {fc ? formatQuantity(h.sharesDec) : h.shares.toLocaleString("ko-KR")}주 보유
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-sm font-semibold tabular-nums text-ink">{price > 0 ? formatKRWFull(price) : "-"}</p>
+                    <p className="text-sm font-semibold tabular-nums text-ink">{fc ? (h.currentPriceDec && Number(h.currentPriceDec) > 0 ? formatUnitPrice(h.currentPriceDec, fc) : "-") : price > 0 ? formatKRWFull(price) : "-"}</p>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">{live !== undefined ? "방금 조회" : "저장된 시세"}</p>
                   </div>
                 </li>

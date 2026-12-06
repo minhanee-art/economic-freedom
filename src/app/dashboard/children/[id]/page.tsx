@@ -13,9 +13,9 @@ async function withChildDecimals(userId: string, childId: string, rows: ChildHol
   if (rows.length === 0) return rows;
   const extra = (await sql`
     SELECT id, currency_code AS currency,
-           trim_scale(COALESCE(shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN shares END))::text AS shares_dec,
-           trim_scale(COALESCE(avg_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN avg_price END))::text AS avg_price_dec,
-           trim_scale(COALESCE(current_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN current_price END))::text AS current_price_dec
+           trim_scale(shares_dec)::text AS shares_dec,
+           trim_scale(avg_price_dec)::text AS avg_price_dec,
+           trim_scale(current_price_dec)::text AS current_price_dec
     FROM child_holdings WHERE user_id = ${userId} AND child_id = ${childId}
   `) as { id: string }[];
   const byId = new Map(extra.map((r) => [String(r.id), r]));

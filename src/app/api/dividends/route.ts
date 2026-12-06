@@ -39,6 +39,7 @@ import {
 } from "@/lib/foreign-write";
 import { toDecimalString, type Dec } from "@/lib/money";
 import { withDividendFields } from "@/lib/read-contract";
+import { LEGACY_CURRENCY_KEY, legacyInt, withLegacyNumbers } from "@/lib/legacy-contract";
 
 export async function GET(request: Request) {
   const session = await getRequestSession(request);
@@ -49,10 +50,10 @@ export async function GET(request: Request) {
   // 기존 필드는 그대로, 다중 통화 필드(통화·원본 금액·세전/세후·지급일 환율·원화 입금액·출처·원화 금액)를 더한다
   // (src/lib/read-contract.ts, docs/multi-currency-api.md). source 는 0002 전 DB 에서도 깨지지 않게 jsonb 로 읽는다.
   const rows = await sql`
-    SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount, d.date::text AS date, d.memo, d.created_at,
+    SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount_dec::text AS amount, d.date::text AS date, d.memo, d.created_at,
            h.name AS holding_name, h.code AS holding_code,
            d.currency_code,
-           trim_scale(COALESCE(d.amount_dec, CASE WHEN d.currency_code = mc_legacy_currency_code() THEN d.amount END))::text AS amount_dec,
+           trim_scale(d.amount_dec)::text AS amount_dec,
            d.amount_basis,
            trim_scale(d.gross_amount)::text AS gross_amount, trim_scale(d.withholding_tax)::text AS withholding_tax,
            trim_scale(d.net_amount)::text AS net_amount, trim_scale(d.pay_fx_rate)::text AS pay_fx_rate,
@@ -154,11 +155,11 @@ async function saveDividend(input: WriteInput, ready: boolean): Promise<WriteOut
           SET amount = EXCLUDED.amount, amount_dec = EXCLUDED.amount_dec, memo = EXCLUDED.memo, account_id = EXCLUDED.account_id
         RETURNING *
       )
-      SELECT ins.id, ins.user_id, ins.account_id, ins.holding_id, ins.amount, ins.date::text AS date, ins.memo, ins.created_at,
-             h.name AS holding_name, h.code AS holding_code
+      SELECT ins.id, ins.user_id, ins.account_id, ins.holding_id, ins.amount_dec::text AS amount, ins.date::text AS date, ins.memo, ins.created_at,
+             h.name AS holding_name, h.code AS holding_code, ins.currency_code AS legacy_currency
       FROM ins LEFT JOIN holdings h ON h.id = ins.holding_id
     `;
-    return { kind: "created", row };
+    return { kind: "created", row: legacyDividendRow(row) };
   }
   const results = (await sql.transaction([
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${`dividend:${holdingId}:${date}`}, 0))`,
@@ -186,13 +187,13 @@ async function saveDividend(input: WriteInput, ready: boolean): Promise<WriteOut
         RETURNING *
       ),
       saved AS (
-        SELECT id, user_id, account_id, holding_id, amount, date, memo, created_at FROM upd
+        SELECT id, user_id, account_id, holding_id, amount_dec, currency_code, date, memo, created_at FROM upd
         UNION ALL
-        SELECT id, user_id, account_id, holding_id, amount, date, memo, created_at FROM ins
+        SELECT id, user_id, account_id, holding_id, amount_dec, currency_code, date, memo, created_at FROM ins
       )
       SELECT (SELECT n FROM cnt) AS existing,
-             s.id, s.user_id, s.account_id, s.holding_id, s.amount, s.date::text AS date, s.memo, s.created_at,
-             h.name AS holding_name, h.code AS holding_code
+             s.id, s.user_id, s.account_id, s.holding_id, s.amount_dec::text AS amount, s.date::text AS date, s.memo, s.created_at,
+             h.name AS holding_name, h.code AS holding_code, s.currency_code AS legacy_currency
       FROM (SELECT 1) one
       LEFT JOIN saved s ON true
       LEFT JOIN holdings h ON h.id = s.holding_id
@@ -207,7 +208,7 @@ async function saveDividend(input: WriteInput, ready: boolean): Promise<WriteOut
   }
   const row = { ...result };
   delete row.existing;
-  return { kind: "created", row };
+  return { kind: "created", row: legacyDividendRow(row) };
 }
 
 /**
@@ -227,18 +228,18 @@ async function addDividend(input: WriteInput, ready: boolean, requestKey: string
       VALUES (${userId}, ${accountId}, ${holdingId}, ${value.legacy}, ${value.dec}, ${date}, ${memo},
               ${DIVIDEND_SOURCE.manual}, ${requestKey})
       ON CONFLICT (holding_id, source, source_key) WHERE source_key IS NOT NULL DO NOTHING
-      RETURNING id, user_id, account_id, holding_id, amount, date, memo, created_at
+      RETURNING id, user_id, account_id, holding_id, amount_dec, currency_code, date, memo, created_at
     )
-    SELECT ins.id, ins.user_id, ins.account_id, ins.holding_id, ins.amount, ins.date::text AS date, ins.memo, ins.created_at,
-           h.name AS holding_name, h.code AS holding_code
+    SELECT ins.id, ins.user_id, ins.account_id, ins.holding_id, ins.amount_dec::text AS amount, ins.date::text AS date, ins.memo, ins.created_at,
+           h.name AS holding_name, h.code AS holding_code, ins.currency_code AS legacy_currency
     FROM ins LEFT JOIN holdings h ON h.id = ins.holding_id
   `;
-  if (result) return { kind: "created", row: result };
+  if (result) return { kind: "created", row: legacyDividendRow(result) };
   // 충돌로 INSERT 가 생략됐다. 같은 키의 행은 이 문장 시작 뒤에 다른 요청이 커밋했을 수 있어(문장 스냅샷에 안 보임)
   // 별도 문장(새 스냅샷)으로 다시 읽는다. ON CONFLICT 는 상대 트랜잭션이 끝날 때까지 기다리므로 그 행은 이미 커밋됐다.
   const [existing] = await sql`
-    SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount, d.date::text AS date, d.memo, d.created_at,
-           h.name AS holding_name, h.code AS holding_code
+    SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount_dec::text AS amount, d.date::text AS date, d.memo, d.created_at,
+           h.name AS holding_name, h.code AS holding_code, d.currency_code AS legacy_currency
     FROM dividends d LEFT JOIN holdings h ON h.id = d.holding_id
     WHERE d.holding_id = ${holdingId} AND d.source = ${DIVIDEND_SOURCE.manual} AND d.source_key = ${requestKey}
       AND d.user_id = ${userId}
@@ -247,7 +248,7 @@ async function addDividend(input: WriteInput, ready: boolean, requestKey: string
     // 충돌한 행이 그 사이 지워졌다 — 다시 보내면 새로 만든다
     return { kind: "conflict", message: "같은 요청이 처리 중입니다. 잠시 후 다시 시도해 주세요." };
   }
-  return { kind: "replayed", row: existing };
+  return { kind: "replayed", row: legacyDividendRow(existing) };
 }
 
 /**
@@ -304,6 +305,11 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "바꿀 값(amount, date, memo)이 필요합니다." }, { status: 400 });
   }
 
+  // 옛 amount 는 원화 행에서만 새 금액(nextAmount)의 L(e)로 다시 쓰고, 외화 행은 건드리지 않는다(이 경로는 외화 행의
+  // 금액을 바꾸지 않는다 — 위 409). 출처 전환 조건도 새 컬럼으로 비교한다.
+  const nextAmount = () => sql`COALESCE(${value?.dec ?? null}::numeric, amount_dec)`;
+  const legacyAmount = () =>
+    sql`CASE WHEN currency_code = mc_legacy_currency_code() THEN ${legacyInt(nextAmount())} ELSE amount END`;
   let rows: Record<string, unknown>[];
   try {
     rows = await withDividendSchema((ready) =>
@@ -311,8 +317,8 @@ export async function PATCH(request: Request) {
         ? sql`
             WITH upd AS (
               UPDATE dividends
-              SET amount = COALESCE(${value?.legacy ?? null}::int, amount),
-                  amount_dec = COALESCE(${value?.dec ?? null}::numeric, amount_dec),
+              SET amount = ${legacyAmount()},
+                  amount_dec = ${nextAmount()},
                   amount_basis = CASE WHEN ${value !== null}::boolean THEN 'unknown' ELSE amount_basis END,
                   gross_amount = CASE WHEN ${value !== null}::boolean THEN NULL ELSE gross_amount END,
                   withholding_tax = CASE WHEN ${value !== null}::boolean THEN NULL ELSE withholding_tax END,
@@ -321,31 +327,31 @@ export async function PATCH(request: Request) {
                   memo = CASE WHEN ${memoGiven}::boolean THEN ${memo} ELSE memo END,
                   source = CASE WHEN source = ${DIVIDEND_SOURCE.autoEtf}
                                  AND (${date}::date IS DISTINCT FROM NULL AND ${date}::date <> date
-                                      OR ${value?.legacy ?? null}::int IS DISTINCT FROM NULL AND ${value?.legacy ?? null}::int <> amount)
+                                      OR ${value?.dec ?? null}::numeric IS DISTINCT FROM NULL AND ${value?.dec ?? null}::numeric <> amount_dec)
                                 THEN ${DIVIDEND_SOURCE.manual} ELSE source END,
                   source_key = CASE WHEN source = ${DIVIDEND_SOURCE.autoEtf}
                                  AND (${date}::date IS DISTINCT FROM NULL AND ${date}::date <> date
-                                      OR ${value?.legacy ?? null}::int IS DISTINCT FROM NULL AND ${value?.legacy ?? null}::int <> amount)
+                                      OR ${value?.dec ?? null}::numeric IS DISTINCT FROM NULL AND ${value?.dec ?? null}::numeric <> amount_dec)
                                 THEN NULL ELSE source_key END
               WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}
               RETURNING *
             )
-            SELECT upd.id, upd.user_id, upd.account_id, upd.holding_id, upd.amount, upd.date::text AS date, upd.memo, upd.created_at,
-                   h.name AS holding_name, h.code AS holding_code
+            SELECT upd.id, upd.user_id, upd.account_id, upd.holding_id, upd.amount_dec::text AS amount, upd.date::text AS date, upd.memo, upd.created_at,
+                   h.name AS holding_name, h.code AS holding_code, upd.currency_code AS legacy_currency
             FROM upd LEFT JOIN holdings h ON h.id = upd.holding_id
           `
         : sql`
             WITH upd AS (
               UPDATE dividends
-              SET amount = COALESCE(${value?.legacy ?? null}::int, amount),
-                  amount_dec = COALESCE(${value?.dec ?? null}::numeric, amount_dec),
+              SET amount = ${legacyAmount()},
+                  amount_dec = ${nextAmount()},
                   date = COALESCE(${date}::date, date),
                   memo = CASE WHEN ${memoGiven}::boolean THEN ${memo} ELSE memo END
               WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}
               RETURNING *
             )
-            SELECT upd.id, upd.user_id, upd.account_id, upd.holding_id, upd.amount, upd.date::text AS date, upd.memo, upd.created_at,
-                   h.name AS holding_name, h.code AS holding_code
+            SELECT upd.id, upd.user_id, upd.account_id, upd.holding_id, upd.amount_dec::text AS amount, upd.date::text AS date, upd.memo, upd.created_at,
+                   h.name AS holding_name, h.code AS holding_code, upd.currency_code AS legacy_currency
             FROM upd LEFT JOIN holdings h ON h.id = upd.holding_id
           `
     );
@@ -356,7 +362,7 @@ export async function PATCH(request: Request) {
     throw err;
   }
   if (!rows[0]) return NextResponse.json({ error: "배당 기록을 찾을 수 없습니다." }, { status: 404 });
-  return NextResponse.json(rows[0]);
+  return NextResponse.json(legacyDividendRow(rows[0]));
 }
 
 export async function DELETE(request: Request) {
@@ -454,7 +460,7 @@ function parsePayFx(body: Record<string, unknown>, currency: HoldingCurrency) {
 /** 배당 행 + 원본 통화 값(문자열) */
 async function readBreakdownRow(id: string, userId: string) {
   const [row] = await sql`
-    SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount, d.date::text AS date, d.memo, d.created_at,
+    SELECT d.id, d.user_id, d.account_id, d.holding_id, d.amount_dec::text AS amount, d.date::text AS date, d.memo, d.created_at,
            h.name AS holding_name, h.code AS holding_code,
            d.currency_code, d.amount_dec::text AS amount_dec, d.amount_basis,
            d.gross_amount::text AS gross_amount, d.withholding_tax::text AS withholding_tax, d.net_amount::text AS net_amount,
@@ -462,7 +468,14 @@ async function readBreakdownRow(id: string, userId: string) {
     FROM dividends d LEFT JOIN holdings h ON h.id = d.holding_id
     WHERE d.id = ${id} AND d.user_id = ${userId}
   `;
-  return row ?? null;
+  return row ? withLegacyNumbers(row, ["amount"], "currency_code") : null;
+}
+
+/** 배당 쓰기 응답 행 — 옛 amount 는 amount_dec 에서 legacyNumber 로 만들고(외화 null), 보조 통화 키는 뺀다. */
+function legacyDividendRow(row: Record<string, unknown>): Record<string, unknown>;
+function legacyDividendRow(row: Record<string, unknown> | undefined): Record<string, unknown> | undefined;
+function legacyDividendRow(row: Record<string, unknown> | undefined) {
+  return row ? withLegacyNumbers(row, ["amount"], LEGACY_CURRENCY_KEY, true) : row;
 }
 
 async function postBreakdown(userId: string, accountId: string, body: Record<string, unknown>) {
@@ -649,12 +662,16 @@ async function patchBreakdown(userId: string, accountId: string, id: string, bod
     return NextResponse.json({ error: "바꿀 값이 필요합니다." }, { status: 400 });
   }
 
+  // 옛 amount: 원화 행은 새 금액(nextAmount)의 L(e), 외화 행은 예전처럼 세 값을 주면 NULL(b.legacy), 아니면 그대로
+  const nextAmount = () => sql`CASE WHEN ${tripleGiven}::boolean THEN ${b?.amountDec ?? null}::numeric ELSE amount_dec END`;
+  const legacyBreakdownAmount = () => sql`CASE WHEN currency_code = mc_legacy_currency_code() THEN ${legacyInt(nextAmount())}
+                                               WHEN ${tripleGiven}::boolean THEN NULL ELSE amount END`;
   const rows = await withDividendSchema((ready) => {
     if (!ready) return Promise.resolve([] as Record<string, unknown>[]);
     return sql`
       UPDATE dividends
-      SET amount = CASE WHEN ${tripleGiven}::boolean THEN ${b?.legacy ?? null}::int ELSE amount END,
-          amount_dec = CASE WHEN ${tripleGiven}::boolean THEN ${b?.amountDec ?? null}::numeric ELSE amount_dec END,
+      SET amount = ${legacyBreakdownAmount()},
+          amount_dec = ${nextAmount()},
           amount_basis = CASE WHEN ${tripleGiven}::boolean THEN ${b?.basis ?? null} ELSE amount_basis END,
           gross_amount = CASE WHEN ${tripleGiven}::boolean THEN ${b?.gross ?? null}::numeric ELSE gross_amount END,
           withholding_tax = CASE WHEN ${tripleGiven}::boolean THEN ${b?.tax ?? null}::numeric ELSE withholding_tax END,

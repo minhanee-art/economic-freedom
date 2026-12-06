@@ -287,8 +287,8 @@ async function getSnapshotOnOrBefore(
 ): Promise<SnapshotRow | null> {
   const [row] = await sql`
     SELECT snapshot_date::text,
-           COALESCE(total_value_dec, total_value)::text AS total_value,
-           COALESCE(total_cost_dec, total_cost)::text AS total_cost,
+           total_value_dec::text AS total_value,
+           total_cost_dec::text AS total_cost,
            fx_missing
     FROM portfolio_value_snapshots
     WHERE user_id = ${userId}

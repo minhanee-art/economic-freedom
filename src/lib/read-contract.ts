@@ -17,6 +17,7 @@ import {
   type FxSnapshot,
 } from "@/lib/valuation";
 import { resolveFxSnapshots, type FxResolver } from "@/lib/valuation-data";
+import { withLegacyNumbers } from "@/lib/legacy-contract";
 
 import type { CurrencyField } from "@/lib/currency-format";
 export type { CurrencyField };
@@ -113,12 +114,16 @@ export async function resolveDividendFx(rows: DividendExtraRow[], resolver?: FxR
   return resolveFxSnapshots(currencies, resolver);
 }
 
-/** 배당 행 목록에 새 필드를 더한다. 새 컬럼(currency_code 등)은 응답에서 빼고 이름을 정리한 필드로만 둔다. */
+/**
+ * 배당 행 목록에 새 필드를 더한다. 새 컬럼(currency_code 등)은 응답에서 빼고 이름을 정리한 필드로만 둔다.
+ * 옛 숫자 필드 amount 는 옛 컬럼을 읽지 않는다 — SQL 이 그 자리에 amount_dec 텍스트를 읽어 두면 여기서
+ * legacyNumber(원화 정수, 외화 null)로 바꾼다(src/lib/legacy-contract.ts).
+ */
 export async function withDividendFields<T extends Record<string, unknown>>(rows: T[], resolver?: FxResolver) {
   const extras = rows as unknown as DividendExtraRow[];
   const fx = await resolveDividendFx(extras, resolver);
   return rows.map((row) => {
-    const legacy: Record<string, unknown> = { ...row };
+    const legacy: Record<string, unknown> = withLegacyNumbers(row, ["amount"], "currency_code");
     for (const key of DIVIDEND_EXTRA_COLUMNS) delete legacy[key];
     return { ...legacy, ...dividendFields(row as DividendExtraRow, fx) };
   });

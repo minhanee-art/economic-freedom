@@ -12,7 +12,7 @@ export async function getOnboardingFacts(userId: string): Promise<OnboardingFact
     sql`
       SELECT EXISTS (SELECT 1 FROM holdings WHERE user_id = ${userId}) AS has_holdings,
              (EXISTS (SELECT 1 FROM purchase_records WHERE user_id = ${userId})
-               OR EXISTS (SELECT 1 FROM holdings WHERE user_id = ${userId} AND shares > 0)) AS has_purchase
+               OR EXISTS (SELECT 1 FROM holdings WHERE user_id = ${userId} AND shares_dec > 0)) AS has_purchase
     `,
   ]);
   return {

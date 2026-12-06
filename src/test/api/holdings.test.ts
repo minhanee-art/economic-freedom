@@ -47,7 +47,8 @@ const validBody = {
 };
 
 test("GET: 현재 계좌 종목만 조회한다 — 기존 필드 그대로 + currency·valuation", async () => {
-  const rows = [{ id: "h1", name: "ACE 코스피", current_price: 10_000, shares: 3, currency: "KRW", instrument_id: null }];
+  // SQL 은 옛 숫자 필드 자리에 *_dec 텍스트를 읽고(옛 컬럼은 읽지 않는다) 라우트가 legacyNumber 로 바꾼다
+  const rows = [{ id: "h1", name: "ACE 코스피", current_price: "10000.0000", shares: "3.00000000", currency: "KRW", instrument_id: null }];
   const valuationRows = [
     { id: "h1", user_id: "user-1", account_id: "acc-1", code: "305050", name: "ACE 코스피", category: "주식", sub_category: "국장",
       current_price: 10_000, shares: 3, target_pct: 0, expense_ratio: 0, created_at: "", updated_at: "",
@@ -66,7 +67,9 @@ test("GET: 현재 계좌 종목만 조회한다 — 기존 필드 그대로 + cu
   assert.equal(response.status, 200);
   const [body] = await readJson<Record<string, unknown>[]>(response);
   const { valuation, ...legacy } = body as { valuation: Record<string, unknown> };
-  assert.deepEqual(legacy, rows[0]);
+  assert.deepEqual(legacy, { ...rows[0], current_price: 10_000, shares: 3 });
+  const [listQuery] = db.find("currency_code AS currency");
+  assert.match(listQuery.query, /current_price_dec::text AS current_price, shares_dec::text AS shares/);
   assert.equal(valuation.currency_code, "KRW");
   assert.equal(valuation.price_pnl_krw, 3_000);
   assert.equal(valuation.fx_pnl_krw, 0);
@@ -291,7 +294,13 @@ test("PATCH: 평균단가만 보내면 수량을 읽어 되쓰지 않고 한 문
   assert.match(stmt.query, /ROUND\(holdings\.shares_dec \* \?::numeric, cur\.minor_unit\) AS cost/);
   assert.match(stmt.query, /FOR UPDATE OF holdings/);
   assert.equal(stmt.values[0], "1200");
+  // 옛 수량은 읽지 않는다: 조건·삭제는 shares_dec, 옛 원가 컬럼에는 새 값의 L(e)
+  assert.match(stmt.query, /CASE WHEN abs\(ROUND\(h\.cost\)\) <= 2147483647 THEN ROUND\(h\.cost\)::int END, CASE WHEN abs\(ROUND\(h\.shares_dec\)\) <= 2147483647 THEN ROUND\(h\.shares_dec\)::int END, h\.cost, h\.shares_dec/);
+  assert.match(stmt.query, /FROM h WHERE h\.shares_dec > 0 AND \?::numeric > 0/);
+  assert.match(stmt.query, /WHERE shares_dec = 0/);
+  assert.doesNotMatch(stmt.query, /holdings\.shares,|h\.shares >|WHERE shares = 0/);
   assert.equal(db.find("SELECT shares FROM holdings").length, 0, "트랜잭션 밖 사전 조회 없음");
+  assert.equal(db.find("SELECT shares_dec::text AS shares FROM holdings").length, 0, "트랜잭션 밖 사전 조회 없음");
 });
 
 test("PATCH: 평균단가만 보냈는데 종목이 없으면 404", async () => {
@@ -302,7 +311,7 @@ test("PATCH: 평균단가만 보냈는데 종목이 없으면 404", async () => 
 });
 
 test("PATCH: 평균단가만 0으로 보내면 수량이 있을 때 400, 아무 것도 쓰지 않는다", async () => {
-  db.setHandler((query) => (query.includes("SELECT shares FROM holdings") ? [{ shares: 5 }] : []));
+  db.setHandler((query) => (query.includes("SELECT shares_dec::text AS shares FROM holdings") ? [{ shares: "5" }] : []));
 
   const response = await route.PATCH(jsonRequest("PATCH", { id: H1, name: "새 이름", avg_price: 0 }));
   assert.equal(response.status, 400);

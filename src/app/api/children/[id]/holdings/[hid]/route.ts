@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { dual } from "@/lib/dual-write";
+import { CHILD_HOLDING_LEGACY_FIELDS, LEGACY_CURRENCY_KEY, legacyInt, withLegacyNumbers } from "@/lib/legacy-contract";
 import {
   currencyEchoMatches,
   foreignWritesEnabled,
@@ -52,24 +53,30 @@ export async function PATCH(
     }
   }
 
-  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 함께 쓴다(보내지 않은 값은 그대로).
+  // 새 NUMERIC 컬럼은 보낸 값으로(보내지 않은 값은 그대로) 바꾸고, 옛 정수 컬럼에는 같은 식의 결과를 L(e)로 쓴다
+  // (src/lib/legacy-contract.ts — 옛 값은 읽지 않는다).
   const qty = shares !== undefined ? dual(shares) : null;
   const avg = avgPrice !== undefined ? dual(avgPrice) : null;
   const price = currentPrice !== undefined ? dual(currentPrice) : null;
+  const nextShares = sql`COALESCE(${qty?.dec ?? null}::numeric, shares_dec)`;
+  const nextAvg = sql`COALESCE(${avg?.dec ?? null}::numeric, avg_price_dec)`;
+  const nextPrice = sql`COALESCE(${price?.dec ?? null}::numeric, current_price_dec)`;
   const [row] = await sql`
     UPDATE child_holdings
-    SET shares = COALESCE(${qty?.legacy ?? null}, shares),
-        avg_price = COALESCE(${avg?.legacy ?? null}, avg_price),
-        current_price = COALESCE(${price?.legacy ?? null}, current_price),
-        shares_dec = COALESCE(${qty?.dec ?? null}::numeric, shares_dec),
-        avg_price_dec = COALESCE(${avg?.dec ?? null}::numeric, avg_price_dec),
-        current_price_dec = COALESCE(${price?.dec ?? null}::numeric, current_price_dec)
+    SET shares = ${legacyInt(nextShares)},
+        avg_price = ${legacyInt(nextAvg)},
+        current_price = ${legacyInt(nextPrice)},
+        shares_dec = ${nextShares},
+        avg_price_dec = ${nextAvg},
+        current_price_dec = ${nextPrice}
     -- 이중 보호: 옛 방식 숫자는 원화(기준 통화) 보유에만 쓴다
     WHERE id = ${hid} AND child_id = ${childId} AND user_id = ${session.userId} AND currency_code = mc_legacy_currency_code()
-    RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text
+    RETURNING id, child_id, code, name,
+              shares_dec::text AS shares, avg_price_dec::text AS avg_price, current_price_dec::text AS current_price,
+              created_at::text, updated_at::text, currency_code AS legacy_currency
   `;
   if (!row) return NextResponse.json({ error: "종목을 찾을 수 없습니다." }, { status: 404 });
-  return NextResponse.json(row);
+  return NextResponse.json(withLegacyNumbers(row, CHILD_HOLDING_LEGACY_FIELDS, LEGACY_CURRENCY_KEY, true));
 }
 
 export async function DELETE(
@@ -114,10 +121,12 @@ async function patchForeignChildHolding(
     SET shares_dec = COALESCE(${shares}::numeric, shares_dec),
         avg_price_dec = COALESCE(${avgPrice}::numeric, avg_price_dec)
     WHERE id = ${hid} AND child_id = ${childId} AND user_id = ${userId} AND currency_code = ${currency.code}
-    RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text,
+    RETURNING id, child_id, code, name,
+              shares_dec::text AS shares, avg_price_dec::text AS avg_price, current_price_dec::text AS current_price,
+              created_at::text, updated_at::text,
               currency_code, instrument_id, shares_dec::text AS shares_dec, avg_price_dec::text AS avg_price_dec,
               current_price_dec::text AS current_price_dec
   `;
   if (!row) return NextResponse.json({ error: "종목을 찾을 수 없습니다." }, { status: 404 });
-  return NextResponse.json(row);
+  return NextResponse.json(withLegacyNumbers(row, CHILD_HOLDING_LEGACY_FIELDS, "currency_code"));
 }

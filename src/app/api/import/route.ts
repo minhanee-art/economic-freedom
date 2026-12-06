@@ -1,7 +1,8 @@
 // 거래내역 일괄 등록 API (매수/매도/배당 + 중복 필터)
 //
 // 이중 기록: 수량·단가·금액은 0 이상의 정수만 받고(소수 입력은 아직 열지 않음 — 아닌 줄은 400 invalidRows 로 알린다),
-// money.ts 로 만든 같은 값을 옛 INTEGER 컬럼과 새 NUMERIC 컬럼(*_dec)에 함께 쓴다.
+// money.ts 로 만든 같은 값을 옛 INTEGER 컬럼과 새 NUMERIC 컬럼(*_dec)에 함께 쓴다. 중복 판정·누적·필터는 새 컬럼으로만 하고,
+// 누적한 옛 컬럼 값은 같은 문장에서 새 컬럼에 쓰는 식의 결과를 L(e)로 쓴다(src/lib/legacy-contract.ts — 옛 값은 읽지 않는다).
 // 매도로 줄이는 원가는 trades 와 같은 규칙(평균원가 비율, 원본 통화 자릿수 반올림, 결제액 합 NULL 유지)이다.
 // 실제 원화 결제액(settled_krw)은 내역에 없으므로 NULL 로 둔다.
 // 배당: 마이그레이션 0002 뒤에는 같은 종목·같은 날 여러 건을 받는다. 거래 식별자(externalId)가 있으면 그것으로 중복을
@@ -14,6 +15,7 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { dual, dualProduct } from "@/lib/dual-write";
+import { legacyInt } from "@/lib/legacy-contract";
 import { DIVIDEND_SOURCE, importDividendKey, isValidDividendKey, withDividendSchema } from "@/lib/dividend-write";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 
@@ -253,7 +255,7 @@ async function runImport(input: {
         WHERE NOT ${skipDuplicates}::boolean OR NOT EXISTS (
           SELECT 1 FROM purchase_items pi JOIN purchase_records pr ON pr.id = pi.record_id
           WHERE pr.user_id = ${userId} AND pr.account_id = ${accountId} AND pr.date = ${date}::date
-            AND pi.code = x.code AND pi.quantity = x.qty AND pi.price_at_purchase = x.price
+            AND pi.code = x.code AND pi.quantity_dec = x.qty_dec AND pi.price_dec = x.price_dec
         )
       ),
       locked AS (
@@ -265,8 +267,9 @@ async function runImport(input: {
       ),
       rec AS (
         INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
-        SELECT ${recordId}::uuid, ${userId}, ${accountId}, ${date}::date, SUM(amount)::int,
-               (COALESCE((SELECT SUM(total_spent) FROM purchase_records WHERE id = ANY(${previousRecordIds}::uuid[])), 0) + SUM(amount))::int,
+        SELECT ${recordId}::uuid, ${userId}, ${accountId}, ${date}::date, ${legacyInt(sql`SUM(amount_dec)`)},
+               ROUND(COALESCE((SELECT SUM(total_spent_dec) FROM purchase_records WHERE id = ANY(${previousRecordIds}::uuid[])), 0)
+                     + SUM(amount_dec))::bigint,
                SUM(amount_dec)
         FROM src HAVING COUNT(*) > 0
         RETURNING id
@@ -277,25 +280,26 @@ async function runImport(input: {
         SELECT rec.id, h.id, src.code, src.name, src.qty, src.price, src.amount, src.qty_dec, src.price_dec, src.amount_dec
         FROM src CROSS JOIN rec
         JOIN locked h ON h.code = src.code
-        RETURNING holding_id, quantity, cost, quantity_dec, amount_dec
+        RETURNING holding_id, quantity_dec, amount_dec
       ),
       bumped AS (
-        UPDATE holdings SET shares = holdings.shares + s.q, shares_dec = holdings.shares_dec + s.qd
-        FROM (SELECT holding_id, SUM(quantity)::int AS q, SUM(quantity_dec) AS qd FROM ins GROUP BY holding_id) s
+        UPDATE holdings SET shares = ${legacyInt(sql`holdings.shares_dec + s.qd`)}, shares_dec = holdings.shares_dec + s.qd
+        FROM (SELECT holding_id, SUM(quantity_dec) AS qd FROM ins GROUP BY holding_id) s
         WHERE holdings.id = s.holding_id
         RETURNING holdings.id
       ),
       costed AS (
         INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
                                 total_cost_dec, total_shares_dec, total_settled_krw)
-        SELECT ${userId}, ${accountId}, holding_id, SUM(cost)::int, SUM(quantity)::int, SUM(amount_dec), SUM(quantity_dec), NULL
+        SELECT ${userId}, ${accountId}, holding_id, ${legacyInt(sql`SUM(amount_dec)`)}, ${legacyInt(sql`SUM(quantity_dec)`)},
+               SUM(amount_dec), SUM(quantity_dec), NULL
         FROM ins
         WHERE holding_id IN (SELECT id FROM bumped)
         GROUP BY holding_id
         ORDER BY holding_id
         ON CONFLICT (user_id, holding_id)
-        DO UPDATE SET total_cost = cost_basis.total_cost + EXCLUDED.total_cost,
-                      total_shares = cost_basis.total_shares + EXCLUDED.total_shares,
+        DO UPDATE SET total_cost = ${legacyInt(sql`cost_basis.total_cost_dec + EXCLUDED.total_cost_dec`)},
+                      total_shares = ${legacyInt(sql`cost_basis.total_shares_dec + EXCLUDED.total_shares_dec`)},
                       total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
                       total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
                       total_settled_krw = NULL
@@ -326,7 +330,7 @@ async function runImport(input: {
         SELECT cost_basis.id, cost_basis.total_cost_dec AS c, cost_basis.total_shares_dec AS s,
                cost_basis.total_settled_krw AS k, cur.minor_unit
         FROM cost_basis JOIN currencies cur ON cur.code = cost_basis.currency_code
-        WHERE cost_basis.holding_id IN (SELECT id FROM h) AND cost_basis.total_shares > 0
+        WHERE cost_basis.holding_id IN (SELECT id FROM h) AND cost_basis.total_shares_dec > 0
         FOR UPDATE OF cost_basis
       ),
       plan AS (
@@ -349,19 +353,20 @@ async function runImport(input: {
         WHERE NOT ${skipDuplicates}::boolean OR NOT EXISTS (
           SELECT 1 FROM sell_items s
           WHERE s.user_id = ${userId} AND s.account_id = ${accountId} AND s.date = ${row.date}::date
-            AND s.code = ${row.code} AND s.quantity = ${qty.legacy}::int AND s.price = ${price.legacy}::int
+            AND s.code = ${row.code} AND s.quantity_dec = ${qty.dec}::numeric AND s.price_dec = ${price.dec}::numeric
         )
         RETURNING holding_id
       ),
       sold AS (
         UPDATE holdings
-        SET shares = GREATEST(0, shares - ${qty.legacy}::int), shares_dec = GREATEST(0, shares_dec - ${qty.dec}::numeric)
+        SET shares = ${legacyInt(sql`GREATEST(0, shares_dec - ${qty.dec}::numeric)`)},
+            shares_dec = GREATEST(0, shares_dec - ${qty.dec}::numeric)
         WHERE id IN (SELECT holding_id FROM ins) RETURNING id
       ),
       costed AS (
         UPDATE cost_basis
-        SET total_cost = p.new_cost, total_cost_dec = p.new_cost,
-            total_shares = p.new_shares, total_shares_dec = p.new_shares,
+        SET total_cost = ${legacyInt(sql`p.new_cost`)}, total_cost_dec = p.new_cost,
+            total_shares = ${legacyInt(sql`p.new_shares`)}, total_shares_dec = p.new_shares,
             total_settled_krw = p.new_krw
         FROM plan p
         WHERE cost_basis.id = p.id AND EXISTS (SELECT 1 FROM ins)

@@ -169,7 +169,13 @@ test("holdings[hid] PATCH: 검증 400, 없는 종목 404, 정상 수정", async 
   assert.equal(ok.status, 200);
 
   const update = db.find("UPDATE child_holdings").at(-1);
-  assert.deepEqual(update?.values.slice(0, 6), [3, null, 58000, "3", null, "58000"], "지정하지 않은 값은 null → COALESCE로 유지(옛·새 컬럼 같은 값)");
+  // 새 컬럼은 COALESCE(보낸 값, 지금 새 값), 옛 컬럼은 같은 식의 L(e) — 옛 값은 읽지 않는다(지정하지 않은 값은 null → 유지)
+  assert.match(
+    update!.query,
+    /SET shares = CASE WHEN abs\(ROUND\(COALESCE\(\?::numeric, shares_dec\)\)\) <= 2147483647 THEN ROUND\(COALESCE\(\?::numeric, shares_dec\)\)::int END/
+  );
+  assert.doesNotMatch(update!.query, /COALESCE\(\?, (shares|avg_price|current_price)\)/);
+  assert.deepEqual(update?.values.slice(0, 9), ["3", "3", null, null, "58000", "58000", "3", null, "58000"]);
   assert.deepEqual(update?.values.slice(-3), [HID, "c1", "user-1"]);
 });
 

@@ -6,6 +6,7 @@ import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { inferHoldingClassification, normalizePortfolioCategory } from "@/lib/holding-classification";
 import { dual, dualProduct } from "@/lib/dual-write";
+import { HOLDING_LEGACY_FIELDS, legacyInt, readLegacyHoldingResult, withLegacyNumbers } from "@/lib/legacy-contract";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import {
   currencyEchoMatches,
@@ -38,19 +39,23 @@ export async function GET(request: Request) {
   const selected = await selectRequestAccount(request, session.userId);
   if (!selected.ok) return selected.response;
   const accountId = selected.accountId;
-  // 컬럼을 나열한다(SELECT * 금지): 기존 필드는 예전 값 그대로(외화 보유의 옛 숫자 필드는 null) 두고,
+  // 컬럼을 나열한다(SELECT * 금지): 기존 필드는 예전 값 그대로(외화 보유의 옛 숫자 필드는 null — *_dec 에서
+  // legacyNumber 로 만든다, src/lib/legacy-contract.ts) 두고,
   // 다중 통화 필드는 정리한 이름으로만 더한다(docs/multi-currency-api.md):
   //   currency, instrument_id, valuation(원본 통화 수량·단가·원가, 원화 평가액, 주가/환율/수수료·기타 손익, 환율 기준 시각)
   const [rows, valuation] = await Promise.all([
     sql`
-      SELECT id, user_id, code, name, category, sub_category, current_price, shares, target_pct, expense_ratio,
+      SELECT id, user_id, code, name, category, sub_category,
+             current_price_dec::text AS current_price, shares_dec::text AS shares, target_pct, expense_ratio,
              created_at, updated_at, account_id, currency_code AS currency, instrument_id
       FROM holdings WHERE user_id = ${session.userId} AND account_id = ${accountId} ORDER BY target_pct DESC
     `,
     loadValuation(session.userId, accountId),
   ]);
   const byId = new Map(valuation.holdings.map((h) => [String(h.holding.id), h.holding.valuation ?? null]));
-  return NextResponse.json(rows.map((row) => ({ ...row, valuation: byId.get(String(row.id)) ?? null })));
+  return NextResponse.json(
+    rows.map((row) => ({ ...withLegacyNumbers(row, HOLDING_LEGACY_FIELDS, "currency"), valuation: byId.get(String(row.id)) ?? null }))
+  );
 }
 
 export async function POST(request: Request) {
@@ -149,19 +154,7 @@ export async function POST(request: Request) {
   );
   if (!inserted) return NextResponse.json({ error: "이 계좌에 이미 있는 종목코드입니다." }, { status: 409 });
 
-  const [row] = await sql`
-    SELECT id, user_id, account_id, code, name, category, sub_category,
-           current_price, shares,
-           target_pct::float, expense_ratio::float,
-           created_at::text, updated_at::text
-    FROM holdings
-    WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
-  `;
-  const [costBasis] = await sql`
-    SELECT id, user_id, account_id, holding_id, total_cost, total_shares, updated_at::text
-    FROM cost_basis
-    WHERE holding_id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
-  `;
+  const { holding: row, costBasis } = await readLegacyHoldingResult(session.userId, accountId, holdingId);
   return NextResponse.json({ ...row, holding: row, costBasis: costBasis ?? null }, { status: 201 });
 }
 
@@ -289,18 +282,18 @@ export async function PATCH(request: Request) {
     const avg = dual(nextAvgPrice);
     if (avg.legacy <= 0) {
       // 평균단가 0 은 수량이 0일 때만 허용된다. 쓰기 전에 읽기만 해서 거른다 (이 값을 다시 쓰지는 않는다).
-      const [current] = await sql`SELECT shares FROM holdings WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}`;
+      const [current] = await sql`SELECT shares_dec::text AS shares FROM holdings WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}`;
       if (current && Number(current.shares) > 0) {
         return NextResponse.json({ error: "보유수량이 있으면 평균단가는 0보다 커야 합니다." }, { status: 400 });
       }
     }
     avgOnly = true;
     existsIndex = queries.length;
-    // 원가 = 잠근 최신 수량 × 평단. 원본 통화 자릿수(currencies.minor_unit)로 반올림한 한 값을 옛·새 컬럼에 함께 쓴다.
-    // 직접 맞춘 원가라 실제 원화 결제액 합은 모른다 → total_settled_krw NULL.
+    // 원가 = 잠근 최신 수량(shares_dec) × 평단. 원본 통화 자릿수(currencies.minor_unit)로 반올림한 한 값을 새 컬럼에 쓰고,
+    // 옛 컬럼에는 같은 값의 L(e)를 쓴다(옛 수량은 읽지 않는다). 직접 맞춘 원가라 실제 원화 결제액 합은 모른다 → total_settled_krw NULL.
     queries.push(sql`
       WITH h AS (
-        SELECT holdings.id, holdings.shares, holdings.shares_dec,
+        SELECT holdings.id, holdings.shares_dec,
                ROUND(holdings.shares_dec * ${avg.dec}::numeric, cur.minor_unit) AS cost
         FROM holdings JOIN currencies cur ON cur.code = holdings.currency_code
         WHERE holdings.id = ${id} AND holdings.user_id = ${session.userId} AND holdings.account_id = ${accountId}
@@ -309,8 +302,8 @@ export async function PATCH(request: Request) {
       costed AS (
         INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
                                 total_cost_dec, total_shares_dec, total_settled_krw)
-        SELECT ${session.userId}, ${accountId}, h.id, h.cost, h.shares, h.cost, h.shares_dec, NULL
-        FROM h WHERE h.shares > 0 AND ${avg.legacy}::int > 0
+        SELECT ${session.userId}, ${accountId}, h.id, ${legacyInt(sql`h.cost`)}, ${legacyInt(sql`h.shares_dec`)}, h.cost, h.shares_dec, NULL
+        FROM h WHERE h.shares_dec > 0 AND ${avg.dec}::numeric > 0
         ON CONFLICT (user_id, holding_id)
         DO UPDATE SET total_cost = EXCLUDED.total_cost,
                       total_shares = EXCLUDED.total_shares,
@@ -321,9 +314,9 @@ export async function PATCH(request: Request) {
         RETURNING id
       ),
       cleared AS (
-        DELETE FROM cost_basis WHERE holding_id IN (SELECT id FROM h WHERE shares = 0) RETURNING id
+        DELETE FROM cost_basis WHERE holding_id IN (SELECT id FROM h WHERE shares_dec = 0) RETURNING id
       )
-      SELECT (SELECT COUNT(*) FROM h)::int AS found, COALESCE((SELECT shares FROM h), 0)::int AS shares
+      SELECT (SELECT COUNT(*) FROM h)::int AS found, COALESCE((SELECT shares_dec FROM h), 0)::text AS shares
     `);
   }
 
@@ -348,20 +341,8 @@ export async function PATCH(request: Request) {
       }
     }
   }
-  const [row] = await sql`
-    SELECT id, user_id, account_id, code, name, category, sub_category,
-           current_price, shares,
-           target_pct::float, expense_ratio::float,
-           created_at::text, updated_at::text
-    FROM holdings
-    WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}
-  `;
+  const { holding: row, costBasis } = await readLegacyHoldingResult(session.userId, accountId, String(id));
   if (!row) return NextResponse.json({ error: "현재 계좌에서 종목을 찾을 수 없습니다." }, { status: 404 });
-  const [costBasis] = await sql`
-    SELECT id, user_id, account_id, holding_id, total_cost, total_shares, updated_at::text
-    FROM cost_basis
-    WHERE holding_id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}
-  `;
   if (foreign) {
     return NextResponse.json({ ok: true, holding: row, costBasis: costBasis ?? null, foreign: await foreignSnapshot(session.userId, accountId, String(id)) });
   }
@@ -510,19 +491,7 @@ async function postInstrumentHolding(userId: string, accountId: string, body: Bo
   );
   if (!inserted) return NextResponse.json({ error: "이 계좌에 이미 있는 종목코드입니다." }, { status: 409 });
 
-  const [row] = await sql`
-    SELECT id, user_id, account_id, code, name, category, sub_category,
-           current_price, shares,
-           target_pct::float, expense_ratio::float,
-           created_at::text, updated_at::text
-    FROM holdings
-    WHERE id = ${holdingId} AND user_id = ${userId} AND account_id = ${accountId}
-  `;
-  const [costBasis] = await sql`
-    SELECT id, user_id, account_id, holding_id, total_cost, total_shares, updated_at::text
-    FROM cost_basis
-    WHERE holding_id = ${holdingId} AND user_id = ${userId} AND account_id = ${accountId}
-  `;
+  const { holding: row, costBasis } = await readLegacyHoldingResult(userId, accountId, holdingId);
   return NextResponse.json(
     { ...row, holding: row, costBasis: costBasis ?? null, foreign: await foreignSnapshot(userId, accountId, holdingId) },
     { status: 201 }

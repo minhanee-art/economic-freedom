@@ -119,9 +119,8 @@ async function handle(request: NextRequest) {
   // 보유 종목(수량 > 0) + 같은 계좌의 원가 + 종목 마스터(조회 코드)
   const rows = (await sql`
     SELECT h.id, h.account_id, pa.name AS account_name, h.code, h.name, h.currency_code,
-           COALESCE(h.shares_dec, CASE WHEN h.currency_code = mc_legacy_currency_code() THEN h.shares END)::text AS shares_dec,
-           COALESCE(h.current_price_dec, CASE WHEN h.currency_code = mc_legacy_currency_code() THEN h.current_price END)::text
-             AS current_price_dec,
+           h.shares_dec::text AS shares_dec,
+           h.current_price_dec::text AS current_price_dec,
            cb.total_cost_dec::text AS total_cost_dec, cb.total_shares_dec::text AS total_shares_dec,
            cb.total_settled_krw::text AS total_settled_krw,
            i.quote_code
@@ -131,7 +130,7 @@ async function handle(request: NextRequest) {
     LEFT JOIN instruments i ON i.id = h.instrument_id
     WHERE h.user_id = ${userId}
       AND (${accountFilter}::uuid IS NULL OR h.account_id = ${accountFilter}::uuid)
-      AND COALESCE(h.shares_dec, h.shares) > 0
+      AND h.shares_dec > 0
     ORDER BY pa.display_order ASC, pa.created_at ASC, h.target_pct DESC
   `) as unknown as Row[];
 

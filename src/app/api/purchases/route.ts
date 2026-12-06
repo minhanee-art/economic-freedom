@@ -6,6 +6,7 @@ import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { checkRecordDate, INT_MAX, isUuid, MAX_PURCHASE_ITEMS, toPositiveInt } from "@/lib/record-validation";
 import { dual, dualSum } from "@/lib/dual-write";
+import { legacyInt, withLegacyPurchaseRecord } from "@/lib/legacy-contract";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import {
   currencyEchoMatches,
@@ -38,18 +39,20 @@ export async function GET(request: Request) {
   const offset = Number(searchParams.get("offset") ?? 0);
   const limit = Number(searchParams.get("limit") ?? 20);
 
+  // 옛 숫자 필드(total_spent, purchase_items[].quantity·price_at_purchase·cost)는 옛 컬럼을 읽지 않고 *_dec 에서
+  // legacyNumber 로 만든다(src/lib/legacy-contract.ts) — SQL 은 그 자리를 NULL 로 비워 두고 키 순서만 지킨다.
   const records = await sql`
-    SELECT pr.id, pr.user_id, pr.account_id, pr.total_spent, pr.total_value_after,
+    SELECT pr.id, pr.user_id, pr.account_id, NULL::int AS total_spent, pr.total_value_after,
            pr.fx_missing, pr.currency_code AS currency,
-           trim_scale(COALESCE(pr.total_spent_dec, CASE WHEN pr.currency_code = mc_legacy_currency_code() THEN pr.total_spent END))::text AS total_spent_dec,
+           trim_scale(pr.total_spent_dec)::text AS total_spent_dec,
            pr.date::text AS date, pr.created_at,
            json_agg(json_build_object(
              'id', pi.id, 'record_id', pi.record_id, 'holding_id', pi.holding_id, 'code', pi.code, 'name', pi.name,
-             'quantity', pi.quantity, 'price_at_purchase', pi.price_at_purchase, 'cost', pi.cost,
+             'quantity', NULL, 'price_at_purchase', NULL, 'cost', NULL,
              'currency', pi.currency_code,
-             'quantity_dec', trim_scale(COALESCE(pi.quantity_dec, CASE WHEN pi.currency_code = mc_legacy_currency_code() THEN pi.quantity END))::text,
-             'price_dec', trim_scale(COALESCE(pi.price_dec, CASE WHEN pi.currency_code = mc_legacy_currency_code() THEN pi.price_at_purchase END))::text,
-             'amount_dec', trim_scale(COALESCE(pi.amount_dec, CASE WHEN pi.currency_code = mc_legacy_currency_code() THEN pi.cost END))::text,
+             'quantity_dec', trim_scale(pi.quantity_dec)::text,
+             'price_dec', trim_scale(pi.price_dec)::text,
+             'amount_dec', trim_scale(pi.amount_dec)::text,
              'fx_rate', trim_scale(pi.fx_rate)::text, 'settled_krw', trim_scale(pi.settled_krw)::text, 'fee', trim_scale(pi.fee)::text, 'fx_source', pi.fx_source
            ) ORDER BY pi.id) FILTER (WHERE pi.id IS NOT NULL) AS purchase_items
     FROM purchase_records pr
@@ -60,7 +63,7 @@ export async function GET(request: Request) {
     LIMIT ${limit} OFFSET ${offset}
   `;
   const [{ count }] = await sql`SELECT COUNT(*)::int AS count FROM purchase_records WHERE user_id = ${session.userId} AND account_id = ${accountId}`;
-  return NextResponse.json({ records, count });
+  return NextResponse.json({ records: records.map((record) => withLegacyPurchaseRecord(record)), count });
 }
 
 export async function POST(request: Request) {
@@ -174,16 +177,19 @@ export async function POST(request: Request) {
       `);
     }
     // 현재가를 모르는 종목(앱에서 종목명·코드만으로 추가한 0원 종목)은 기록 단가를 현재가로 채운다 — 평가금액이 0원(-100%)으로 보이지 않게.
-    // 이미 현재가가 있으면 그대로 둔다(시세 갱신 값을 기록 단가로 덮지 않는다).
+    // 이미 현재가가 있으면 그대로 둔다(시세 갱신 값을 기록 단가로 덮지 않는다). 판단과 누적은 새 컬럼으로 하고,
+    // 옛 컬럼에는 같은 식의 결과를 L(e)로 쓴다(src/lib/legacy-contract.ts — 옛 값은 읽지 않는다).
     for (const item of ordered) {
       const qty = dual(item.quantity);
       const price = dual(item.price);
+      const nextShares = sql`shares_dec + ${qty.dec}::numeric`;
+      const nextPrice = sql`CASE WHEN current_price_dec > 0 THEN current_price_dec ELSE ${price.dec}::numeric END`;
       queries.push(sql`
         UPDATE holdings
-        SET shares = shares + ${qty.legacy},
-            current_price = CASE WHEN current_price > 0 THEN current_price ELSE ${price.legacy} END,
-            shares_dec = shares_dec + ${qty.dec}::numeric,
-            current_price_dec = CASE WHEN current_price > 0 THEN current_price_dec ELSE ${price.dec}::numeric END
+        SET shares = ${legacyInt(nextShares)},
+            current_price = ${legacyInt(nextPrice)},
+            shares_dec = ${nextShares},
+            current_price_dec = ${nextPrice}
         WHERE id = ${item.holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
       `);
     }
@@ -196,8 +202,8 @@ export async function POST(request: Request) {
                                 total_cost_dec, total_shares_dec, total_settled_krw)
         VALUES (${session.userId}, ${accountId}, ${item.holdingId}, ${cost.legacy}, ${qty.legacy}, ${cost.dec}, ${qty.dec}, NULL)
         ON CONFLICT (user_id, holding_id)
-        DO UPDATE SET total_cost = cost_basis.total_cost + EXCLUDED.total_cost,
-                      total_shares = cost_basis.total_shares + EXCLUDED.total_shares,
+        DO UPDATE SET total_cost = ${legacyInt(sql`cost_basis.total_cost_dec + EXCLUDED.total_cost_dec`)},
+                      total_shares = ${legacyInt(sql`cost_basis.total_shares_dec + EXCLUDED.total_shares_dec`)},
                       total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
                       total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
                       total_settled_krw = NULL,

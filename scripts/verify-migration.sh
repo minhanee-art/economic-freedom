@@ -2,6 +2,11 @@
 # 마이그레이션 0001(다중 통화 기반)·0002(배당 같은 날 여러 건)·0003(외화 행 옛 컬럼 NULL 허용)·0004(거래 당시 환율 원가·
 # 매수 후 평가액 환율 누락 표시) 전후 비교 검증.
 #
+# ※ 0001~0004 전용으로 고정한 도구다. 실행기 up 은 모두 --to 0004 까지만 적용하고, 빈 DB 비교 대상도
+#   "base.sql + 실행기 up --to 0004"(scripts/schema/bootstrap.mjs)다. 0005 이후(옛 컬럼 정리)는 이 도구가 다루지 않는다
+#   — 옛 INTEGER 컬럼·동기화 트리거가 있다고 가정하는 검사(check.mjs, routes.db.test.ts)가 많다.
+#   그 이후 검증은 별도 도구(scripts/verify-legacy-cleanup/ 가칭)에 둔다.
+#
 #   ./scripts/verify-migration.sh                  # 일회용 Docker Postgres 로 전 과정 (기본)
 #   ./scripts/verify-migration.sh --readonly-capture <URL> <before.json>
 #   ./scripts/verify-migration.sh --readonly-check   <URL> <before.json> [applied|reverted]
@@ -16,7 +21,7 @@
 #        사본에서 실제 API 라우트(보유 중복 409·배당 같은 날 덮어쓰기·매수·평균원가 매도·매수 기록 삭제·가져오기·
 #        danger 초기화·자녀 보유·계좌 삭제 CASCADE·회원 탈퇴)를 호출한 뒤 새 컬럼 = 옛 컬럼인지 본다.
 #   (바) 다시 적용해도 안전한지: 도구는 건너뛰고, SQL 을 직접 한 번 더 돌려도 (라)가 그대로 통과한다.
-#        새 neon-schema.sql 로 만든 빈 DB 와 스키마(pg_dump)가 같은지도 본다.
+#        빈 DB 비교(base.sql + 실행기 up --to 0004)는 0004 까지 적용한 뒤 (차)에서 한다.
 #   (사) down 안전 검사(새 표에 행·새 컬럼에만 있는 값이 있으면 멈춤, --force-discard-new-data 로만 진행)를 확인하고,
 #        down 적용 후 옛 컬럼 값·스키마가 마이그레이션 전과 같은지, 다시 up 이 되는지 본다.
 #   + 출발 스키마 사전 검사: 필요한 표가 없는 DB·새 컬럼 타입이 다른 DB 는 아무것도 바꾸지 않고 멈추고,
@@ -26,13 +31,13 @@
 #   + 드라이버(pg, Neon)가 NUMERIC/BIGINT 를 문자열로 돌려주는지 확인한다.
 #   (아) 0002: 0001 까지 적용된 DB 의 기준값을 기록하고 0002 를 적용한 뒤 행 수·기존 컬럼 체크섬·집계가 같은지,
 #        UNIQUE (holding_id, date) 가 없어지고 새 컬럼·인덱스가 생겼는지, 기존 배당의 source 가 NULL(지어낸 값 없음)인지,
-#        새 neon-schema.sql 로 만든 빈 DB 와 스키마가 같은지 본다. 같은 날 배당이 2건이면 down 이 멈추고(아무것도
+#        같은 날 배당이 2건이면 down 이 멈추고(아무것도
 #        안 바뀜), 정리하면 down 뒤 스키마가 0002 전과 같고 다시 up 이 되는지 본다.
 #   (자) 0003: 7개 표의 옛·새 컬럼 체크섬이 그대로인지, 옛 컬럼 14개가 NULL 허용이 되고 원화 행 CHECK 7개가 생겼는지,
 #        원화 행의 옛 컬럼 NULL 은 거절되는지, 재실행 안전을 본다. 외화 행이 있으면 down 이 멈추고, 정리하면 down 뒤
 #        스키마가 0003 전과 같고 다시 up 이 된다.
 #   (차) 0004: 행 값이 그대로인지(체크섬), 새 컬럼 3개가 NULL 허용·DEFAULT 없음·기존 행 NULL 인지, 재실행 안전·
-#        새 neon-schema.sql 과 스키마 동일(0001~0004)·0004 뒤 실제 라우트(새 코드)를 본다. 새 컬럼에 값이 있으면 down 이
+#        빈 DB 에 base.sql + 실행기 up --to 0004 를 돌린 것과 스키마 동일·0004 뒤 실제 라우트(새 코드)를 본다. 새 컬럼에 값이 있으면 down 이
 #        멈추고(fx_missing = false 는 통과), --force-discard-new-data 로만 지우며, 정리하면 down 뒤 스키마가 0004 전과 같다.
 #
 # BASE_REF 는 0001 이전 스키마가 있는 커밋이다(0001 이 main 에 병합되었으므로 기본값을 그 직전 커밋으로 고정한다).
@@ -129,10 +134,10 @@ docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes
 
 step "(바) 두 번 적용"
 node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0001
-echo "-- up SQL 을 도구 없이 한 트랜잭션으로 한 번 더 실행(neon-schema.sql 재적용과 같은 상황)"
+echo "-- up SQL 을 도구 없이 한 트랜잭션으로 한 번 더 실행(재실행 안전)"
 { echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP_SQL"; echo "COMMIT;"; } | psql_db legacy
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect applied | tail -1
-echo "-- (새 neon-schema.sql 과의 스키마 비교는 0002 까지 적용한 뒤 (아)에서 한다)"
+echo "-- (빈 DB 와의 스키마 비교는 0004 까지 적용한 뒤 (차)에서 한다)"
 
 step "드라이버 반환 타입 (NUMERIC/BIGINT)"
 (cd "$ROOT" && node scripts/verify-migration/driver-types.mjs --database-url "$LEGACY_URL")
@@ -200,7 +205,7 @@ echo "-- 운영 요청이 holdings 를 잠그고 있으면: lock_timeout 뒤 종
 docker exec "$CONTAINER" psql -U "$DB_USER" -d noruntime -qc "BEGIN; LOCK TABLE holdings IN ACCESS SHARE MODE; SELECT pg_sleep(30);" >/dev/null 2>&1 &
 HOLDER=$!
 sleep 2
-expect_exit 3 "표 잠금 대기 시간 초과" node "$MIGRATE" up --database-url "$(url noruntime)" --lock-timeout 500ms
+expect_exit 3 "표 잠금 대기 시간 초과" node "$MIGRATE" up --database-url "$(url noruntime)" --lock-timeout 500ms --to 0004
 psql_db noruntime -c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(30)%' AND pid <> pg_backend_pid()" >/dev/null
 wait "$HOLDER" 2>/dev/null || true
 [ "$(psql_db noruntime -tAc "SELECT to_regclass('public.schema_migrations') IS NULL AND to_regclass('public.currencies') IS NULL")" = "t" ] \
@@ -209,24 +214,24 @@ echo "-- 다른 실행이 advisory lock 을 쥐고 있으면: 기다리지 않�
 docker exec "$CONTAINER" psql -U "$DB_USER" -d noruntime -qc "SELECT pg_advisory_lock(728391001); SELECT pg_sleep(30);" >/dev/null 2>&1 &
 HOLDER=$!
 sleep 2
-expect_exit 3 "advisory lock 사용 중" node "$MIGRATE" up --database-url "$(url noruntime)"
+expect_exit 3 "advisory lock 사용 중" node "$MIGRATE" up --database-url "$(url noruntime)" --to 0004
 psql_db noruntime -c "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(30)%' AND pid <> pg_backend_pid()" >/dev/null
 wait "$HOLDER" 2>/dev/null || true
-node "$MIGRATE" up --database-url "$(url noruntime)" | tail -1
+node "$MIGRATE" up --database-url "$(url noruntime)" --to 0004 | tail -1
 [ "$(psql_db noruntime -tAc "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'portfolio_value_snapshots' AND column_name = 'total_value_dec'")" = "1" ] \
   && echo "  OK   스냅샷 표가 없던 DB 에 표와 새 컬럼이 생김" || { echo "  FAIL 스냅샷 표 생성" >&2; exit 1; }
 echo "-- 필요한 표가 없는 DB(users·holdings 만): 사전 검사에서 멈추고 아무것도 안 바뀜"
 docker exec "$CONTAINER" createdb -U "$DB_USER" bare
 psql_db bare -c "CREATE TABLE users (id UUID PRIMARY KEY DEFAULT gen_random_uuid()); CREATE TABLE holdings (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), shares INTEGER, current_price INTEGER)"
 node "$CHECK" capture --database-url "$(url bare)" 2>&1 | grep -E "사전 검사" | sed "s/^/   capture 출력(기대: 사전 검사 실패) /" | awk '{print substr($0, 1, 200)}' || true
-expect_exit 1 "필요한 표가 없는 DB" node "$MIGRATE" up --database-url "$(url bare)"
+expect_exit 1 "필요한 표가 없는 DB" node "$MIGRATE" up --database-url "$(url bare)" --to 0004
 [ "$(psql_db bare -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'")" = "2" ] \
   && echo "  OK   사전 검사 실패 뒤 표 2개 그대로(이력 표도 없음)" || { echo "  FAIL 사전 검사 실패 뒤 바뀐 것이 있다" >&2; exit 1; }
 echo "-- 새 컬럼 이름이 다른 타입으로 이미 있는 DB: 사전 검사에서 멈춤"
 docker exec "$CONTAINER" createdb -U "$DB_USER" wrongtype
 git -C "$ROOT" show "$BASE_REF:neon-schema.sql" | psql_db wrongtype 2>&1 | { grep -v NOTICE || true; }
 psql_db wrongtype -c "ALTER TABLE holdings ADD COLUMN shares_dec INTEGER"
-expect_exit 1 "새 컬럼 타입이 다른 DB" node "$MIGRATE" up --database-url "$(url wrongtype)"
+expect_exit 1 "새 컬럼 타입이 다른 DB" node "$MIGRATE" up --database-url "$(url wrongtype)" --to 0004
 
 step "(아) 0002 — 배당 같은 종목·같은 날 여러 건"
 UP2_SQL="$ROOT/scripts/migrations/0002_dividends_multiple_per_day.up.sql"
@@ -253,11 +258,11 @@ check_eq "중복 방지 유니크 인덱스·조회 인덱스가 있다" "$(q "S
 echo "-- 0002 up SQL 을 도구 없이 한 번 더 실행(재실행 안전)"
 { echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP2_SQL"; echo "COMMIT;"; } | psql_db legacy
 check_eq "재실행 뒤에도 배당 체크섬 같음" "$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")" "$DIV_SUM_BEFORE"
-echo "-- (새 neon-schema.sql 과의 스키마 비교는 0004 까지 적용한 뒤 (차)에서 한다)"
+echo "-- (빈 DB 와의 스키마 비교는 0004 까지 적용한 뒤 (차)에서 한다)"
 echo "-- 0002 를 적용한 DB 의 사본(routes2)에서 실제 API 라우트 호출(새 코드의 0002 뒤 경로)"
 echo "   (새 코드는 0004 의 새 컬럼을 읽고 쓰므로 사본에만 남은 마이그레이션(0003·0004)을 먼저 적용한다 — 배포 순서와 같다)"
 docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes2
-node "$MIGRATE" up --database-url "$(url routes2)" | tail -1
+node "$MIGRATE" up --database-url "$(url routes2)" --to 0004 | tail -1
 (cd "$ROOT" && TEST_DATABASE_URL="$(url routes2)" node --import tsx --test --experimental-test-module-mocks \
   --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
 docker exec "$CONTAINER" dropdb -U "$DB_USER" routes2
@@ -354,8 +359,8 @@ dump_schema legacy > "$WORK/schema-before-0004.sql"
 LEGACY_SUM_BEFORE4="$(legacy_sum)"
 VALUE_AFTER_SUM="$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || total_value_after, ',' ORDER BY id)), '-') FROM purchase_records")"
 check_eq "0004 전: 새 컬럼 없음" "$(q "$NEW4_SQL")" "0/0"
-node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run
-node "$MIGRATE" up --database-url "$LEGACY_URL"
+node "$MIGRATE" up --database-url "$LEGACY_URL" --dry-run --to 0004
+node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0004
 node "$MIGRATE" status --database-url "$LEGACY_URL"
 check_eq "0004 뒤 새 컬럼 3개 · 모두 NULL 허용·DEFAULT 없음" "$(q "$NEW4_SQL")" "3/3"
 check_eq "0004 뒤 7개 표 체크섬·매수 후 평가액 그대로" "$(legacy_sum)|$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || total_value_after, ',' ORDER BY id)), '-') FROM purchase_records")" "$LEGACY_SUM_BEFORE4|$VALUE_AFTER_SUM"
@@ -363,16 +368,16 @@ check_eq "기존 행의 새 컬럼은 모두 NULL" "$(q "SELECT (SELECT COUNT(*)
 echo "-- 0004 up SQL 을 도구 없이 한 번 더 실행(재실행 안전)"
 { echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP4_SQL"; echo "COMMIT;"; } | psql_db legacy
 check_eq "재실행 뒤에도 체크섬·새 컬럼 그대로" "$(legacy_sum)|$(q "$NEW4_SQL")" "$LEGACY_SUM_BEFORE4|3/3"
-echo "-- 새 neon-schema.sql 로 만든 빈 DB 와 스키마 비교(pg_dump, 0001+0002+0003+0004)"
+echo "-- 빈 DB 에 base.sql + 실행기 up --to 0004 를 두 번 돌린 것과 스키마 비교(pg_dump, 0001+0002+0003+0004)"
 docker exec "$CONTAINER" createdb -U "$DB_USER" fresh
-psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
-psql_db fresh < "$ROOT/neon-schema.sql" 2>&1 | { grep -v NOTICE || true; }
+FRESH_URL="$(url fresh)" node "$ROOT/scripts/schema/bootstrap.mjs" --database-url-env FRESH_URL --to 0004 | tail -1
+FRESH_URL="$(url fresh)" node "$ROOT/scripts/schema/bootstrap.mjs" --database-url-env FRESH_URL --to 0004 | tail -1
 dump_schema legacy > "$WORK/schema-migrated.sql"
 dump_schema fresh > "$WORK/schema-fresh.sql"
 if diff -u "$WORK/schema-migrated.sql" "$WORK/schema-fresh.sql"; then
-  echo "  OK   옛 스키마+마이그레이션(0001·0002·0003·0004) = 새 neon-schema.sql (pg_dump $(wc -l < "$WORK/schema-fresh.sql")줄 동일)"
+  echo "  OK   옛 스키마+마이그레이션(0001·0002·0003·0004) = 빈 DB base.sql+up --to 0004 (pg_dump $(wc -l < "$WORK/schema-fresh.sql")줄 동일)"
 else
-  echo "  FAIL 옛 스키마+마이그레이션과 새 neon-schema.sql 의 스키마가 다르다" >&2
+  echo "  FAIL 옛 스키마+마이그레이션과 빈 DB base.sql+up --to 0004 의 스키마가 다르다" >&2
   exit 1
 fi
 echo "-- 0004 를 적용한 DB 의 사본(routes4)에서 실제 API 라우트 호출(새 코드, 기능 플래그 꺼짐)"
@@ -414,7 +419,7 @@ else
 fi
 check_eq "down 0004 뒤 체크섬 같음·새 컬럼 없음" "$(legacy_sum)|$(q "$NEW4_SQL")" "$LEGACY_SUM_BEFORE4|0/0"
 echo "-- down 뒤 다시 up"
-node "$MIGRATE" up --database-url "$LEGACY_URL" | tail -1
+node "$MIGRATE" up --database-url "$LEGACY_URL" --to 0004 | tail -1
 check_eq "다시 up 뒤 새 컬럼 3개·체크섬 같음" "$(q "$NEW4_SQL")|$(legacy_sum)" "3/3|$LEGACY_SUM_BEFORE4"
 
 echo

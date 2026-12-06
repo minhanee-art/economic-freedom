@@ -1,4 +1,4 @@
-// 외화 플래그를 켜기 전 서버 후속 4건 통합 테스트 — 실제 Postgres 에 neon-schema.sql(0001~0004)을 적용하고 실제 라우트를 호출한다.
+// 외화 플래그를 켜기 전 서버 후속 4건 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 0001~0004)를 적용하고 실제 라우트를 호출한다.
 //   (a) 매수 후 평가액(total_value_after): 원화만 있는 계좌는 예전 SUM(shares × current_price)와 같고 환율을 부르지 않는다.
 //       외화 보유는 현재 환율로 환산해 더하고, 환율이 없으면 빼고 fx_missing = true. SQL 결과 = loadValuation 합계.
 //   (b) 거래 당시 환율 원가(cost_basis.total_cost_at_trade_fx_krw): 매수 Σ ROUND(체결금액 × fx_rate), 환율 모르면 NULL,
@@ -9,11 +9,10 @@
 //       추가 필드 — 원화만 있으면 기존 필드 그대로, 외화는 원본 통화 값·손익 3분할·환율 기준 시각·환율 없음.
 // 네이버 응답은 고정값(외부에 요청하지 않는다). TEST_DATABASE_URL 이 없으면 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, todayKst, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, todayKst, type PgTestDb } from "@/test/pg-sql";
 import { roundTo, toDecimalString } from "@/lib/money";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -107,7 +106,7 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   holdingsRoute = await import("@/app/api/holdings/route");

@@ -9,11 +9,10 @@
 // 네이버 응답은 실제로 받은 응답(2026-12-05, AAPL.O·SCHD.K·BRKb)의 필드 모양을 줄여 쓴 고정값이다(외부에 요청하지 않는다).
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 import { Dec, multiply, roundTo, toDecimalString } from "@/lib/money";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -121,7 +120,7 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   configRoute = await import("@/app/api/config/route");

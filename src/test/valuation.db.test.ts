@@ -1,12 +1,11 @@
-// 평가 데이터 읽기(valuation-data)·스냅샷 환율 처리 통합 테스트 — 실제 Postgres(neon-schema.sql = 0001·0002 포함).
+// 평가 데이터 읽기(valuation-data)·스냅샷 환율 처리 통합 테스트 — 실제 Postgres(applyTestSchema: base.sql + 마이그레이션 0001~).
 // 원화 + USD 보유, 환율 fresh / unavailable, 결제액 있음 / 없음, USD 배당(지급일 환율)을 심고 합계·손익 분리·불완전 전파,
 // 스냅샷 fx_missing·환율 연결·불완전 기간 제외를 확인한다. 환율 조회는 가짜(네트워크 없음).
 // TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
-import { createPgTestDb, shiftDate, todayKst, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, shiftDate, todayKst, type PgTestDb } from "@/test/pg-sql";
 import type { FxRateResult } from "@/lib/fx";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -60,7 +59,7 @@ before(async () => {
       isFxStale: () => true,
     },
   });
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   data = await import("@/lib/valuation-data");

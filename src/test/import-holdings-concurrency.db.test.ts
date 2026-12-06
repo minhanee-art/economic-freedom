@@ -5,11 +5,10 @@
 // pg_stat_activity 로 확인한 뒤 잠금을 푼다 (두 요청의 중복 검사·읽기가 모두 앞 요청 커밋 전에 끝난 최악의 순서).
 // TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString
@@ -40,7 +39,7 @@ before(async () => {
   const { Pool } = await import("pg");
   pool = new Pool({ connectionString, max: 2 });
 
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
 

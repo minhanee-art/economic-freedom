@@ -1,4 +1,4 @@
-// 모바일 Google 로그인 통합 테스트 — 실제 Postgres에 neon-schema.sql(+ 코드 안 CREATE/ALTER)을 적용하고
+// 모바일 Google 로그인 통합 테스트 — 실제 Postgres에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, + 코드 안 CREATE/ALTER)를 적용하고
 // 시작(모바일 모드) → 콜백(1회용 코드 딥링크) → 교환(PKCE verifier) 흐름을 실제 SQL로 확인한다.
 // DB가 필요 없는 시작 라우트 검증은 항상 돌고, 나머지는 TEST_DATABASE_URL이 없으면 건너뛴다.
 // 실행: scripts/verify-snapshot-db.sh
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 import bcrypt from "bcryptjs";
 
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 process.env.JWT_SECRET ||= "test-only-secret-for-pension-manager";
 process.env.GOOGLE_CLIENT_ID ||= "test-client";
@@ -61,7 +61,7 @@ before(async () => {
   if (connectionString) {
     db = await createPgTestDb(connectionString);
     mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-    await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+    await applyTestSchema(db.pool);
     const accounts = await import("@/lib/portfolio-accounts");
     await accounts.ensurePortfolioAccountSchema();
   }

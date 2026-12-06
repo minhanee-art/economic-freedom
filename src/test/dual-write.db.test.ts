@@ -1,4 +1,4 @@
-// 이중 기록(다중 통화 PR2) 통합 테스트 — 실제 Postgres 에 neon-schema.sql(0001·0002 포함)을 적용하고 실제 API 라우트를 호출해
+// 이중 기록(다중 통화 PR2) 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 0001·0002 포함)을 적용하고 실제 API 라우트를 호출해
 //   - 모든 쓰기 경로가 옛 INTEGER 컬럼과 새 NUMERIC 컬럼에 같은 값을 쓰는지(경로마다 "옛 컬럼 = 새 컬럼")
 //   - 매도·매수 삭제 뒤 원가(원본 통화 원가·제거 원가·원화 결제액 합)가 money.ts 로 계산한 값과 같은지
 //   - 같은 종목·같은 날 배당 여러 건, 자동 조회 재입력·가져오기 재실행 중복 방지, 0002 전(예전 방식) 동작
@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 import { Dec, multiply, roundTo, toDecimalString } from "@/lib/money";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -55,7 +55,7 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: hookedSql(db.sql) } });
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   returns = await import("@/lib/portfolio-returns");

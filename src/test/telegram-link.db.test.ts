@@ -1,11 +1,10 @@
-// 텔레그램 연결 코드 통합 테스트 — 실제 Postgres에 neon-schema.sql(+ 코드 안 CREATE/ALTER)을 적용하고
+// 텔레그램 연결 코드 통합 테스트 — 실제 Postgres에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, + 코드 안 CREATE/ALTER)를 적용하고
 // 발급·사용(만료·1회용·동시 사용·세션 폐기·다른 사용자 계좌)과 리포트 대상 chat_id 판정을 실제 SQL로 확인한다.
 // TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString
@@ -25,12 +24,12 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   link = await import("@/lib/telegram-link");
   returns = await import("@/lib/portfolio-returns");
-  // 코드 안 스키마 보장이 neon-schema.sql 적용 뒤에도 문제없이 다시 돌아야 한다(IF NOT EXISTS)
+  // 코드 안 스키마 보장이 최종 스키마(applyTestSchema) 위에서도 문제없이 다시 돌아야 한다(IF NOT EXISTS)
   await link.ensureTelegramLinkSchema();
 });
 

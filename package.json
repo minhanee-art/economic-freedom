@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "lint:design": "eslint --config eslint.design.config.mjs src",
-    "test": "node scripts/test.mjs"
+    "test": "node scripts/test.mjs",
+    "schema:snapshot": "node scripts/schema/snapshot.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",

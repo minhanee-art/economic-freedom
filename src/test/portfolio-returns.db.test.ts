@@ -5,7 +5,7 @@ import test, { after, before, mock } from "node:test";
 
 import {
   createPgTestDb,
-  ensureSnapshotTestSchema,
+  applyTestSchema,
   shiftDate,
   todayKst,
   type PgTestDb,
@@ -29,7 +29,7 @@ let lib: typeof import("@/lib/portfolio-returns");
 before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
-  await ensureSnapshotTestSchema(db.sql);
+  await applyTestSchema(db.pool);
   await db.sql`
     CREATE TABLE IF NOT EXISTS portfolio_value_snapshots (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -23,7 +23,7 @@ Playwright 는 저장소 의존성에 넣지 않고 `$TMPDIR/pension-mobile-e2e-
 
 | 파일 | 역할 |
 | --- | --- |
-| `scripts/mobile-e2e/run.sh` | Postgres(postgres:16, `neon-schema.sql`) → Next 개발 서버 → CORS 프록시 → Expo web → Playwright 순서로 띄우고 정리 |
+| `scripts/mobile-e2e/run.sh` | Postgres(postgres:16, `scripts/schema/base.sql` + 마이그레이션 실행기) → Next 개발 서버 → CORS 프록시 → Expo web → Playwright 순서로 띄우고 정리 |
 | `scripts/mobile-e2e/neon-pg-shim.mjs` | 서버는 Neon HTTP 드라이버(`neon()`)라 로컬 Postgres 에 직접 붙지 못한다. `NODE_OPTIONS=--import` 로 주입해 드라이버의 HTTP 요청(`https://api.<host>/sql`)을 `pg` 로 실행한다. 앱 코드는 바꾸지 않는다 |
 | `scripts/mobile-e2e/cors-proxy.mjs` | 서버가 CORS 헤더를 보내지 않으므로 브라우저(웹 타깃)에서만 필요한 프록시. 네이티브 앱은 CORS 를 적용하지 않는다 |
 | `mobile/e2e/screenshots.mjs` | 스토어(Play) 휴대전화 스크린샷 8장 촬영 + 캡션 합성. `E2E_SCRIPT=screenshots.mjs E2E_SCREENSHOT_DIR=<폴더> ./scripts/mobile-e2e/run.sh` — 자세한 내용은 `docs/store/screenshots.md` |
@@ -45,7 +45,7 @@ Playwright 는 저장소 의존성에 넣지 않고 `$TMPDIR/pension-mobile-e2e-
 ## 다중 통화 단계
 
 - **원화만 있는 계정**(항상): 기존 27단계 뒤에 '표시 통화'·'환율 손익'·'주가 손익' 같은 다중 통화 표시가 원화 계정 화면에 나오지 않는지 본다.
-- **외화**(`E2E_FOREIGN_WRITES=1` 로 실행할 때만 — 서버를 `FOREIGN_WRITES_ENABLED=1` 로 띄운다. `neon-schema.sql` 에 마이그레이션 0003 이 들어 있다):
+- **외화**(`E2E_FOREIGN_WRITES=1` 로 실행할 때만 — 서버를 `FOREIGN_WRITES_ENABLED=1` 로 띄운다. DB 준비 단계에서 마이그레이션 0003 까지 적용된다):
   해외 종목 마스터 한 줄과 저장된 환율 한 줄을 일회용 DB 에 직접 넣고(`E2E_DB_URL`, localhost 만), 새 '해외 계좌'에서
   해외 종목 추가(검색 `include=foreign`·등록 응답은 가짜, 보유 생성은 실제) → 외화 매수(소수 수량 8자리, 그날 고시 404 는 이전 고시일을 참고로만 보이고
   칸을 채우지 않음, 불러오기 성공 시 채움, 앱이 체결금액을 계산해 보내지 않음) → 자산 탭 원화 기본·원본 통화 전환·손익 3분할(서버 값과 대조)·'알 수 없음'

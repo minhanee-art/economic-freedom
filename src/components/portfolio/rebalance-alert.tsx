@@ -1413,7 +1413,7 @@ function HiddenHoldingManager({
 
   async function deleteHolding() {
     if (!onDeleteHolding || holding.shares > 0) return;
-    const ok = await confirm({ title: `"${holding.name}"을(를) 종목 목록에서 삭제할까요?`, confirmLabel: "목록에서 삭제" });
+    const ok = await confirm({ title: `"${holding.name}" 종목을 목록에서 삭제할까요?`, confirmLabel: "목록에서 삭제" });
     if (!ok) return;
     setIsDeleting(true);
     setStatus("");

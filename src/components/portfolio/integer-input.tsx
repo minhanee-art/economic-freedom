@@ -3,6 +3,7 @@
 // 쉼표·공백·"원"·"₩" 같은 표시 문자만 지운다. 소수점이나 그 뒤 숫자·다른 글자는 지우지 않는다 —
 // "1000.50" 을 붙여 넣으면 값을 그대로 두고 칸 아래 오류를 보이며 제출을 막는다(예전처럼 100050 으로 붙여 쓰지 않는다).
 import { decimalFieldError, parseDecimalInput } from "@/components/portfolio/foreign-inputs";
+import { josa } from "@/lib/josa";
 
 /** 표시 문자(쉼표·공백·원·₩)만 지운다. 숫자·점·그 밖의 글자는 그대로 둔다. */
 export function stripIntegerDisplay(raw: string): string {
@@ -27,19 +28,12 @@ export function integerFieldError(label: string, value: string): string | null {
   return decimalFieldError(label, stripIntegerDisplay(value), 0);
 }
 
-/** 목적격 조사: 받침이 있으면 "을", 없으면 "를", 한글이 아니면 "을(를)" */
-function objectParticle(word: string): string {
-  const code = word.trim().charCodeAt(word.trim().length - 1);
-  if (code < 0xac00 || code > 0xd7a3) return "을(를)";
-  return (code - 0xac00) % 28 === 0 ? "를" : "을";
-}
-
 /**
  * 필수 칸 오류: 비어 있으면 "…을 입력하세요."(0 으로 바꿔 저장하지 않는다), 아니면 integerFieldError.
  * 선택 칸(비우면 '없음')은 이 함수가 아니라 integerFieldError 를 쓴다.
  */
 export function requiredIntegerError(label: string, value: string): string | null {
-  if (!stripIntegerDisplay(value)) return `${label}${objectParticle(label)} 입력하세요.`;
+  if (!stripIntegerDisplay(value)) return `${label}${josa(label, "을/를")} 입력하세요.`;
   return integerFieldError(label, value);
 }
 

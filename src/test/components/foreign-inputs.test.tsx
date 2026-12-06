@@ -113,15 +113,33 @@ test("소수 입력 검사: 앱(parseDecimalInput/decimalInputError)과 같은 �
   assert.deepEqual(inputs.parseDecimalInput("1.2.3", 8), { ok: false, reason: "format" });
   assert.deepEqual(inputs.parseDecimalInput("0", 2), { ok: false, reason: "zero" });
 
-  assert.equal(inputs.decimalFieldError("실제 원화 결제액 (원)", "1000.50", 0), "실제 원화 결제액은(는) 정수로 입력해주세요.");
-  assert.equal(inputs.decimalFieldError("수량", "0.123456789", 8), "수량은(는) 소수 8자리까지 입력할 수 있습니다.");
-  assert.equal(inputs.decimalFieldError("단가 (USD)", "1.2.3", 6), "단가은(는) 숫자로 입력해주세요.");
+  assert.equal(inputs.decimalFieldError("실제 원화 결제액 (원)", "1000.50", 0), "실제 원화 결제액은 정수로 입력해주세요.");
+  assert.equal(inputs.decimalFieldError("수량", "0.123456789", 8), "수량은 소수 8자리까지 입력할 수 있습니다.");
+  assert.equal(inputs.decimalFieldError("단가 (USD)", "1.2.3", 6), "단가는 숫자로 입력해주세요.");
   assert.equal(inputs.decimalFieldError("수수료", "", 2), null, "빈 칸은 오류가 아니다(필수 여부는 폼이 본다)");
   assert.equal(inputs.decimalFieldError("실제 원화 결제액", "1000", 0), null);
   assert.equal(
     inputs.firstDecimalError([["수량", "1", 8], ["실제 원화 결제액", "1000.5", 0]]),
-    "실제 원화 결제액은(는) 정수로 입력해주세요."
+    "실제 원화 결제액은 정수로 입력해주세요."
   );
+});
+
+test("음수는 '숫자로 입력해주세요'가 아니라 0 이상(또는 0보다 큼) 안내", () => {
+  assert.deepEqual(inputs.parseDecimalInput("-5", 0), { ok: false, reason: "negative" });
+  assert.deepEqual(inputs.parseDecimalInput("-0.5", 2), { ok: false, reason: "negative" });
+  assert.deepEqual(inputs.parseDecimalInput("-", 2), { ok: false, reason: "format" }, "부호만 있으면 꼴이 틀린 것");
+
+  assert.equal(inputs.decimalFieldError("은퇴 나이", "-5", 0), "은퇴 나이는 0 이상으로 입력해주세요.");
+  assert.equal(inputs.decimalFieldError("수량", "-1", 8, false), "수량은 0보다 커야 합니다.");
+  assert.equal(inputs.decimalFieldError("단가 (USD)", "-1.5", 6, false), "단가는 0보다 커야 합니다.");
+  assert.equal(inputs.decimalFieldError("거래 당시 환율", "-1", 8, false), "거래 당시 환율은 0보다 커야 합니다.");
+});
+
+test("조사는 앞말 받침에 맞춘다(은퇴 나이는, 금액은 — 둘 다 적지 않는다)", () => {
+  assert.equal(inputs.decimalFieldError("은퇴 나이", "1000.5", 0), "은퇴 나이는 정수로 입력해주세요.");
+  assert.equal(inputs.decimalFieldError("은퇴 나이", "1.2.3", 0), "은퇴 나이는 숫자로 입력해주세요.");
+  assert.equal(inputs.decimalFieldError("수량", "", 8), null);
+  assert.equal(inputs.decimalFieldError("수수료", "x", 2), "수수료는 숫자로 입력해주세요.");
 });
 
 // ── 외화 매수 폼 ─────────────────────────────────────────────────────
@@ -275,7 +293,7 @@ test("외화 매수: 정수 칸(실제 원화 결제액)에 1000.50 을 넣으�
   const settled = rtl.screen.getByLabelText(/^실제 원화 결제액/) as HTMLInputElement;
   assert.equal(settled.value, "1000.50", "100050 으로 바꾸지 않는다");
   assert.equal(settled.getAttribute("aria-invalid"), "true");
-  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "실제 원화 결제액은(는) 정수로 입력해주세요."));
+  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "실제 원화 결제액은 정수로 입력해주세요."));
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls.some((c) => c.url === "/api/purchases"), false, "저장 요청을 보내지 않는다");
@@ -286,7 +304,7 @@ test("외화 매수: 8자리 칸(수량)에 소수 9자리를 넣으면 자르�
   rtl.render(React.createElement(ForeignPurchaseForm, { holdings: usdHoldings, currencies, onSaved: () => {} }));
   fillPurchase({ quantity: "0.123456789" });
   assert.equal((rtl.screen.getByLabelText(/^수량/) as HTMLInputElement).value, "0.123456789");
-  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "수량은(는) 소수 8자리까지 입력할 수 있습니다."));
+  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "수량은 소수 8자리까지 입력할 수 있습니다."));
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls.some((c) => c.url === "/api/purchases"), false);
@@ -301,7 +319,7 @@ test("외화 매수: 환율 칸에 소수 9자리면 오류, 저장하지 않는
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "매수 기록 저장" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls.some((c) => c.url === "/api/purchases"), false);
-  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "거래 당시 환율은(는) 소수 8자리까지 입력할 수 있습니다."));
+  assert.ok(rtl.screen.getAllByRole("alert").some((el) => el.textContent === "거래 당시 환율은 소수 8자리까지 입력할 수 있습니다."));
 });
 
 test("외화 매수: 쉼표 1,000 은 1000 으로 받아 그대로 저장한다", async () => {
@@ -406,7 +424,7 @@ test("외화 배당: 실제 원화 입금액 1000.50 은 오류로 막고 저장
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls.some((c) => c.method === "POST"), false);
-  assert.match(document.body.textContent ?? "", /실제 원화 입금액은\(는\) 정수로 입력해주세요\./);
+  assert.match(document.body.textContent ?? "", /실제 원화 입금액은 정수로 입력해주세요\./);
 });
 
 // ── 손익: 환율 없는 외화 보유 ─────────────────────────────────────────

@@ -72,7 +72,7 @@ test("ETF 비교: 상단에 참고 정보·투자 권유 아님 고지, 기본 �
 test("ETF 비교: '내 종목에 추가'는 현재 계좌에 0주로 추가하고 주문이 아니라고 알린다", async () => {
   render(<CompareClient holdings={[]} />);
   await screen.findByText("TIGER 미국S&P500");
-  const add = screen.getByRole("button", { name: "TIGER 미국S&P500을(를) 내 종목 목록에 0주로 추가(주문 아님)" });
+  const add = screen.getByRole("button", { name: "TIGER 미국S&P500 종목을 내 종목 목록에 0주로 추가(주문 아님)" });
   assert.equal(add.textContent, "내 종목에 추가");
   fireEvent.click(add);
 

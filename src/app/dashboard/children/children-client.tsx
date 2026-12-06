@@ -1,5 +1,6 @@
 "use client";
 
+import { josa } from "@/lib/josa";
 import { useState } from "react";
 import Link from "next/link";
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
@@ -26,7 +27,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
 
   const handleAdd = async () => {
     const lack = missingFields([[Boolean(name.trim()), "이름"], [Boolean(birthDate), "생년월일"]]);
-    if (lack.length) { setError(`${lack.join("·")}을(를) 입력해 주세요.`); return; }
+    if (lack.length) { setError(`${lack.join("·")}${josa(lack.join("·"), "을/를")} 입력해 주세요.`); return; }
     setIsAdding(true);
     setError("");
     try {

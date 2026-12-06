@@ -194,7 +194,7 @@ test("자녀 계좌 해외 종목 추가: include=foreign 검색 → 선택 → 
   assert.deepEqual(post.body, { instrumentId: INSTRUMENT_ID, name: "애플", shares: "0.5", avgPrice: "180.5" });
   assert.ok(!calls.some((c) => c.url === "/api/holdings"), "내 보유로 저장하지 않는다");
   assert.ok(calls.some((c) => c.method === "GET" && c.url === `/api/children/${CHILD_ID}/holdings`), "평가가 붙은 목록을 다시 받는다");
-  assert.ok(rtl.screen.getByText("애플을(를) 추가했습니다."));
+  assert.ok(rtl.screen.getByText("\"애플\" 종목을 추가했습니다."));
 });
 
 test("자녀 계좌 해외 추가: 수량이 있는데 평단이 없으면 저장하지 않는다", async () => {
@@ -255,7 +255,7 @@ test("저장 중 다른 종목을 골라 입력하면, 늦게 온 앞 저장 응
   rtl.fireEvent.change(rtl.screen.getByLabelText(/^보유수량/), { target: { value: "3" } });
 
   post.resolve(json({ id: foreignRow.id, code: "AAPL", name: "애플", currency_code: "USD" }, 201));
-  await rtl.screen.findByText("애플을(를) 추가했습니다.");
+  await rtl.screen.findByText("\"애플\" 종목을 추가했습니다.");
   await rtl.waitFor(() => assert.ok(rtl.screen.queryByTestId("child-foreign-holding")));
   assert.equal((rtl.screen.getByLabelText("해외 종목 검색") as HTMLInputElement).value, "AAPL 애플");
   assert.ok(rtl.screen.getByTestId("foreign-holding-form"), "B 폼이 그대로 열려 있다");

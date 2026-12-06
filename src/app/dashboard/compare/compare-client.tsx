@@ -283,11 +283,11 @@ export function CompareClient({ holdings }: Props) {
       setAddedCodes((current) => new Set(current).add(etf.code));
       setAddStatus({
         kind: "done",
-        text: `${etf.name}(${etf.code})을(를) 지금 선택한 계좌의 종목 목록에 0주로 추가했습니다. 주문은 실행되지 않습니다. 실제로 매수한 뒤 매수 기록에 남기면 보유 수량이 반영됩니다.`,
+        text: `${etf.name}(${etf.code}) 종목을 지금 선택한 계좌의 종목 목록에 0주로 추가했습니다. 주문은 실행되지 않습니다. 실제로 매수한 뒤 매수 기록에 남기면 보유 수량이 반영됩니다.`,
       });
       router.refresh();
     } catch (err) {
-      setAddStatus({ kind: "error", text: `${etf.name}을(를) 내 종목에 추가하지 못했습니다: ${(err as Error).message}. 잠시 뒤 다시 시도해 주세요.` });
+      setAddStatus({ kind: "error", text: `${etf.name} 종목을 내 종목에 추가하지 못했습니다: ${(err as Error).message}. 잠시 뒤 다시 시도해 주세요.` });
     } finally {
       setAddingCode(null);
     }
@@ -519,7 +519,7 @@ export function CompareClient({ holdings }: Props) {
                       type="button"
                       onClick={() => addToPortfolio(etf)}
                       disabled={isMy || addingCode === etf.code || Boolean(addingCode)}
-                      aria-label={isMy ? `${etf.name} 이미 내 종목 목록에 있음` : `${etf.name}을(를) 내 종목 목록에 0주로 추가(주문 아님)`}
+                      aria-label={isMy ? `${etf.name} 이미 내 종목 목록에 있음` : `${etf.name} 종목을 내 종목 목록에 0주로 추가(주문 아님)`}
                       title="지금 선택한 계좌의 종목 목록에 0주로 추가합니다. 주문은 실행되지 않습니다."
                       className="inline-flex min-h-11 basis-full shrink-0 items-center justify-center border border-indigo-100 sm:basis-auto bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
                     >

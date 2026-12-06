@@ -1,5 +1,6 @@
 "use client";
 
+import { josa } from "@/lib/josa";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { ChildRow, ChildGiftRow, ChildHoldingRow } from "@/lib/queries";
@@ -172,7 +173,7 @@ function GiftsTab({
     if (amountError) { setError(amountError); return; }
     const amt = parseIntegerInput(amount) ?? 0;
     const lack = missingFields([[Boolean(date), "날짜"], [Boolean(amt), "금액"]]);
-    if (lack.length) { setError(`${lack.join("·")}을(를) 입력해 주세요.`); return; }
+    if (lack.length) { setError(`${lack.join("·")}${josa(lack.join("·"), "을/를")} 입력해 주세요.`); return; }
     setIsAdding(true);
     setError("");
     try {
@@ -534,7 +535,7 @@ function HoldingsTab({
 
   const handleAdd = async () => {
     const lack = missingFields([[Boolean(code.trim()), "종목코드"], [Boolean(name.trim()), "종목명"]]);
-    if (lack.length) { setError(`${lack.join("·")}을(를) 입력해 주세요.`); return; }
+    if (lack.length) { setError(`${lack.join("·")}${josa(lack.join("·"), "을/를")} 입력해 주세요.`); return; }
     setTried(true);
     const sharesValue = parseIntegerInput(shares);
     const avgPriceValue = parseIntegerInput(avgPrice);
@@ -596,7 +597,7 @@ function HoldingsTab({
   const handleDelete = async (id: string) => {
     const target = holdings.find((h) => h.id === id);
     const ok = await confirm({
-      title: `${target?.name ?? "이 종목"}을(를) 삭제하시겠습니까?`,
+      title: `${target ? `"${target.name}" 종목` : "이 종목"}을 삭제하시겠습니까?`,
       body: "이 자녀 계좌의 보유 종목에서 빠집니다.",
       confirmLabel: "종목 삭제",
     });
@@ -606,7 +607,7 @@ function HoldingsTab({
       setError("");
       listVersionRef.current += 1;
       setHoldings(holdings.filter((h) => h.id !== id));
-    } else setError(failureMessage(`${target?.name ?? "종목"}을(를) 삭제`, new Error(`서버 응답 ${res.status}`)));
+    } else setError(failureMessage(target ? `"${target.name}" 종목 삭제` : "종목 삭제", new Error(`서버 응답 ${res.status}`)));
   };
 
   return (
@@ -906,7 +907,7 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
               choose(null);
               setQuery("");
             }
-            setNotice(`${name}을(를) 추가했습니다.`);
+            setNotice(`"${name}" 종목을 추가했습니다.`);
             await onAdded();
           }}
         />

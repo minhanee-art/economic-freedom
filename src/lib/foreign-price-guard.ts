@@ -95,7 +95,7 @@ export async function guardBaseScalePrices(path: string, checks: PriceCheck[], d
         ok: false,
         code: "base_scale_price",
         error:
-          `${check.label}이(가) 원화로 환산한 값으로 보입니다(최신 시세 × 현재 환율 ≈ ${verdict.reference}원). ` +
+          `${check.label} 값이 원화로 환산한 값으로 보입니다(최신 시세 × 현재 환율 ≈ ${verdict.reference}원). ` +
           `${check.currency} 단가로 입력해 주세요.`,
       };
     }

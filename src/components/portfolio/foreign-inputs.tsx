@@ -4,17 +4,20 @@
 // 값은 문자열 그대로 서버에 보낸다(Decimal 문자열) — 화면에서 반올림·환산 계산을 하지 않는다.
 import { useEffect, useRef, useState } from "react";
 import { formatFxAsOf } from "@/lib/currency-format";
+import { josa } from "@/lib/josa";
 
 /**
  * 소수 입력 검사 — 앱 mobile/src/utils/records.ts 의 parseDecimalInput 과 같은 규칙.
  * 쉼표·공백을 지우고 "123", "0.5", "12.3456" 꼴만 받는다. 끝의 0 은 자릿수에 세지 않는다("1000.00" 은 정수).
  * 입력값을 고쳐 받지 않는다 — 자릿수를 넘거나 꼴이 틀리면 오류로 돌려준다(조용히 자르지 않는다).
  */
-export type DecimalCheck = { ok: true; value: string } | { ok: false; reason: "empty" | "format" | "decimals" | "zero" };
+export type DecimalCheck = { ok: true; value: string } | { ok: false; reason: "empty" | "format" | "decimals" | "zero" | "negative" };
 
 export function parseDecimalInput(value: string, maxDecimals: number, options: { allowZero?: boolean } = {}): DecimalCheck {
   const text = value.replace(/[,\s]/g, "");
   if (!text) return { ok: false, reason: "empty" };
+  // 음수("-5")는 꼴이 틀린 것과 따로 본다 — "숫자로 입력해주세요"가 아니라 0 이상(또는 0보다 큼) 안내가 맞다.
+  if (/^-\d/.test(text)) return { ok: false, reason: "negative" };
   const match = /^(\d+)(?:\.(\d*))?$/.exec(text);
   if (!match) return { ok: false, reason: "format" };
   const frac = (match[2] ?? "").replace(/0+$/, "");
@@ -25,13 +28,23 @@ export function parseDecimalInput(value: string, maxDecimals: number, options: {
   return { ok: true, value: normalized };
 }
 
-/** parseDecimalInput 실패 사유를 사용자 문구로(앱과 같은 문구). */
-export function decimalInputError(label: string, check: DecimalCheck, maxDecimals: number): string | null {
+/**
+ * parseDecimalInput 실패 사유를 사용자 문구로(서버 문구와 같은 말투). 조사는 josa 로 고른다.
+ * allowZero: 0 을 허용하는 칸이면 음수는 "0 이상으로", 0 불가 칸이면 "0보다 커야 합니다."
+ */
+export function decimalInputError(label: string, check: DecimalCheck, maxDecimals: number, allowZero = true): string | null {
   if (check.ok) return null;
-  if (check.reason === "empty") return `${label}을(를) 입력해주세요.`;
-  if (check.reason === "decimals") return maxDecimals === 0 ? `${label}은(는) 정수로 입력해주세요.` : `${label}은(는) 소수 ${maxDecimals}자리까지 입력할 수 있습니다.`;
-  if (check.reason === "zero") return `${label}은(는) 0보다 커야 합니다.`;
-  return `${label}은(는) 숫자로 입력해주세요.`;
+  if (check.reason === "empty") return `${label}${josa(label, "을/를")} 입력해주세요.`;
+  if (check.reason === "decimals") {
+    return maxDecimals === 0
+      ? `${label}${josa(label, "은/는")} 정수로 입력해주세요.`
+      : `${label}${josa(label, "은/는")} 소수 ${maxDecimals}자리까지 입력할 수 있습니다.`;
+  }
+  if (check.reason === "zero") return `${label}${josa(label, "은/는")} 0보다 커야 합니다.`;
+  if (check.reason === "negative") {
+    return allowZero ? `${label}${josa(label, "은/는")} 0 이상으로 입력해주세요.` : `${label}${josa(label, "은/는")} 0보다 커야 합니다.`;
+  }
+  return `${label}${josa(label, "은/는")} 숫자로 입력해주세요.`;
 }
 
 /** 환율 소수 자릿수(서버 NUMERIC(18,8)) */
@@ -53,11 +66,12 @@ function fieldName(label: string): string {
 
 /**
  * 칸 아래 오류. 비어 있으면 없음(필수 여부는 폼이 따로 본다), 0 도 여기서는 허용(0보다 큰지도 폼이 본다).
- * 꼴이 틀리거나(점 둘 이상 등) 소수 자릿수를 넘으면(0 이면 정수만) 문구를 돌려준다.
+ * 꼴이 틀리거나(점 둘 이상 등) 소수 자릿수를 넘으면(0 이면 정수만), 음수면 문구를 돌려준다.
+ * allowZero=false 인 칸(수량·단가·환율)은 음수 문구를 "0보다 커야 합니다."로 맞춘다.
  */
-export function decimalFieldError(label: string, value: string, maxDecimals: number): string | null {
+export function decimalFieldError(label: string, value: string, maxDecimals: number, allowZero = true): string | null {
   if (!value.trim()) return null;
-  return decimalInputError(fieldName(label), parseDecimalInput(value, maxDecimals, { allowZero: true }), maxDecimals);
+  return decimalInputError(fieldName(label), parseDecimalInput(value, maxDecimals, { allowZero: true }), maxDecimals, allowZero);
 }
 
 /** 제출 직전 검사: [라벨, 값, 소수 자릿수] 중 첫 오류 문구(없으면 null). 오류가 있으면 저장하지 않는다. */

@@ -2,6 +2,7 @@
 
 // 설정 > 알림 — 텔레그램 연결, 뉴스 요약 받을 종목, 배당 일정. 세 가지 모두 텔레그램으로 보내는 알림의 설정이다.
 // 다른 화면에서 바로 오는 앵커: #telegram, #news-watchlist, #dividend-calendar
+import { josa } from "@/lib/josa";
 import { failureMessage } from "@/components/dashboard/inline-error";
 import { useState } from "react";
 import { missingFields } from "@/lib/utils";
@@ -50,7 +51,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
 
   const handleAddCalendar = async () => {
     const lack = missingFields([[Boolean(calDate), "날짜"], [Boolean(calStock), "종목"]]);
-    if (lack.length) { showError({ message: `배당 일정의 ${lack.join("·")}을(를) 입력해 주세요.` }); return; }
+    if (lack.length) { showError({ message: `배당 일정의 ${lack.join("·")}${josa(lack.join("·"), "을/를")} 입력해 주세요.` }); return; }
     showError(null);
     setIsAddingCal(true);
     try {

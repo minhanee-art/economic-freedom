@@ -21,7 +21,7 @@
 | 영역 | 사용 기술 |
 |------|-----------|
 | 웹 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Recharts, Zustand |
-| DB | Neon Postgres (`@neondatabase/serverless`) — 스키마는 `neon-schema.sql` |
+| DB | Neon Postgres (`@neondatabase/serverless`) — 스키마는 `scripts/schema/base.sql` + `scripts/migrations/`, 전체 스냅샷은 `neon-schema.sql`(생성물) |
 | 인증 | 자체 JWT(`jose`) + 비밀번호(`bcryptjs`), Google OAuth. 웹은 HTTP-only 쿠키, 모바일은 `Authorization: Bearer` |
 | 로그인 시도 제한 | Upstash Redis 슬라이딩 윈도우 (미설정 시 인스턴스 메모리 폴백) |
 | 시세 | 네이버 금융, Yahoo Finance, 한국투자증권 Open API(선택) |
@@ -38,7 +38,12 @@ cp .env.example .env.local   # 값을 채운다
 npm run dev                  # http://localhost:3000
 ```
 
-데이터베이스는 Neon 프로젝트를 만들고 `neon-schema.sql`을 실행해 준비합니다. 운영 DB에는 연결하지 말고 개발용 DB를 쓰세요.
+데이터베이스는 Neon 프로젝트(개발용)를 만들고 다음 중 하나로 준비합니다. 운영 DB에는 연결하지 말고 개발용 DB를 쓰세요.
+
+- **빈 DB에 스냅샷 적용**: `neon-schema.sql`을 한 번 실행합니다. 이 파일은 `npm run schema:snapshot`이 만드는 생성물(빈 DB 전용, 손으로 고치지 않음)이며, 마이그레이션 이력(`schema_migrations`)까지 들어 있어 이후 마이그레이션을 실행기로 받을 수 있습니다.
+- **기본 스키마 + 마이그레이션**: `scripts/schema/base.sql`을 실행한 뒤 `node scripts/migrate.mjs up --database-url <URL> --yes`로 `scripts/migrations/`를 적용합니다(테스트·로컬 e2e가 쓰는 방식, localhost면 `node scripts/schema/bootstrap.mjs --database-url-env <환경변수>`로 한 번에).
+
+스키마를 바꿀 때는 `scripts/migrations/`에 `NNNN_<이름>.up.sql`/`.down.sql`을 더하고 `npm run schema:snapshot`으로 `neon-schema.sql`을 다시 만들어 함께 커밋합니다(`src/lib/schema-sync.test.ts`·`scripts/verify-snapshot-db.sh`가 최신 여부를 검사).
 
 ## 환경변수
 
@@ -113,7 +118,7 @@ src/
 ├── test/                    # API·컴포넌트·DB 통합 테스트
 └── types/
 mobile/                      # Expo 앱 (app.json, eas.json, src/)
-scripts/                     # test.mjs, verify-snapshot-db.sh
-neon-schema.sql              # 현재 DB 스키마
+scripts/                     # test.mjs, migrate.mjs(마이그레이션 실행기), migrations/, schema/(base.sql·snapshot.mjs), verify-snapshot-db.sh
+neon-schema.sql              # 현재 DB 스키마 스냅샷(생성물, npm run schema:snapshot)
 docs/                        # 모바일 앱·Play Store 계획서
 ```

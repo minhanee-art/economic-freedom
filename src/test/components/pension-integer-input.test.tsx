@@ -2,6 +2,7 @@
 // "1000.50" 을 붙여 넣으면 100050 으로 저장됐다(income-sources·retirement-goal·contribution 세 곳).
 //   - 쉼표·공백·"원" 같은 표시 문자만 지운다
 //   - 소수점이 있으면 값을 그대로 두고 칸 아래 오류 + 저장 요청을 막는다(integer-input, #109 공통 검사 자릿수 0)
+//   - 나이·출생연도 칸(수령 개시·종료 나이, 은퇴 나이, 출생연도, 배우자 출생연도)도 같은 정수 규칙 — 쉼표 묶음은 넣지 않는다
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -48,7 +49,7 @@ beforeEach(() => {
 const writes = () => calls.filter((c) => c.method !== "GET");
 
 /** 라벨 글자로 그 칸(label 안의 input)을 찾는다 */
-function inputByLabel(text: string): HTMLInputElement {
+function inputByLabel(text: string | RegExp): HTMLInputElement {
   const label = rtl.screen.getByText(text).closest("label");
   assert.ok(label, `${text} 라벨`);
   const input = label.querySelector("input");
@@ -159,4 +160,80 @@ test("세액공제: '4,000,000 원' 은 4000000 으로 저장한다", async () =
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "저장" }));
   await rtl.waitFor(() => assert.equal(writes().length, 1));
   assert.deepEqual(writes()[0].body, { accountId: "acc-1", year: 2026, amount: 4_000_000 });
+});
+
+// ── 나이·출생연도 칸(정수, 쉼표 묶음 없음) ────────────────────────
+
+const errorOf = (input: HTMLInputElement) => document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
+
+test("연금 소득원: 수령 개시 나이 65.5·종료 나이 90.5 는 값을 그대로 두고 칸마다 오류 — 저장 요청을 보내지 않는다", async () => {
+  rtl.render(React.createElement(IncomeSourcesSection, { sources: [], onChange: () => {}, showSpouse: false }));
+  rtl.fireEvent.change(inputByLabel("예상 월 수령액(원, 세전)"), { target: { value: "1000000" } });
+  const start = inputByLabel("수령 개시 나이");
+  const end = inputByLabel("종료 나이(비우면 종신)");
+  rtl.fireEvent.change(start, { target: { value: "65.5" } });
+  rtl.fireEvent.change(end, { target: { value: "90.5" } });
+
+  assert.equal(start.value, "65.5", "예전처럼 소수를 그대로 보내지도, 655 로 붙여 쓰지도 않는다");
+  assert.equal(end.value, "90.5");
+  assert.match(errorOf(start), /수령 개시 나이은\(는\) 정수로 입력해주세요/);
+  assert.match(errorOf(end), /종료 나이은\(는\) 정수로 입력해주세요/);
+  const button = rtl.screen.getByRole("button", { name: "항목 추가" }) as HTMLButtonElement;
+  assert.equal(button.disabled, true);
+  rtl.fireEvent.click(button);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(writes().length, 0);
+});
+
+test("연금 소득원: 나이는 정수로 저장하고, 비운 종료 나이는 null(종신)", async () => {
+  handler = (call) => ({ source: { id: "s1", member: "self", source_type: "national_pension", label: null, monthly_amount: 1_000_000, start_age: call.body?.startAge, end_age: call.body?.endAge } });
+  rtl.render(React.createElement(IncomeSourcesSection, { sources: [], onChange: () => {}, showSpouse: false }));
+  rtl.fireEvent.change(inputByLabel("예상 월 수령액(원, 세전)"), { target: { value: "1000000" } });
+  const start = inputByLabel("수령 개시 나이");
+  rtl.fireEvent.change(start, { target: { value: " 63 " } });
+  assert.equal(start.value, "63");
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "항목 추가" }));
+  await rtl.waitFor(() => assert.equal(writes().length, 1));
+  assert.equal(writes()[0].body?.startAge, 63);
+  assert.equal(writes()[0].body?.endAge, null);
+});
+
+test("은퇴 목표: 은퇴 나이 60.5·출생연도 1980.5·배우자 출생연도 1982.5 는 오류 — 목표 저장 요청을 보내지 않는다", async () => {
+  rtl.render(
+    React.createElement(RetirementGoalSection, {
+      year: 2026, rules: getPensionRules(2026), goal, onGoalChange: () => {}, sources: [], accounts: [],
+      spousePresence: { goalFields: false, spouseAccountCount: 0, spouseSourceCount: 0, any: false },
+      spouseOpen: true, onSpouseOpenChange: () => {},
+    })
+  );
+  const age = inputByLabel("은퇴 나이");
+  const birth = inputByLabel(/^출생연도 \(/);
+  const spouseBirth = inputByLabel("배우자 출생연도(선택)");
+  rtl.fireEvent.change(age, { target: { value: "60.5" } });
+  rtl.fireEvent.change(birth, { target: { value: "1980.5" } });
+  rtl.fireEvent.change(spouseBirth, { target: { value: "1982.5" } });
+
+  assert.deepEqual([age.value, birth.value, spouseBirth.value], ["60.5", "1980.5", "1982.5"]);
+  assert.match(errorOf(age), /은퇴 나이은\(는\) 정수로/);
+  assert.match(errorOf(birth), /출생연도은\(는\) 정수로/);
+  assert.match(errorOf(spouseBirth), /배우자 출생연도은\(는\) 정수로/);
+  const button = rtl.screen.getByRole("button", { name: "목표 저장" }) as HTMLButtonElement;
+  assert.equal(button.disabled, true);
+  rtl.fireEvent.click(button);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(writes().length, 0);
+});
+
+test("은퇴 목표: 출생연도는 쉼표 없이 '1985' 그대로 보이고 정수로 저장한다", async () => {
+  handler = (call) => ({ goal: { ...goal, ...call.body } });
+  renderGoal();
+  const age = inputByLabel("은퇴 나이");
+  const birth = inputByLabel(/^출생연도 \(/);
+  rtl.fireEvent.change(age, { target: { value: "62" } });
+  rtl.fireEvent.change(birth, { target: { value: "1985" } });
+  assert.equal(birth.value, "1985", "쉼표 묶음(1,985)을 넣지 않는다");
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "목표 저장" }));
+  await rtl.waitFor(() => assert.equal(writes().length, 1));
+  assert.equal(writes()[0].body?.retirementAge, 62);
+  assert.equal(writes()[0].body?.birthYear, 1985);
 });

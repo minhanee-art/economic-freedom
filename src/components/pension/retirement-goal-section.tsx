@@ -74,28 +74,33 @@ export function RetirementGoalSection({
 
   const set = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
   const currentAgeHint = (birthYear: string) => {
-    const n = parseNumberInput(birthYear);
-    return n && Number.isInteger(n) && n > 1900 ? `올해 ${year - n}세` : "4자리 연도";
+    const n = parseIntegerInput(birthYear);
+    return n && n > 1900 ? `올해 ${year - n}세` : "4자리 연도";
   };
 
   // 목표 월 생활비는 원 단위 정수 — 소수점이 있으면 값을 그대로 두고 칸 아래 오류로 저장을 막는다
   const targetMonthlyError = integerFieldError("목표 월 생활비", form.targetMonthly);
+  // 나이·출생연도도 정수(쉼표 묶음 없음). 배우자 출생연도는 배우자 입력란이 펼쳐져 있을 때만 보낸다 → 그때만 검사
+  const retirementAgeError = integerFieldError("은퇴 나이", form.retirementAge);
+  const birthYearError = integerFieldError("출생연도", form.birthYear);
+  const spouseBirthYearError = spouseOpen ? integerFieldError("배우자 출생연도", form.spouseBirthYear) : null;
+  const hasFieldError = [targetMonthlyError, retirementAgeError, birthYearError, spouseBirthYearError].some((e) => e !== null);
 
   const save = async () => {
-    if (targetMonthlyError) return;
+    if (hasFieldError) return;
     setIsSaving(true);
     setError("");
     setMessage("");
     try {
       const data = await sendJson<{ goal: RetirementGoalRow }>("/api/pension/goal", "PATCH", {
         targetMonthly: parseIntegerInput(form.targetMonthly),
-        retirementAge: parseNumberInput(form.retirementAge),
-        birthYear: parseNumberInput(form.birthYear),
+        retirementAge: parseIntegerInput(form.retirementAge),
+        birthYear: parseIntegerInput(form.birthYear),
         expectedReturnPct: parseNumberInput(form.expectedReturnPct),
         // 배우자 입력란이 접혀 있으면 배우자 항목은 보내지 않는다(API는 보낸 항목만 바꾼다)
         ...(spouseOpen
           ? {
-              spouseBirthYear: parseNumberInput(form.spouseBirthYear),
+              spouseBirthYear: parseIntegerInput(form.spouseBirthYear),
               spouseSalaryBracket: form.spouseSalaryBracket || null,
             }
           : {}),
@@ -212,12 +217,34 @@ export function RetirementGoalSection({
           </Field>
           <IntegerFieldError id="goal-target-monthly-error" error={targetMonthlyError} />
         </div>
-        <Field label="은퇴 나이">
-          <input inputMode="numeric" value={form.retirementAge} onChange={(e) => set("retirementAge", e.target.value)} placeholder="60" className={inputClass} />
-        </Field>
-        <Field label={`출생연도 (${currentAgeHint(form.birthYear)})`}>
-          <input inputMode="numeric" value={form.birthYear} onChange={(e) => set("birthYear", e.target.value)} placeholder="1980" className={inputClass} />
-        </Field>
+        <div>
+          <Field label="은퇴 나이">
+            <input
+              inputMode="numeric"
+              value={form.retirementAge}
+              onChange={(e) => set("retirementAge", formatIntegerInput(e.target.value, { grouping: false }))}
+              placeholder="60"
+              aria-invalid={retirementAgeError ? true : undefined}
+              aria-describedby={retirementAgeError ? "goal-retirement-age-error" : undefined}
+              className={inputClass}
+            />
+          </Field>
+          <IntegerFieldError id="goal-retirement-age-error" error={retirementAgeError} />
+        </div>
+        <div>
+          <Field label={`출생연도 (${currentAgeHint(form.birthYear)})`}>
+            <input
+              inputMode="numeric"
+              value={form.birthYear}
+              onChange={(e) => set("birthYear", formatIntegerInput(e.target.value, { grouping: false }))}
+              placeholder="1980"
+              aria-invalid={birthYearError ? true : undefined}
+              aria-describedby={birthYearError ? "goal-birth-year-error" : undefined}
+              className={inputClass}
+            />
+          </Field>
+          <IntegerFieldError id="goal-birth-year-error" error={birthYearError} />
+        </div>
         <Field label="연 기대수익률(%)">
           <input inputMode="decimal" value={form.expectedReturnPct} onChange={(e) => set("expectedReturnPct", e.target.value)} placeholder="4" className={inputClass} />
         </Field>
@@ -234,9 +261,19 @@ export function RetirementGoalSection({
             )}
           </legend>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Field label="배우자 출생연도(선택)">
-              <input inputMode="numeric" value={form.spouseBirthYear} onChange={(e) => set("spouseBirthYear", e.target.value)} className={inputClass} />
-            </Field>
+            <div>
+              <Field label="배우자 출생연도(선택)">
+                <input
+                  inputMode="numeric"
+                  value={form.spouseBirthYear}
+                  onChange={(e) => set("spouseBirthYear", formatIntegerInput(e.target.value, { grouping: false }))}
+                  aria-invalid={spouseBirthYearError ? true : undefined}
+                  aria-describedby={spouseBirthYearError ? "goal-spouse-birth-year-error" : undefined}
+                  className={inputClass}
+                />
+              </Field>
+              <IntegerFieldError id="goal-spouse-birth-year-error" error={spouseBirthYearError} />
+            </div>
             <Field label="배우자 총급여 구간(선택)">
               <select
                 value={form.spouseSalaryBracket}
@@ -266,7 +303,7 @@ export function RetirementGoalSection({
         </div>
       )}
       <div className="flex items-center gap-3">
-        <button onClick={save} disabled={isSaving || targetMonthlyError !== null} className={primaryButtonClass}>
+        <button onClick={save} disabled={isSaving || hasFieldError} className={primaryButtonClass}>
           {isSaving ? "저장 중..." : "목표 저장"}
         </button>
         {message && <span role="status" className="text-xs text-success">{message}</span>}

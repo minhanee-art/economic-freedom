@@ -12,7 +12,7 @@ import {
 } from "@/lib/pension-planning";
 import { formatKRWFull } from "@/lib/utils";
 import { IntegerFieldError, formatIntegerInput, integerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
-import { Field, SectionCard, inputClass, parseNumberInput, primaryButtonClass, secondaryButtonClass, sendJson } from "./ui";
+import { Field, SectionCard, inputClass, primaryButtonClass, secondaryButtonClass, sendJson } from "./ui";
 
 type FormState = {
   member: FamilyMember;
@@ -50,12 +50,16 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
 
   // 월 수령액은 원 단위 정수 — "1000.50" 을 붙여 넣으면 값을 그대로 두고 칸 아래 오류로 저장을 막는다
   const monthlyAmountError = integerFieldError("예상 월 수령액", form.monthlyAmount);
+  // 나이도 정수 — "65.5" 를 넣으면 값을 그대로 두고 칸 아래 오류로 저장을 막는다(쉼표 묶음 없음)
+  const startAgeError = integerFieldError("수령 개시 나이", form.startAge);
+  const endAgeError = integerFieldError("종료 나이", form.endAge);
+  const hasFieldError = monthlyAmountError !== null || startAgeError !== null || endAgeError !== null;
 
   const submit = async () => {
-    if (monthlyAmountError) return;
+    if (hasFieldError) return;
     const monthlyAmount = parseIntegerInput(form.monthlyAmount);
-    const startAge = parseNumberInput(form.startAge);
-    const endAge = parseNumberInput(form.endAge);
+    const startAge = parseIntegerInput(form.startAge);
+    const endAge = parseIntegerInput(form.endAge);
     const body = {
       member: form.member,
       sourceType: form.sourceType,
@@ -201,16 +205,36 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
           </Field>
           <IntegerFieldError id="income-monthly-amount-error" error={monthlyAmountError} />
         </div>
-        <Field label="수령 개시 나이">
-          <input inputMode="numeric" value={form.startAge} onChange={(e) => set("startAge", e.target.value)} className={inputClass} />
-        </Field>
-        <Field label="종료 나이(비우면 종신)">
-          <input inputMode="numeric" value={form.endAge} onChange={(e) => set("endAge", e.target.value)} className={inputClass} />
-        </Field>
+        <div>
+          <Field label="수령 개시 나이">
+            <input
+              inputMode="numeric"
+              value={form.startAge}
+              onChange={(e) => set("startAge", formatIntegerInput(e.target.value, { grouping: false }))}
+              aria-invalid={startAgeError ? true : undefined}
+              aria-describedby={startAgeError ? "income-start-age-error" : undefined}
+              className={inputClass}
+            />
+          </Field>
+          <IntegerFieldError id="income-start-age-error" error={startAgeError} />
+        </div>
+        <div>
+          <Field label="종료 나이(비우면 종신)">
+            <input
+              inputMode="numeric"
+              value={form.endAge}
+              onChange={(e) => set("endAge", formatIntegerInput(e.target.value, { grouping: false }))}
+              aria-invalid={endAgeError ? true : undefined}
+              aria-describedby={endAgeError ? "income-end-age-error" : undefined}
+              className={inputClass}
+            />
+          </Field>
+          <IntegerFieldError id="income-end-age-error" error={endAgeError} />
+        </div>
       </div>
       {error && <p role="alert" className="text-xs leading-relaxed text-danger">{error}</p>}
       <div className="flex gap-2">
-        <button onClick={submit} disabled={isSaving || monthlyAmountError !== null} className={primaryButtonClass}>
+        <button onClick={submit} disabled={isSaving || hasFieldError} className={primaryButtonClass}>
           {isSaving ? "저장 중..." : editingId ? "수정 저장" : "항목 추가"}
         </button>
         {editingId && (

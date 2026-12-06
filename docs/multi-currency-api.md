@@ -16,7 +16,7 @@
   "currencies": [{ "code": "KRW", "minor_unit": 0, "name": "대한민국 원", "symbol": "₩" },
                  { "code": "USD", "minor_unit": 2, "name": "미국 달러", "symbol": "$" }] }
 ```
-- `foreign_writes_enabled`: 서버 환경변수 `FOREIGN_WRITES_ENABLED` + 마이그레이션 0003 적용 여부. **false 면 외화 입력 화면(해외 종목 등록·USD 매수·소수 수량·배당 세전/세후)을 숨긴다.**
+- `foreign_writes_enabled`: 서버 환경변수 `FOREIGN_WRITES_ENABLED` + `holdings.shares` 가 NULL 허용이거나 컬럼이 없는지(구조 기반 — 0003 적용 뒤·0006/0007 뒤 모두 true, NOT NULL 이면 false). **false 면 외화 입력 화면(해외 종목 등록·USD 매수·소수 수량·배당 세전/세후)을 숨긴다.**
 
 ## GET /api/holdings — 행마다 추가
 | 필드 | 뜻 |

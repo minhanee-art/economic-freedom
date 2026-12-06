@@ -84,12 +84,16 @@ function parseArgs(argv) {
   if (!args.url) usage("대상 DB 를 --database-url 로 명시해야 합니다.");
   if (args.command === "down" && !/^\d{4}$/.test(args.version ?? "")) usage("down 에는 되돌릴 버전(NNNN)이 필요합니다.");
   if (args.to !== null && !/^\d{4}$/.test(args.to)) usage("--to 는 NNNN 형식입니다.");
-  // 1ms ~ 10분. 0(무제한)은 받지 않는다 — 운영 요청을 무한정 막을 수 있다.
-  const lock = /^(\d+)(ms|s)$/.exec(args.lockTimeout);
-  const lockMs = lock ? Number(lock[1]) * (lock[2] === "s" ? 1000 : 1) : NaN;
-  if (!(lockMs >= 1 && lockMs <= 600_000)) usage("--lock-timeout 은 1ms~600s 사이, 예: 500ms, 3s");
+  if (!validLockTimeout(args.lockTimeout)) usage("--lock-timeout 은 1ms~600s 사이, 예: 500ms, 3s");
   if (args.forceDiscard && args.command !== "down") usage("--force-discard-new-data 는 down 에만 쓴다.");
   return args;
+}
+
+/** 1ms ~ 10분. 0(무제한)은 받지 않는다 — 운영 요청을 무한정 막을 수 있다. */
+function validLockTimeout(value) {
+  const lock = /^(\d+)(ms|s)$/.exec(value);
+  const lockMs = lock ? Number(lock[1]) * (lock[2] === "s" ? 1000 : 1) : NaN;
+  return lockMs >= 1 && lockMs <= 600_000;
 }
 
 export function loadMigrations(dir = MIGRATIONS_DIR) {
@@ -169,7 +173,7 @@ function checksumProblems(migrations, applied) {
   return problems;
 }
 
-class Stop extends Error {
+export class Stop extends Error {
   constructor(message, exitCode = 1) {
     super(message);
     this.exitCode = exitCode;
@@ -196,18 +200,18 @@ function explain(error, args) {
   return new Stop(error?.message ?? String(error));
 }
 
-async function runUp(client, args, migrations) {
+async function runUp(client, args, migrations, log = console.log) {
   const preview = await readApplied(client);
   const pendingPreview = migrations.filter((m) => !preview.has(m.version) && (args.to === null || m.version <= args.to));
-  for (const m of migrations.filter((x) => preview.has(x.version))) console.log(`건너뜀(이미 적용): ${m.version} ${m.name}`);
+  for (const m of migrations.filter((x) => preview.has(x.version))) log(`건너뜀(이미 적용): ${m.version} ${m.name}`);
   const previewProblems = checksumProblems(migrations, preview);
   if (previewProblems.length) throw new Stop(previewProblems.map((p) => `중단: ${p}`).join("\n"));
   if (pendingPreview.length === 0) {
-    console.log("적용할 마이그레이션이 없습니다.");
+    log("적용할 마이그레이션이 없습니다.");
     return;
   }
-  console.log(`적용할 목록${args.dryRun ? " (dry-run — 실행하지 않음)" : ""}:`);
-  for (const m of pendingPreview) console.log(`  ${m.version} ${m.name}  (${m.up.file}, sha256 ${m.up.checksum.slice(0, 12)})`);
+  log(`적용할 목록${args.dryRun ? " (dry-run — 실행하지 않음)" : ""}:`);
+  for (const m of pendingPreview) log(`  ${m.version} ${m.name}  (${m.up.file}, sha256 ${m.up.checksum.slice(0, 12)})`);
   if (args.dryRun) return;
 
   for (const m of pendingPreview) {
@@ -221,7 +225,7 @@ async function runUp(client, args, migrations) {
       if (problems.length) throw new Stop(problems.map((p) => `중단: ${p}`).join("\n"));
       if (applied.has(m.version)) {
         await client.query("ROLLBACK");
-        console.log(`건너뜀(다른 실행이 먼저 적용): ${m.version}`);
+        log(`건너뜀(다른 실행이 먼저 적용): ${m.version}`);
         continue;
       }
       const newer = [...applied.keys()].filter((v) => v > m.version);
@@ -240,7 +244,7 @@ async function runUp(client, args, migrations) {
       stop.message = `실패(되돌림): ${m.version} ${m.name}: ${stop.message}`;
       throw stop;
     }
-    console.log(`적용함: ${m.version} ${m.name} (${Date.now() - started}ms)`);
+    log(`적용함: ${m.version} ${m.name} (${Date.now() - started}ms)`);
   }
 }
 
@@ -277,17 +281,17 @@ export function downProblems(m, applied) {
   return {};
 }
 
-async function runDown(client, args, migrations) {
+async function runDown(client, args, migrations, log = console.log) {
   const m = migrations.find((item) => item.version === args.version);
   if (!m) throw new Stop(`버전 ${args.version} 파일이 없습니다.`, 2);
   const preview = downProblems(m, await readApplied(client));
   if (preview.skip) {
-    console.log(`${m.version} 은 적용되어 있지 않습니다. 할 일이 없습니다.`);
+    log(`${m.version} 은 적용되어 있지 않습니다. 할 일이 없습니다.`);
     return;
   }
   if (preview.error) throw new Stop(`중단: ${preview.error}`);
-  if (preview.notice) console.log(`알림: ${preview.notice}`);
-  console.log(
+  if (preview.notice) log(`알림: ${preview.notice}`);
+  log(
     `되돌릴 버전${args.dryRun ? " (dry-run — 실행하지 않음)" : ""}: ${m.version} ${m.name} (${m.down.file}, sha256 ${m.down.checksum.slice(0, 12)})` +
       (args.forceDiscard ? " — 새 컬럼·새 표에만 있는 정보를 버림(--force-discard-new-data)" : "")
   );
@@ -297,7 +301,7 @@ async function runDown(client, args, migrations) {
     const now = downProblems(m, await readApplied(client));
     if (now.skip) {
       await client.query("ROLLBACK");
-      console.log(`${m.version} 은 다른 실행이 이미 되돌렸습니다.`);
+      log(`${m.version} 은 다른 실행이 이미 되돌렸습니다.`);
       return;
     }
     if (now.error) throw new Stop(`중단: ${now.error}`);
@@ -311,7 +315,32 @@ async function runDown(client, args, migrations) {
     stop.message = `실패(되돌림): ${m.version} down: ${stop.message}`;
     throw stop;
   }
-  console.log(`되돌림: ${m.version} ${m.name}`);
+  log(`되돌림: ${m.version} ${m.name}`);
+}
+
+/**
+ * 프로그램에서 부르는 up — CLI 의 `up` 과 같은 동작이다(이력 기록·체크섬 검사·advisory lock·lock_timeout).
+ * client 는 연결 하나(pg.Client 또는 pool.connect() 로 받은 것)여야 한다 — 파일마다 BEGIN/COMMIT 을 같은 연결에서 연다.
+ * localhost 확인(--yes)은 CLI 에만 있다. 실패하면 Stop(exitCode 포함)을 던진다.
+ */
+export async function migrateUp(
+  client,
+  { to = null, dryRun = false, lockTimeout = DEFAULT_LOCK_TIMEOUT, migrations = loadMigrations(), log = console.log } = {}
+) {
+  if (to !== null && !/^\d{4}$/.test(to)) throw new Stop("to 는 NNNN 형식입니다.", 2);
+  if (!validLockTimeout(lockTimeout)) throw new Stop("lockTimeout 은 1ms~600s 사이, 예: 500ms, 3s", 2);
+  await runUp(client, { to, dryRun, lockTimeout }, migrations, log);
+}
+
+/** 프로그램에서 부르는 down — CLI 의 `down NNNN` 과 같은 동작이다. 조건은 migrateUp 과 같다. */
+export async function migrateDown(
+  client,
+  version,
+  { dryRun = false, lockTimeout = DEFAULT_LOCK_TIMEOUT, forceDiscard = false, migrations = loadMigrations(), log = console.log } = {}
+) {
+  if (!/^\d{4}$/.test(version ?? "")) throw new Stop("down 에는 되돌릴 버전(NNNN)이 필요합니다.", 2);
+  if (!validLockTimeout(lockTimeout)) throw new Stop("lockTimeout 은 1ms~600s 사이, 예: 500ms, 3s", 2);
+  await runDown(client, { version, dryRun, lockTimeout, forceDiscard }, migrations, log);
 }
 
 async function main() {

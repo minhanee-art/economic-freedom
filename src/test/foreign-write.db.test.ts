@@ -1,4 +1,4 @@
-// 외화 쓰기(다중 통화 PR5) 통합 테스트 — 실제 Postgres 에 neon-schema.sql(0001·0002·0003)을 적용하고 실제 API 라우트를 호출한다.
+// 외화 쓰기(다중 통화 PR5) 통합 테스트 — 실제 Postgres 에 neon-schema.sql(0001·0002·0003)를 적용하고 실제 API 라우트를 호출한다.
 //   - 기능 플래그 OFF: 해외 종목이 검색·등록되지 않고, instrument_id 로 보유를 만들 수 없다. 환경변수가 켜져 있어도 0003 이
 //     없는 DB 면 꺼진 것으로 본다.
 //   - 기능 플래그 ON: 해외 종목 검색(include=foreign)·확인·등록 → USD 보유 추가 → 소수 매수(환율·결제액 있음/없음) →
@@ -9,11 +9,10 @@
 // 네이버 응답은 실제로 받은 응답(2026-12-05, AAPL.O·SCHD.K·BRKb)의 필드 모양을 줄여 쓴 고정값이다(외부에 요청하지 않는다).
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 import { Dec, multiply, roundTo, toDecimalString } from "@/lib/money";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -119,7 +118,7 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   holdingsRoute = await import("@/app/api/holdings/route");

@@ -1,4 +1,4 @@
-// 환율 저장(src/lib/fx.ts) 통합 테스트 — 실제 Postgres 에 neon-schema.sql 을 적용하고
+// 환율 저장(src/lib/fx.ts) 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기)를 적용하고
 //   - 네이버 응답(가짜)으로 받은 현재 환율이 fx_rates 정규화 CHECK·유일 인덱스를 통과해 저장되는지
 //   - 100 단위 고시가 1 단위로 정규화되어 저장되는지
 //   - 같은 고시를 다시 저장하면 같은 행을 돌려주는지
@@ -6,11 +6,10 @@
 //   - 일별 고시 '불러오기'는 저장하지 않는지
 // 를 확인한다. TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, afterEach, before, beforeEach, mock } from "node:test";
 
 import { normalizeQuotedRate, toDecimalString } from "@/lib/money";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString ? false : "TEST_DATABASE_URL이 없어 건너뜀 (scripts/verify-snapshot-db.sh로 실행)";
@@ -40,7 +39,7 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   await db.pool.query(`INSERT INTO currencies (code, minor_unit, name) VALUES ('JPY', 0, '일본 엔') ON CONFLICT DO NOTHING`);
   fx = await import("@/lib/fx");
 });

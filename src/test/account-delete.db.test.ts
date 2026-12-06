@@ -1,13 +1,12 @@
-// 계정 삭제 통합 테스트 — 실제 Postgres에 neon-schema.sql(+ 코드 안 CREATE TABLE)을 적용하고
+// 계정 삭제 통합 테스트 — 실제 Postgres에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, + 코드 안 CREATE TABLE)를 적용하고
 // DELETE /api/me 후 해당 사용자의 모든 테이블 행이 0건인지(다른 사용자 데이터는 그대로인지) 확인한다.
 // TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 import bcrypt from "bcryptjs";
 
 import { jsonRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 process.env.JWT_SECRET ||= "test-only-secret-for-pension-manager";
 
@@ -50,6 +49,8 @@ const CHILD_TABLES = ["purchase_items", "portfolio_value_snapshot_fx_rates"];
 const ALL_TABLES = ["users", ...USER_TABLES, ...CHILD_TABLES].sort();
 // 사용자와 무관한 공유 마스터 테이블 — 계정을 지워도 그대로 남아야 한다.
 const SHARED_TABLES = ["currencies", "instruments", "fx_rates"];
+/** 사용자 데이터가 아닌 관리용 표 — 마이그레이션 실행기(scripts/migrate.mjs) 이력. 운영 DB 에도 있다. */
+const SYSTEM_TABLES = ["schema_migrations"];
 
 const session = { userId: null as string | null };
 let db: PgTestDb;
@@ -72,8 +73,8 @@ before(async () => {
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
 
-  // 1) 저장소의 neon-schema.sql 그대로 적용
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  // 1) 새 DB 와 같은 절차(base.sql + 마이그레이션 실행기)로 스키마 적용
+  await applyTestSchema(db.pool);
   // 2) 코드 안에서 CREATE/ALTER 하는 테이블·컬럼은 실제 코드로 만든다
   const accounts = await import("@/lib/portfolio-accounts");
   const returns = await import("@/lib/portfolio-returns");
@@ -184,7 +185,7 @@ test("테이블 목록: DB의 사용자 데이터 테이블이 테스트가 아�
   const rows = await db.sql`
     SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
   `;
-  assert.deepEqual(rows.map((r) => r.table_name as string).sort(), [...ALL_TABLES, ...SHARED_TABLES].sort());
+  assert.deepEqual(rows.map((r) => r.table_name as string).sort(), [...ALL_TABLES, ...SHARED_TABLES, ...SYSTEM_TABLES].sort());
 });
 
 test("FK: users를 직접 참조하는 모든 외래키가 ON DELETE CASCADE다", { skip }, async () => {

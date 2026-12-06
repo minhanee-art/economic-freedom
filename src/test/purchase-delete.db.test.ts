@@ -1,13 +1,12 @@
-// 매수 기록 개별 삭제 통합 테스트 — 실제 Postgres에 neon-schema.sql(+ 코드 안 CREATE/ALTER)을 적용하고
+// 매수 기록 개별 삭제 통합 테스트 — 실제 Postgres에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, + 코드 안 CREATE/ALTER)를 적용하고
 // 매수 POST로 쌓은 보유 수량·원가가 DELETE /api/purchases/[id] 후 정확히 되돌아가는지, 되돌릴 수 없는 경우
 // 아무것도 바꾸지 않고 409로 거절하는지, 다른 사용자·다른 계좌 기록은 404인지 실제 SQL로 확인한다.
 // TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString
@@ -37,7 +36,7 @@ before(async () => {
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
 
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
 

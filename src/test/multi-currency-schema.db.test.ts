@@ -1,15 +1,14 @@
-// 다중 통화 기반 스키마(scripts/migrations/0001) 통합 테스트 — 실제 Postgres 에 neon-schema.sql 을 적용하고
+// 다중 통화 기반 스키마(scripts/migrations/0001) 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기)를 적용하고
 //   - 옛 코드(실제 API 라우트)가 옛 INTEGER 컬럼만 써도 동기화 트리거가 새 NUMERIC 컬럼을 맞추는지
 //   - API 응답에 새 컬럼이 섞이지 않는지(응답 형식 그대로)
 //   - 통화 혼합 금지·환율 정규화·예수금 원장 제약
 //   - pg 드라이버가 NUMERIC/BIGINT 를 문자열로 돌려주는지
 // 를 확인한다. TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString
@@ -39,9 +38,11 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  const schema = readFileSync("neon-schema.sql", "utf8");
-  await db.pool.query(schema);
-  await db.pool.query(schema); // 두 번 적용해도 안전해야 한다
+  await applyTestSchema(db.pool);
+  const history = async () => (await db.pool.query("SELECT version, applied_at::text FROM schema_migrations ORDER BY version")).rows;
+  const first = await history();
+  await applyTestSchema(db.pool); // 두 번 불러도 이력으로 건너뛴다
+  assert.deepEqual(await history(), first, "두 번째 적용은 이미 적용된 버전을 다시 돌리지 않는다");
   // 런타임 스키마 보정이 새 스키마와 충돌하지 않아야 한다
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();

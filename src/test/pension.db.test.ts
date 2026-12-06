@@ -1,10 +1,9 @@
-// 연금 설계 데이터 통합 테스트 — 실제 Postgres에 neon-schema.sql을 적용하고 pension-data 쿼리를 검증한다.
+// 연금 설계 데이터 통합 테스트 — 실제 Postgres에 테스트 스키마(base.sql + 마이그레이션 실행기, applyTestSchema)를 적용하고 pension-data 쿼리를 검증한다.
 // TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, mock } from "node:test";
 
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString
@@ -26,7 +25,7 @@ before(async () => {
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
 
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   // 운영 DB처럼 account_type 컬럼이 없던 시절의 계좌를 만든 뒤 코드의 ALTER로 컬럼을 붙인다
   await db.sql`ALTER TABLE portfolio_accounts DROP COLUMN account_type`;
   // 운영 DB처럼 배우자 총급여 구간 컬럼이 없던 프로필에 코드의 ALTER로 컬럼을 붙인다
@@ -199,8 +198,17 @@ test("계좌를 지우면 납입 기록도 함께 지워진다 (ON DELETE CASCAD
   assert.equal(c, 0);
 });
 
-test("neon-schema.sql은 이미 적용된 DB에 다시 돌려도 안전하다", { skip }, async () => {
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+test("applyTestSchema를 다시 불러도 이력으로 건너뛰고, 런타임 스키마 보장도 최종 스키마 위에서 다시 돌아도 안전하다", { skip }, async () => {
+  const history = async () =>
+    (await db.sql`SELECT version, checksum, applied_at::text AS applied_at FROM schema_migrations ORDER BY version`) as {
+      version: string;
+    }[];
+  const before = await history();
+  assert.ok(before.length > 0, "첫 적용이 이력을 남겼다");
+  await applyTestSchema(db.pool);
+  assert.deepEqual(await history(), before, "이미 적용된 버전은 다시 돌지 않는다(적용 시각도 그대로)");
+  await data.ensurePensionSchema();
+  await accounts.ensurePortfolioAccountSchema();
   const [{ c }] = await db.sql`SELECT count(*)::int AS c FROM portfolio_accounts WHERE user_id = ${USER}`;
   assert.equal(c, 1);
 });

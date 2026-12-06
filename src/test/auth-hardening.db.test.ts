@@ -1,13 +1,12 @@
-// 인증 보강 통합 테스트 — 실제 Postgres에 neon-schema.sql(+ 코드 안 CREATE/ALTER)을 적용하고
+// 인증 보강 통합 테스트 — 실제 Postgres에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, + 코드 안 CREATE/ALTER)를 적용하고
 // 세션 버전 기반 토큰 폐기, Google 첫 연결 시 계정 선점 차단, 요청 단위 계좌 선택의 소유권 검증을 실제 SQL로 확인한다.
 // TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 import bcrypt from "bcryptjs";
 
 import { authRequest } from "@/test/api-helpers";
-import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
 process.env.JWT_SECRET ||= "test-only-secret-for-pension-manager";
 process.env.GOOGLE_CLIENT_ID ||= "test-client";
@@ -45,7 +44,7 @@ before(async () => {
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
 
-  await db.pool.query(readFileSync("neon-schema.sql", "utf8"));
+  await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
 
@@ -130,7 +129,7 @@ test("컬럼이 없는 기존 운영 DB: 첫 토큰 검증 때 session_version�
   assert.equal((await userRow(U.other.id)).session_version, 0, "기존 행은 0으로 채워진다");
 });
 
-test("neon-schema.sql: users.session_version INTEGER NOT NULL DEFAULT 0", { skip }, async () => {
+test("최종 스키마: users.session_version INTEGER NOT NULL DEFAULT 0", { skip }, async () => {
   const [column] = await db.sql`
     SELECT data_type, is_nullable, column_default FROM information_schema.columns
     WHERE table_name = 'users' AND column_name = 'session_version'

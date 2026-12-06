@@ -1,5 +1,5 @@
 // 실제 Postgres에 붙는 태그드 템플릿 sql — DB 통합 테스트 전용.
-import { readFileSync } from "node:fs";
+import { bootstrapSchema } from "../../scripts/schema/bootstrap.mjs";
 
 // 앱의 db.ts(Neon 서버리스)와 같은 호출 모양(sql`...`)을 유지한다.
 export type PgSql = {
@@ -7,9 +7,16 @@ export type PgSql = {
   transaction: (queries: unknown[]) => Promise<unknown>;
 };
 
+type PgQueryable = { query: (text: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
+
+export type PgTestPool = PgQueryable & {
+  connect: () => Promise<PgQueryable & { release: () => void }>;
+  end: () => Promise<void>;
+};
+
 export type PgTestDb = {
   sql: PgSql;
-  pool: { query: (text: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; end: () => Promise<void> };
+  pool: PgTestPool;
 };
 
 /** `pg`는 통합 테스트에서만 쓰므로 동적 import 한다 (일반 테스트 실행에서는 이 경로를 타지 않음). */
@@ -69,15 +76,18 @@ export async function createPgTestDb(connectionString: string): Promise<PgTestDb
 }
 
 /**
- * 스냅샷 테스트용 스키마 — 실제 스키마(neon-schema.sql)를 그대로 적용한다.
- * 예전에는 holdings·cost_basis 등을 여기에 따로 복사해 두었는데, 다중 통화 컬럼·동기화 트리거·통화 FK 가
- * 들어오면서 복사본이 실제 스키마와 어긋나기 쉬워 원본 파일을 쓰도록 바꿨다. 여러 번 실행해도 안전하다.
+ * 테스트 DB 스키마 — 새 DB 와 같은 절차(scripts/schema/base.sql + scripts/migrate.mjs 실행기 up)로 최종 스키마를 만든다.
+ * schema_migrations 이력이 남으므로, 두 번 불러도 base.sql 은 건너뛰고 실행기는 이미 적용된 버전을 이력으로 건너뛴다.
+ * 예전에는 neon-schema.sql(0001~ 본문을 이어 붙인 파일)을 그대로 적용했는데, 이력이 남지 않고 뒤 마이그레이션이
+ * 컬럼·제약을 지우면 앞 본문의 사전 검사가 깨져 이 방식으로 바꿨다. neon-schema.sql 은 이제 이 절차의 생성물이다.
  */
-export async function ensureSnapshotTestSchema(sql: PgSql): Promise<void> {
-  const text = readFileSync("neon-schema.sql", "utf8");
-  // 값 없는 태그드 템플릿은 pg 의 단순 쿼리 프로토콜로 실행되어 여러 문장을 한 번에 보낼 수 있다.
-  const strings = Object.assign([text], { raw: [text] }) as unknown as TemplateStringsArray;
-  await sql(strings);
+export async function applyTestSchema(pool: PgTestPool): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await bootstrapSchema(client);
+  } finally {
+    client.release();
+  }
 }
 
 /** 오늘 날짜(KST)를 앱과 같은 방식으로 구한다. */

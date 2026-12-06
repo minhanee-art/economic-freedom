@@ -93,6 +93,7 @@ function hookedSql(base: PgTestDb["sql"]): PgTestDb["sql"] {
     }));
     return {
       runOn: query.runOn,
+      sqlParts: query.sqlParts,
       then: (onFulfilled: never, onRejected: never) => run().then(onFulfilled, onRejected),
       catch: (onRejected: never) => run().catch(onRejected),
       finally: (onFinally: never) => run().finally(onFinally),

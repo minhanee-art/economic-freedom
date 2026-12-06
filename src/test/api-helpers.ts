@@ -12,10 +12,34 @@ export function createFakeSql(initialHandler: SqlHandler = () => []) {
   const calls: SqlCall[] = [];
   let handler = initialHandler;
 
+  // 실제 Neon sql 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣을 수 있다(src/lib/legacy-contract.ts 의 legacyInt).
+  // 조각은 바깥 문장의 query 에 펼쳐 넣고(값 자리는 "?"), 조각 자신의 호출 기록은 지우며 handler 도 부르지 않는다.
+  type FakeQuery = Promise<unknown> & { fakeSql?: { text: string; values: unknown[]; call: SqlCall; embedded: boolean } };
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
-    const query = strings.join("?").replace(/\s+/g, " ").trim();
-    calls.push({ query, values });
-    return Promise.resolve().then(() => handler(query, values));
+    let text = "";
+    const flatValues: unknown[] = [];
+    strings.forEach((chunk, index) => {
+      text += chunk;
+      if (index >= values.length) return;
+      const nested = (values[index] as FakeQuery | null)?.fakeSql;
+      if (nested) {
+        nested.embedded = true;
+        const at = calls.indexOf(nested.call);
+        if (at >= 0) calls.splice(at, 1);
+        text += nested.text;
+        flatValues.push(...nested.values);
+      } else {
+        text += "?";
+        flatValues.push(values[index]);
+      }
+    });
+    const query = text.replace(/\s+/g, " ").trim();
+    const call = { query, values: flatValues };
+    calls.push(call);
+    const meta = { text, values: flatValues, call, embedded: false };
+    const promise = Promise.resolve().then(() => (meta.embedded ? undefined : handler(query, flatValues))) as FakeQuery;
+    promise.fakeSql = meta;
+    return promise;
   }) as FakeSql;
 
   sql.transaction = async (queries: unknown[]) => {

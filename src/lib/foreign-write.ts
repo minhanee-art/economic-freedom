@@ -19,6 +19,7 @@
 //   이 값을 보내지 않으므로, 원화로 생각하고 보낸 숫자가 외화 값으로 저장되지 않는다.
 import { sql } from "@/lib/db";
 import { Dec, MoneyParseError, multiply, parseDecimal, roundToMinorUnit, toDecimalString, type DecimalInput } from "@/lib/money";
+import { josa } from "@/lib/josa";
 import { BASE_CURRENCY } from "@/lib/valuation";
 
 /** 기능 플래그 환경변수 이름 */
@@ -84,8 +85,15 @@ function readDecimal(value: unknown, label: string): Dec {
   }
 }
 
+/** 0 쪽 안내: 0 허용 칸은 "0 이상으로 입력해주세요.", 0 불가 칸은 "0보다 커야 합니다." (화면 문구와 같다) */
+function zeroBoundMessage(label: string, allowZero: boolean): string {
+  return allowZero
+    ? `${label}${josa(label, "은/는")} 0 이상으로 입력해주세요.`
+    : `${label}${josa(label, "은/는")} 0보다 커야 합니다.`;
+}
+
 function checkDigits(value: Dec, label: string, scale: number, intDigits: number) {
-  if (value.decimalPlaces() > scale) throw new InputError(`${label}은(는) 소수 ${scale}자리까지 입력할 수 있습니다.`);
+  if (value.decimalPlaces() > scale) throw new InputError(`${label}${josa(label, "은/는")} 소수 ${scale}자리까지 입력할 수 있습니다.`);
   if (value.abs().greaterThanOrEqualTo(new Dec(10).pow(intDigits))) {
     throw new InputError(`${label} 값이 너무 큽니다.`);
   }
@@ -94,7 +102,7 @@ function checkDigits(value: Dec, label: string, scale: number, intDigits: number
 /** 수량: 0보다 크고 소수 8자리 이하 */
 export function parseForeignQuantity(value: unknown, label = "수량"): Dec {
   const q = readDecimal(value, label);
-  if (!q.greaterThan(0)) throw new InputError(`${label}은(는) 0보다 커야 합니다.`);
+  if (!q.greaterThan(0)) throw new InputError(zeroBoundMessage(label, false));
   checkDigits(q, label, QUANTITY_SCALE, QUANTITY_INT_DIGITS);
   return q;
 }
@@ -102,7 +110,7 @@ export function parseForeignQuantity(value: unknown, label = "수량"): Dec {
 /** 수량(0 허용): 보유 수량을 직접 맞출 때 */
 export function parseForeignQuantityOrZero(value: unknown, label = "보유수량"): Dec {
   const q = readDecimal(value, label);
-  if (q.isNegative()) throw new InputError(`${label}은(는) 0 이상이어야 합니다.`);
+  if (q.isNegative()) throw new InputError(zeroBoundMessage(label, true));
   checkDigits(q, label, QUANTITY_SCALE, QUANTITY_INT_DIGITS);
   return q;
 }
@@ -110,9 +118,7 @@ export function parseForeignQuantityOrZero(value: unknown, label = "보유수량
 /** 단가: 0보다 크고 소수 6자리 이하 (allowZero 면 0 허용) */
 export function parseForeignPrice(value: unknown, label = "단가", allowZero = false): Dec {
   const p = readDecimal(value, label);
-  if (allowZero ? p.isNegative() : !p.greaterThan(0)) {
-    throw new InputError(`${label}은(는) ${allowZero ? "0 이상이어야" : "0보다 커야"} 합니다.`);
-  }
+  if (allowZero ? p.isNegative() : !p.greaterThan(0)) throw new InputError(zeroBoundMessage(label, allowZero));
   checkDigits(p, label, PRICE_SCALE, PRICE_INT_DIGITS);
   return p;
 }
@@ -120,9 +126,7 @@ export function parseForeignPrice(value: unknown, label = "단가", allowZero = 
 /** 원본 통화 금액: 0 이상(positive 면 0보다 큼), 통화 minor_unit 자리 이하 */
 export function parseForeignAmount(value: unknown, minorUnit: number, label = "금액", positive = false): Dec {
   const a = readDecimal(value, label);
-  if (positive ? !a.greaterThan(0) : a.isNegative()) {
-    throw new InputError(`${label}은(는) ${positive ? "0보다 커야" : "0 이상이어야"} 합니다.`);
-  }
+  if (positive ? !a.greaterThan(0) : a.isNegative()) throw new InputError(zeroBoundMessage(label, !positive));
   checkDigits(a, label, minorUnit, AMOUNT_INT_DIGITS);
   return a;
 }
@@ -130,7 +134,7 @@ export function parseForeignAmount(value: unknown, minorUnit: number, label = "�
 /** 환율(원본 통화 1 단위 = ? 원): 0보다 크고 소수 8자리 이하 */
 export function parseFxRate(value: unknown, label = "환율"): Dec {
   const r = readDecimal(value, label);
-  if (!r.greaterThan(0)) throw new InputError(`${label}은(는) 0보다 커야 합니다.`);
+  if (!r.greaterThan(0)) throw new InputError(zeroBoundMessage(label, false));
   checkDigits(r, label, FX_RATE_SCALE, FX_RATE_INT_DIGITS);
   return r;
 }
@@ -138,8 +142,8 @@ export function parseFxRate(value: unknown, label = "환율"): Dec {
 /** 실제 원화 결제·입금액: 0 이상 정수(원) */
 export function parseSettledKrw(value: unknown, label = "원화 결제액"): Dec {
   const k = readDecimal(value, label);
-  if (k.isNegative()) throw new InputError(`${label}은(는) 0 이상이어야 합니다.`);
-  if (!k.isInteger()) throw new InputError(`${label}은(는) 원 단위 정수여야 합니다.`);
+  if (k.isNegative()) throw new InputError(zeroBoundMessage(label, true));
+  if (!k.isInteger()) throw new InputError(`${label}${josa(label, "은/는")} 정수로 입력해주세요.`);
   checkDigits(k, label, 0, SETTLED_INT_DIGITS);
   return k;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { josa } from "@/lib/josa";
 import { LazyDividendBarChart } from "@/components/charts/lazy";
 import { useEffect, useState, useMemo } from "react";
 import { formatKRWFull, formatKRW, missingFields } from "@/lib/utils";
@@ -207,7 +208,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
   const handleAdd = async () => {
     if (foreignSelected) return handleAddForeign();
     const lack = missingFields([[Boolean(holdingId), "종목"], [Boolean(amount), "금액"]]);
-    if (lack.length) { setError({ message: `${lack.join("·")}을(를) 입력해 주세요.` }); return; }
+    if (lack.length) { setError({ message: `${lack.join("·")}${josa(lack.join("·"), "을/를")} 입력해 주세요.` }); return; }
     if (amountError) { setError({ message: amountError }); return; }
     setIsAdding(true);
     setError(null);

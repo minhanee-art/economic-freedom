@@ -80,15 +80,15 @@ export function checkForeignTrade(d: ForeignTradeDraft): ForeignTradeCheck {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return fail(`${label}일을 입력해 주세요.`, "date");
   // 소수 꼴·자릿수는 공통 검사(decimalFieldError)로 — 끝의 0 은 자릿수로 세지 않고, 점 둘·숫자 아닌 글자는 막는다.
   // 값을 고쳐 보내지 않는다. 이 오류는 칸 아래에도 같은 문구로 보이므로 belowField 로 표시한다. 비어 있는 선택 칸은 여기서 통과한다.
-  const decimalChecks: ReadonlyArray<readonly [ForeignTradeField, string, string, number]> = [
-    ["quantity", "수량", quantity, FOREIGN_QUANTITY_DECIMALS],
-    ["price", "단가", price, FOREIGN_PRICE_DECIMALS],
-    ["fx-rate", "거래 당시 환율", d.fx.rate.trim(), FX_RATE_DECIMALS],
-    ["fee", "수수료·세금", fee, d.minorUnit],
-    ["settled", `실제 원화 ${d.action === "buy" ? "결제액" : "수령액"}`, settledKrw, 0],
+  const decimalChecks: ReadonlyArray<readonly [ForeignTradeField, string, string, number, boolean]> = [
+    ["quantity", "수량", quantity, FOREIGN_QUANTITY_DECIMALS, false],
+    ["price", "단가", price, FOREIGN_PRICE_DECIMALS, false],
+    ["fx-rate", "거래 당시 환율", d.fx.rate.trim(), FX_RATE_DECIMALS, false],
+    ["fee", "수수료·세금", fee, d.minorUnit, true],
+    ["settled", `실제 원화 ${d.action === "buy" ? "결제액" : "수령액"}`, settledKrw, 0, true],
   ];
-  for (const [field, fieldLabel, value, decimals] of decimalChecks) {
-    const message = decimalFieldError(fieldLabel, value, decimals);
+  for (const [field, fieldLabel, value, decimals, allowZero] of decimalChecks) {
+    const message = decimalFieldError(fieldLabel, value, decimals, allowZero);
     if (message) return { ok: false, message, field, belowField: true };
   }
   if (!isPositiveDecimal(quantity)) return fail("수량은 0보다 커야 합니다.", "quantity");

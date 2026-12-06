@@ -71,7 +71,7 @@ test("연금 소득원: 월 수령액에 1000.50 을 붙여 넣으면 100050 으
   assert.equal(input.value, "1000.50", "소수점과 그 뒤 숫자를 붙여 쓰지 않는다");
   assert.equal(input.getAttribute("aria-invalid"), "true");
   const error = document.getElementById(input.getAttribute("aria-describedby") ?? "");
-  assert.match(error?.textContent ?? "", /예상 월 수령액은\(는\) 정수로 입력해주세요/);
+  assert.match(error?.textContent ?? "", /예상 월 수령액은 정수로 입력해주세요/);
   const button = rtl.screen.getByRole("button", { name: "항목 추가" }) as HTMLButtonElement;
   assert.equal(button.disabled, true);
   rtl.fireEvent.click(button);
@@ -108,7 +108,7 @@ test("은퇴 목표: 목표 월 생활비에 3000000.5 를 넣으면 값을 그�
   const input = inputByLabel("목표 월 생활비(원)");
   rtl.fireEvent.change(input, { target: { value: "3000000.5" } });
   assert.equal(input.value, "3000000.5");
-  assert.match(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent ?? "", /목표 월 생활비은\(는\) 정수로/);
+  assert.match(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent ?? "", /목표 월 생활비는 정수로/);
   const button = rtl.screen.getByRole("button", { name: "목표 저장" }) as HTMLButtonElement;
   assert.equal(button.disabled, true);
   rtl.fireEvent.click(button);
@@ -145,7 +145,7 @@ test("세액공제: 납입액에 1000.50 을 넣으면 100050 으로 저장하�
   rtl.fireEvent.change(input, { target: { value: "1000.50" } });
   assert.equal(input.value, "1000.50");
   assert.equal(input.getAttribute("aria-invalid"), "true");
-  assert.match(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent ?? "", /납입액은\(는\) 정수로 입력해주세요/);
+  assert.match(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent ?? "", /납입액은 정수로 입력해주세요/);
   const button = rtl.screen.getByRole("button", { name: "저장" }) as HTMLButtonElement;
   assert.equal(button.disabled, true);
   rtl.fireEvent.click(button);
@@ -176,8 +176,8 @@ test("연금 소득원: 수령 개시 나이 65.5·종료 나이 90.5 는 값을
 
   assert.equal(start.value, "65.5", "예전처럼 소수를 그대로 보내지도, 655 로 붙여 쓰지도 않는다");
   assert.equal(end.value, "90.5");
-  assert.match(errorOf(start), /수령 개시 나이은\(는\) 정수로 입력해주세요/);
-  assert.match(errorOf(end), /종료 나이은\(는\) 정수로 입력해주세요/);
+  assert.match(errorOf(start), /수령 개시 나이는 정수로 입력해주세요/);
+  assert.match(errorOf(end), /종료 나이는 정수로 입력해주세요/);
   const button = rtl.screen.getByRole("button", { name: "항목 추가" }) as HTMLButtonElement;
   assert.equal(button.disabled, true);
   rtl.fireEvent.click(button);
@@ -214,9 +214,9 @@ test("은퇴 목표: 은퇴 나이 60.5·출생연도 1980.5·배우자 출생�
   rtl.fireEvent.change(spouseBirth, { target: { value: "1982.5" } });
 
   assert.deepEqual([age.value, birth.value, spouseBirth.value], ["60.5", "1980.5", "1982.5"]);
-  assert.match(errorOf(age), /은퇴 나이은\(는\) 정수로/);
-  assert.match(errorOf(birth), /출생연도은\(는\) 정수로/);
-  assert.match(errorOf(spouseBirth), /배우자 출생연도은\(는\) 정수로/);
+  assert.match(errorOf(age), /은퇴 나이는 정수로/);
+  assert.match(errorOf(birth), /출생연도는 정수로/);
+  assert.match(errorOf(spouseBirth), /배우자 출생연도는 정수로/);
   const button = rtl.screen.getByRole("button", { name: "목표 저장" }) as HTMLButtonElement;
   assert.equal(button.disabled, true);
   rtl.fireEvent.click(button);

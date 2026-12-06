@@ -81,14 +81,14 @@ test("정수 칸 공통 검사: 표시 문자만 지우고 소수점은 지우�
   assert.equal(integer.formatIntegerInput("1,000원"), "1,000");
   assert.equal(integer.formatIntegerInput("₩ 2500000"), "2,500,000");
   assert.equal(integer.formatIntegerInput("012", { grouping: false }), "12");
-  assert.equal(integer.integerFieldError("금액 (원)", "1000.50"), "금액은(는) 정수로 입력해주세요.");
-  assert.equal(integer.integerFieldError("금액", "12abc"), "금액은(는) 숫자로 입력해주세요.");
+  assert.equal(integer.integerFieldError("금액 (원)", "1000.50"), "금액은 정수로 입력해주세요.");
+  assert.equal(integer.integerFieldError("금액", "12abc"), "금액은 숫자로 입력해주세요.");
   assert.equal(integer.integerFieldError("금액", "1,000원"), null);
   assert.equal(integer.integerFieldError("금액", ""), null, "빈 칸은 필수 검사가 따로 본다");
   assert.equal(integer.parseIntegerInput("1000.50"), null, "정수가 아니면 100050 이 아니라 null");
   assert.equal(integer.parseIntegerInput("1,000"), 1000);
   assert.equal(integer.parseIntegerInput("1000.00"), 1000, "끝의 0 은 자릿수로 세지 않는다(#109 와 같은 규칙)");
-  assert.equal(integer.firstIntegerError([["수량", "3"], ["단가", "1.5"]]), "단가은(는) 정수로 입력해주세요.");
+  assert.equal(integer.firstIntegerError([["수량", "3"], ["단가", "1.5"]]), "단가는 정수로 입력해주세요.");
 });
 
 // ── 자녀 상세 ──────────────────────────────────────────────
@@ -97,7 +97,7 @@ test("자녀 증여 금액: 1000.50 을 붙여 넣으면 그대로 두고 오류
   rtl.render(React.createElement(ChildDetailClient, { child, initialGifts: [], initialHoldings: [] }));
   rtl.fireEvent.change(rtl.screen.getByLabelText("금액 (원)"), { target: { value: "1000.50" } });
   assert.equal(inputValue("금액 (원)"), "1000.50");
-  assert.ok(rtl.screen.getByText("금액은(는) 정수로 입력해주세요."));
+  assert.ok(rtl.screen.getByText("금액은 정수로 입력해주세요."));
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "입금 기록 추가" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(posts().length, 0, "100050 으로 저장하지 않는다");
@@ -119,7 +119,7 @@ test("자녀 분할 증여 미리보기: 개월 수·월 납입액에 소수점�
   rtl.fireEvent.change(rtl.screen.getByLabelText("월 납입액(원)"), { target: { value: "200000" } });
   rtl.fireEvent.change(rtl.screen.getByLabelText("개월 수"), { target: { value: "12.5" } });
   assert.equal(inputValue("개월 수"), "12.5", "125개월로 붙여 쓰지 않는다");
-  assert.ok(rtl.screen.getByText("개월 수은(는) 정수로 입력해주세요."));
+  assert.ok(rtl.screen.getByText("개월 수는 정수로 입력해주세요."));
   assert.equal(rtl.screen.queryByText("정기금 시작일"), null);
   rtl.fireEvent.change(rtl.screen.getByLabelText("개월 수"), { target: { value: "12" } });
   assert.ok(rtl.screen.getByText("정기금 시작일"));
@@ -138,7 +138,7 @@ test("자녀 보유 종목 추가: 수량·평균 매수가·현재가에 소수
   rtl.fireEvent.change(rtl.screen.getByLabelText("현재가"), { target: { value: "36,000원" } });
   assert.equal(inputValue("평균 매수가"), "35000.50");
   assert.equal(inputValue("현재가"), "36,000");
-  assert.ok(rtl.screen.getAllByText("평균 매수가은(는) 정수로 입력해주세요.").length >= 1);
+  assert.ok(rtl.screen.getAllByText("평균 매수가는 정수로 입력해주세요.").length >= 1);
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "종목 추가" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(posts().length, 0);
@@ -186,7 +186,7 @@ test("대시보드 종목 추가: 평균단가 19000.50 은 그대로 두고 오
   rtl.fireEvent.change(dialog.getByLabelText("보유수량"), { target: { value: "10" } });
   rtl.fireEvent.change(dialog.getByLabelText("평균단가"), { target: { value: "19000.50" } });
   assert.equal((dialog.getByLabelText("평균단가") as HTMLInputElement).value, "19000.50");
-  assert.ok(dialog.getAllByText("평균단가은(는) 정수로 입력해주세요.").length >= 1);
+  assert.ok(dialog.getAllByText("평균단가는 정수로 입력해주세요.").length >= 1);
   rtl.fireEvent.click(dialog.getByRole("button", { name: "종목 추가" }));
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(added.length, 0, "1900050원으로 저장하지 않는다");
@@ -206,7 +206,7 @@ test("원화 배당금액: 1000.50 은 그대로 두고 오류, 저장하지 않
   rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: krw.id } });
   rtl.fireEvent.change(rtl.screen.getByLabelText("배당금액 (원)"), { target: { value: "1000.50" } });
   assert.equal(inputValue("배당금액 (원)"), "1000.50");
-  assert.ok(rtl.screen.getAllByText("배당금액은(는) 정수로 입력해주세요.").length >= 1);
+  assert.ok(rtl.screen.getAllByText("배당금액은 정수로 입력해주세요.").length >= 1);
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(posts().length, 0);
@@ -223,7 +223,7 @@ test("적립금: 100000.5 를 넣으면 그대로 두고 오류, 계산 금액�
   rtl.render(React.createElement(BuyClient, { initialHoldings: [buyHolding], initialCostBases: [], defaultBudget: 100_000, lastPurchaseDates: {}, userId: "u" } as never));
   rtl.fireEvent.change(rtl.screen.getByLabelText("이번 달 적립금(원)"), { target: { value: "100000.5" } });
   assert.equal(inputValue("이번 달 적립금(원)"), "100000.5", "1000005 로 붙여 쓰지 않는다");
-  assert.ok(rtl.screen.getByText("이번 달 적립금은(는) 정수로 입력해주세요."));
+  assert.ok(rtl.screen.getByText("이번 달 적립금은 정수로 입력해주세요."));
   assert.equal(rtl.screen.queryByText(/1,000,005원/), null);
 });
 
@@ -232,11 +232,11 @@ test("기록 단가: 10000.50 은 그대로 두고 오류, '이 종목만 기록
   const priceInput = await rtl.screen.findByLabelText("KODEX 200 기록 단가(원)");
   rtl.fireEvent.change(priceInput, { target: { value: "10000.50" } });
   assert.equal((priceInput as HTMLInputElement).value, "10000.50");
-  assert.ok(rtl.screen.getByText("기록 단가은(는) 정수로 입력해주세요."));
+  assert.ok(rtl.screen.getByText("기록 단가는 정수로 입력해주세요."));
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "이 종목만 기록 저장" }));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(posts().filter((c) => c.url.includes("/api/purchases")).length, 0, "1000050원으로 저장하지 않는다");
-  assert.ok(rtl.screen.getAllByText(/기록 단가은\(는\) 정수로 입력해주세요/).length >= 2, "저장을 누르면 위에도 오류");
+  assert.ok(rtl.screen.getAllByText(/기록 단가는 정수로 입력해주세요/).length >= 2, "저장을 누르면 위에도 오류");
 });
 
 // ── 설정(투자 탭) ──────────────────────────────────────────
@@ -248,7 +248,7 @@ test("설정 월 적립금: 500000.5 는 그대로 두고 오류, 저장 요청�
   const input = document.getElementById("settings-field-2") as HTMLInputElement;
   rtl.fireEvent.change(input, { target: { value: "500000.5" } });
   assert.equal(input.value, "500000.5");
-  assert.ok(rtl.screen.getAllByText("월 적립금은(는) 정수로 입력해주세요.").length >= 1);
+  assert.ok(rtl.screen.getAllByText("월 적립금은 정수로 입력해주세요.").length >= 1);
   rtl.fireEvent.click(rtl.screen.getByTestId("settings-save-budget"));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(posts().length, 0);
@@ -258,7 +258,7 @@ test("설정 보유 종목 현재가: 소수점이 있으면 자동 저장하지
   rtl.render(React.createElement(InvestTab, { initialMonthlyBudget: 0, holdings: [buyHolding], tools } as never));
   const input = document.getElementById("holding-b1-price") as HTMLInputElement;
   rtl.fireEvent.change(input, { target: { value: "10000.5" } });
-  assert.ok(rtl.screen.getByText("현재가은(는) 정수로 입력해주세요."));
+  assert.ok(rtl.screen.getByText("현재가는 정수로 입력해주세요."));
   await new Promise((r) => setTimeout(r, 700));
   assert.equal(posts().length, 0, "100005원으로 자동 저장하지 않는다");
 });

@@ -2,7 +2,7 @@
 // 리밸런싱 알림 — 테마별 비중 현황 및 개별 종목 조언
 
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CSSProperties } from "react";
 import type { CostBasis, Holding, HoldingWithPnL } from "@/types";
 import { formatKRW, formatKRWFull, formatPnlKRW, pnlTextClass, formatTargetGap } from "@/lib/utils";
@@ -16,6 +16,7 @@ import Link from "next/link";
 import { isForeignValuation, useMoney } from "@/components/portfolio/money";
 import { formatUnitPrice } from "@/lib/currency-format";
 import { ForeignHoldingForm } from "@/components/portfolio/foreign-holding-form";
+import { formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 
 interface CategoryBalance {
   name: string;
@@ -23,7 +24,7 @@ interface CategoryBalance {
   current: number;
 }
 
-type NewHoldingPayload = {
+export type NewHoldingPayload = {
   code: string;
   name: string;
   category: (typeof CATEGORIES)[number];
@@ -265,6 +266,25 @@ export function RebalanceAlert({
   const [holdingViewMode, setHoldingViewMode] = useState<HoldingViewMode>("wide");
   const totalValue = holdings.reduce((sum, h) => sum + h.current_value, 0);
 
+  // 방금 추가한 종목 — 숨김 규칙(보유 0주 또는 목표 0%면 테마의 '숨김 종목'으로)은 그대로 두고,
+  // 추가 직후 어디에 있는지 알려 주고 바로 가기를 준다. 국내는 종목코드, 해외는 서버가 돌려준 보유 id 로 찾는다.
+  const [justAdded, setJustAdded] = useState<{ id?: string; code?: string; name: string } | null>(null);
+  const scrollTargetRef = useRef<{ id: string; category: string } | null>(null);
+  const [scrollRequest, setScrollRequest] = useState(0);
+  const addHoldingWithNotice = onAddHolding
+    ? async (payload: NewHoldingPayload) => {
+        await onAddHolding(payload);
+        setJustAdded({ code: payload.code, name: payload.name });
+      }
+    : undefined;
+  const foreignAddedWithNotice = (name: string, added?: { id?: string; code?: string }) => {
+    setJustAdded({ id: added?.id, code: added?.id ? undefined : added?.code, name });
+    onForeignHoldingAdded?.(name);
+  };
+  const justAddedHolding = justAdded
+    ? holdings.find((h) => (justAdded.id ? h.id === justAdded.id : Boolean(justAdded.code) && h.code === justAdded.code)) ?? null
+    : null;
+
   useEffect(() => {
     try {
       window.localStorage.setItem(HIDDEN_HOLDING_IDS_STORAGE_KEY, JSON.stringify(manualHiddenHoldingIds));
@@ -277,6 +297,30 @@ export function RebalanceAlert({
     () => new Set(manualHiddenHoldingIds),
     [manualHiddenHoldingIds]
   );
+
+  const justAddedHidden = justAddedHolding ? isRuleHiddenHolding(justAddedHolding, manualHiddenHoldingIdSet) : false;
+
+  function goToJustAdded() {
+    if (!justAddedHolding) return;
+    setIsCollapsed(false);
+    setGroupMode("theme");
+    setExpandedCategory(justAddedHolding.category);
+    if (justAddedHidden) setExpandedHiddenCategory(justAddedHolding.category);
+    scrollTargetRef.current = { id: justAddedHolding.id, category: justAddedHolding.category };
+    setScrollRequest((n) => n + 1);
+    setJustAdded(null);
+  }
+
+  // 바로 가기: 펼친 뒤 그려진 그 종목(숨김 목록이면 그 카드, 아니면 테마 줄)으로 스크롤한다
+  useEffect(() => {
+    const scrollTarget = scrollTargetRef.current;
+    if (!scrollTarget) return;
+    scrollTargetRef.current = null;
+    const target =
+      Array.from(document.querySelectorAll<HTMLElement>("[data-holding-id]")).find((el) => el.dataset.holdingId === scrollTarget.id) ??
+      Array.from(document.querySelectorAll<HTMLElement>("[data-category]")).find((el) => el.dataset.category === scrollTarget.category);
+    target?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  }, [scrollRequest]);
 
   function setHoldingManuallyHidden(holdingId: string, hidden: boolean) {
     setManualHiddenHoldingIds((prev) => {
@@ -431,7 +475,7 @@ export function RebalanceAlert({
           </EmojiList>
         </div>
         {onAddHolding ? (
-          <AddHoldingForm onAddHolding={onAddHolding} onForeignAdded={onForeignHoldingAdded} />
+          <AddHoldingForm onAddHolding={addHoldingWithNotice ?? onAddHolding} onForeignAdded={foreignAddedWithNotice} />
         ) : (
           <p className="border border-zinc-200 bg-zinc-50 p-3 text-xs font-semibold text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
             종목 추가 권한이 없습니다.
@@ -516,6 +560,17 @@ export function RebalanceAlert({
         </div>
       </div>
 
+      {justAddedHolding && (
+        <JustAddedNotice
+          holding={justAddedHolding}
+          name={justAdded?.name ?? justAddedHolding.name}
+          hidden={justAddedHidden}
+          manuallyHidden={manualHiddenHoldingIdSet.has(justAddedHolding.id)}
+          onGo={goToJustAdded}
+          onDismiss={() => setJustAdded(null)}
+        />
+      )}
+
       {!isCollapsed && (
       <div id="holdings-weights-body" className="space-y-4">
       {showAddHolding && onAddHolding && (
@@ -536,7 +591,7 @@ export function RebalanceAlert({
                 닫기
               </button>
             </div>
-            <AddHoldingForm onAddHolding={onAddHolding} onForeignAdded={onForeignHoldingAdded} onClose={() => setShowAddHolding(false)} />
+            <AddHoldingForm onAddHolding={addHoldingWithNotice ?? onAddHolding} onForeignAdded={foreignAddedWithNotice} onClose={() => setShowAddHolding(false)} />
         </DialogFrame>
       )}
 
@@ -690,10 +745,10 @@ export function RebalanceAlert({
           const isAlert = c.target > 0 && Math.abs(c.diff) >= CATEGORY_THRESHOLD;
           const allCategoryHoldings = holdings.filter((h) => h.category === c.name);
           const categoryHoldings = allCategoryHoldings
-            .filter((h) => h.shares > 0 && h.target_pct > 0 && !manualHiddenHoldingIdSet.has(h.id))
+            .filter((h) => !isRuleHiddenHolding(h, manualHiddenHoldingIdSet))
             .sort((a, b) => compareHoldingBySort(a, b, holdingSort));
           const hiddenCategoryHoldings = allCategoryHoldings
-            .filter((h) => h.shares <= 0 || h.target_pct <= 0 || manualHiddenHoldingIdSet.has(h.id))
+            .filter((h) => isRuleHiddenHolding(h, manualHiddenHoldingIdSet))
             .sort((a, b) => compareHoldingBySort(a, b, holdingSort));
           const isExpanded = expandedCategory === c.name;
           const isHiddenExpanded = expandedHiddenCategory === c.name;
@@ -701,6 +756,7 @@ export function RebalanceAlert({
           return (
             <div
               key={c.name}
+              data-category={c.name}
               className="cursor-pointer border-t border-hairline py-3 transition-colors first:border-t-0 hover:bg-canvas-soft dark:border-zinc-800"
               onClick={() => {
                 setExpandedCategory(isExpanded ? null : c.name);
@@ -1254,6 +1310,77 @@ function CategoryTargetEditor({
   );
 }
 
+/**
+ * 테마 목록의 기본 숨김 규칙: 보유 0주이거나 목표 비중 0%이거나 직접 숨긴 종목은 테마의 '숨김 종목 n개 관리'로 모은다
+ * (더 이상 사지 않는 종목 정리용 — 걸린 조건을 모두 풀어야 일반 목록으로 돌아온다: 목표 비중 올리기·매수 기록·숨김 해제).
+ */
+function isRuleHiddenHolding(h: HoldingWithPnL, manualHidden: ReadonlySet<string>): boolean {
+  return h.shares <= 0 || h.target_pct <= 0 || manualHidden.has(h.id);
+}
+
+/**
+ * 방금 추가한 종목의 안내 문구. 숨김 목록이면 걸린 이유와, 일반 목록에 나오려면 해야 할 일을 이유마다 모두 적는다 —
+ * 숨김 조건(isRuleHiddenHolding)은 "하나라도 걸리면 숨김"이라, 이유가 여럿이면 전부 풀어야 일반 목록에 나온다
+ * (목표 0% → 목표 비중 올리기, 보유 0주 → 매수 기록, 직접 숨김 → 숨김 해제; 여러 개면 "…하고 …해야").
+ */
+export function justAddedNoticeMessage(
+  name: string,
+  holding: Pick<HoldingWithPnL, "category" | "target_pct" | "shares">,
+  manuallyHidden: boolean
+): string {
+  const steps = [
+    holding.target_pct <= 0 ? { reason: "목표 비중 0%", and: "목표 비중을 올리고", last: "목표 비중을 올려야" } : null,
+    holding.shares <= 0 ? { reason: "보유 0주", and: "매수 기록을 하고", last: "매수 기록을 해야" } : null,
+    manuallyHidden ? { reason: "직접 숨김", and: "숨김을 해제하고", last: "숨김을 해제해야" } : null,
+  ].filter((step) => step !== null);
+  if (steps.length === 0) return `${name}: ${holding.category} 테마 목록에 추가했습니다.`;
+  const reasons = steps.map((step) => step.reason).join("·");
+  const particle = manuallyHidden ? "이라" : "라"; // "직접 숨김이라" / "보유 0주라"
+  const todo = [...steps.slice(0, -1).map((step) => step.and), steps[steps.length - 1].last].join(" ");
+  return `${name}: ${reasons}${particle} ${holding.category} 테마의 숨김 목록에 있습니다. ${todo} 일반 목록에 표시됩니다.`;
+}
+
+/** 방금 추가한 종목의 위치 안내 + 바로 가기. 숨김 목록이면 이유와 해야 할 일을 적는다(justAddedNoticeMessage). */
+function JustAddedNotice({
+  holding,
+  name,
+  hidden,
+  manuallyHidden,
+  onGo,
+  onDismiss,
+}: {
+  holding: HoldingWithPnL;
+  name: string;
+  hidden: boolean;
+  manuallyHidden: boolean;
+  onGo: () => void;
+  onDismiss: () => void;
+}) {
+  const message = justAddedNoticeMessage(name, holding, manuallyHidden);
+  return (
+    <div role="status" data-testid="just-added-notice" className="flex flex-wrap items-center justify-between gap-2 border border-hairline bg-canvas-soft px-3 py-2 text-xs text-ink dark:border-zinc-800">
+      <span className="min-w-0 flex-1 leading-relaxed">{message}</span>
+      <span className="flex shrink-0 gap-1.5">
+        <button
+          type="button"
+          onClick={onGo}
+          className="min-h-9 border border-brand bg-surface px-3 font-semibold text-brand transition-colors hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
+        >
+          {hidden ? "숨김 목록에서 보기" : "목록에서 보기"}
+        </button>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="추가 안내 닫기"
+          className="min-h-9 border border-hairline bg-surface px-3 font-semibold text-ink-mute transition-colors hover:bg-canvas-soft dark:border-zinc-700"
+        >
+          닫기
+        </button>
+      </span>
+    </div>
+  );
+}
+
 function HiddenHoldingManager({
   holding,
   isManuallyHidden,
@@ -1300,7 +1427,7 @@ function HiddenHoldingManager({
   }
 
   return (
-    <div className="space-y-2 border border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-950/60">
+    <div data-holding-id={holding.id} className="space-y-2 border border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-950/60">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
         <span className="font-bold text-zinc-500 dark:text-zinc-400">
           숨김 사유: {hiddenReasons}
@@ -1345,7 +1472,7 @@ function AddHoldingForm({
   onClose,
 }: {
   onAddHolding: (payload: NewHoldingPayload) => Promise<void>;
-  onForeignAdded?: (name: string) => void;
+  onForeignAdded?: (name: string, added?: { id?: string; code?: string }) => void;
   onClose?: () => void;
 }) {
   const { foreignWritesEnabled } = useMoney();
@@ -1361,8 +1488,11 @@ function AddHoldingForm({
   const [status, setStatus] = useState("");
 
   const parsedTargetPct = Number(targetPct);
-  const parsedShares = Number(shares.replace(/[^0-9]/g, "")) || 0;
-  const parsedAvgPrice = Number(avgPrice.replace(/[^0-9]/g, "")) || 0;
+  // 정수 칸: 소수점 등이 있으면 값을 고치지 않고 칸 아래 오류 + 제출을 막는다(1000.50 → 100050 으로 붙여 쓰지 않는다)
+  const sharesError = integerFieldError("보유수량", shares);
+  const avgPriceError = integerFieldError("평균단가", avgPrice);
+  const parsedShares = parseIntegerInput(shares) ?? 0;
+  const parsedAvgPrice = parseIntegerInput(avgPrice) ?? 0;
   const totalCost = parsedShares * parsedAvgPrice;
   const selectedClassification = selectedEtf
     ? inferHoldingClassification(
@@ -1377,6 +1507,8 @@ function AddHoldingForm({
     Number.isFinite(parsedTargetPct) &&
     parsedTargetPct >= 0 &&
     parsedTargetPct <= 100 &&
+    !sharesError &&
+    !avgPriceError &&
     Number.isInteger(parsedShares) &&
     parsedShares >= 0 &&
     (parsedShares === 0 || parsedAvgPrice > 0) &&
@@ -1422,9 +1554,10 @@ function AddHoldingForm({
     if (!selectedEtf) { setStatus("먼저 종목을 검색해 목록에서 고르세요."); return; }
     if (!canSubmit) {
       setStatus(
-        !Number.isFinite(parsedTargetPct) || parsedTargetPct < 0 || parsedTargetPct > 100
+        sharesError ?? avgPriceError ??
+        (!Number.isFinite(parsedTargetPct) || parsedTargetPct < 0 || parsedTargetPct > 100
           ? "목표 비중은 0~100 사이로 입력해 주세요."
-          : "보유수량이 있으면 평균단가를 입력해 주세요."
+          : "보유수량이 있으면 평균단가를 입력해 주세요.")
       );
       return;
     }
@@ -1528,10 +1661,10 @@ function AddHoldingForm({
             key={selectedEtf.quoteCode}
             quoteCode={selectedEtf.quoteCode}
             displayName={selectedEtf.name}
-            onAdded={(name) => {
+            onAdded={(name, added) => {
               setSelectedEtf(null);
               setSearchQuery("");
-              onForeignAdded?.(name);
+              onForeignAdded?.(name, added);
               onClose?.();
             }}
           />
@@ -1565,7 +1698,7 @@ function AddHoldingForm({
 
       {!selectedEtf?.quoteCode && (<>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <Field label="보유수량">
+        <Field label="보유수량" after={<IntegerFieldError id="add-holding-shares-error" error={sharesError} />}>
           <input
             type="text"
             inputMode="numeric"
@@ -1573,15 +1706,14 @@ function AddHoldingForm({
             onFocus={(e) => {
               if (e.currentTarget.value === "0") setShares("");
             }}
-            onChange={(e) => {
-              const value = e.target.value.replace(/[^0-9]/g, "");
-              setShares(value ? Number(value).toLocaleString() : "");
-            }}
+            onChange={(e) => setShares(formatIntegerInput(e.target.value))}
             placeholder="0"
+            aria-invalid={sharesError ? true : undefined}
+            aria-describedby={sharesError ? "add-holding-shares-error" : undefined}
             className="h-9 w-full border border-zinc-200 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </Field>
-        <Field label="평균단가">
+        <Field label="평균단가" after={<IntegerFieldError id="add-holding-avg-price-error" error={avgPriceError} />}>
           <input
             type="text"
             inputMode="numeric"
@@ -1589,11 +1721,10 @@ function AddHoldingForm({
             onFocus={(e) => {
               if (e.currentTarget.value === "0") setAvgPrice("");
             }}
-            onChange={(e) => {
-              const value = e.target.value.replace(/[^0-9]/g, "");
-              setAvgPrice(value ? Number(value).toLocaleString() : "");
-            }}
+            onChange={(e) => setAvgPrice(formatIntegerInput(e.target.value))}
             placeholder="0"
+            aria-invalid={avgPriceError ? true : undefined}
+            aria-describedby={avgPriceError ? "add-holding-avg-price-error" : undefined}
             className="h-9 w-full border border-zinc-200 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
           />
         </Field>
@@ -1659,11 +1790,13 @@ function KindBadge({ kind }: { kind: AddHoldingSearchItem["kind"] }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
+/** 라벨 + 입력. after(칸 아래 오류 등)는 라벨 밖에 둔다 — 라벨 이름에 오류 문구가 섞이지 않게 */
+function Field({ label, children, after }: { label: string; children: ReactNode; after?: ReactNode }) {
+  const field = (
     <label className="block">
       <span className="mb-1 block text-xs font-semibold text-zinc-500 dark:text-zinc-400">{label}</span>
       {children}
     </label>
   );
+  return after ? <div>{field}{after}</div> : field;
 }

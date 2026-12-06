@@ -3,7 +3,8 @@
 // 설정 > 투자 설정 — 월 적립금(따로 저장), 목표 비중 합계, 종목 관리(현재가·목표 비중 자동 저장, 추가·삭제).
 import { failureMessage } from "@/components/dashboard/inline-error";
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { cn, formatAmountInput, missingFields, parseAmountInput } from "@/lib/utils";
+import { cn, formatAmountInput, missingFields } from "@/lib/utils";
+import { firstIntegerError, formatIntegerInput, integerFieldError, IntegerFieldError, parseIntegerInput } from "@/components/portfolio/integer-input";
 import { getCategoryColor } from "@/lib/colors";
 import { CATEGORIES } from "@/lib/constants";
 import type { Holding } from "@/types";
@@ -63,10 +64,14 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
   }, [holdings, holdingGroupBy]);
   const isTarget100 = Math.abs(totalTargetPct - 100) < 0.01;
 
+  const budgetError = integerFieldError("월 적립금", budgetInput);
+  const newPriceError = integerFieldError("현재가", newPrice);
+
   // 월 적립금만 보낸다 — API 는 보낸 값만 바꾸므로 표시 이름은 그대로 남는다.
   const saveBudget = async (event?: FormEvent) => {
     event?.preventDefault();
-    const monthlyBudget = Number(parseAmountInput(budgetInput)) || 0;
+    if (budgetError) { setBudgetState({ kind: "error", message: budgetError }); return; }
+    const monthlyBudget = parseIntegerInput(budgetInput) ?? 0;
     setBudgetState({ kind: "saving" });
     try {
       const res = await fetch("/api/settings", {
@@ -121,6 +126,8 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
   const handleAddHolding = async () => {
     const lack = missingFields([[Boolean(newCode), "종목코드"], [Boolean(newName), "종목명"], [Boolean(newSubCategory), "세부 분류"]]);
     if (lack.length) { showError({ message: `${lack.join("·")}을(를) 입력해 주세요.` }); return; }
+    const numberError = firstIntegerError([["현재가", newPrice]]);
+    if (numberError) { showError({ message: numberError }); return; }
     showError(null);
     setIsAdding(true);
 
@@ -131,7 +138,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
         body: JSON.stringify({
           code: newCode, name: newName, category: newCategory,
           sub_category: newSubCategory,
-          current_price: parseInt(newPrice.replace(/[^0-9]/g, "")) || 0,
+          current_price: parseIntegerInput(newPrice) ?? 0,
           target_pct: 0,
         }),
       });
@@ -190,8 +197,9 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 inputMode="numeric"
                 autoComplete="off"
                 value={budgetInput}
-                onChange={(e) => setBudgetInput(formatAmountInput(e.target.value))}
-                aria-describedby="settings-monthly-budget-help"
+                onChange={(e) => setBudgetInput(formatIntegerInput(e.target.value))}
+                aria-invalid={budgetError ? true : undefined}
+                aria-describedby={budgetError ? "settings-monthly-budget-help settings-monthly-budget-error" : "settings-monthly-budget-help"}
                 placeholder="예: 500,000…"
                 className="w-full h-11 border border-hairline bg-white pl-3 pr-9 text-sm text-right tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus:border-brand dark:border-zinc-700 dark:bg-zinc-800"
               />
@@ -199,6 +207,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
             </div>
             <SaveButton state={budgetState} label="월 적립금 저장" testId="settings-save-budget" />
           </div>
+          <IntegerFieldError id="settings-monthly-budget-error" error={budgetError} />
           <SaveMessage state={budgetState} />
         </form>
       </section>
@@ -322,13 +331,13 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   inputMode="numeric"
                   autoComplete="off"
                   value={newPrice}
-                  onChange={(e) => {
-                    const v = e.target.value.replace(/[^0-9]/g, "");
-                    setNewPrice(v ? parseInt(v).toLocaleString() : "");
-                  }}
+                  onChange={(e) => setNewPrice(formatIntegerInput(e.target.value))}
                   placeholder="0"
+                  aria-invalid={newPriceError ? true : undefined}
+                  aria-describedby={newPriceError ? "settings-field-7-error" : undefined}
                   className="w-full h-9 border border-hairline bg-white transition-colors px-3 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
                 />
+                <IntegerFieldError id="settings-field-7-error" error={newPriceError} />
               </div>
             </div>
             <button
@@ -388,6 +397,8 @@ function HoldingSettingCard({
   onUpdate: (id: string, field: string, value: number) => void;
   onDelete: (id: string) => void;
 }) {
+  // 현재가 칸은 입력하는 대로 자동 저장한다 — 정수가 아니면(소수점 등) 저장하지 않고 칸 아래 오류만 보인다
+  const [priceError, setPriceError] = useState<string | null>(null);
   return (
     <div className="flex border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-card transition-shadow hover:shadow-float">
       <div className="flex-1 px-4 py-3 space-y-2">
@@ -432,11 +443,16 @@ function HoldingSettingCard({
               autoComplete="off"
               defaultValue={h.current_price.toLocaleString()}
               onChange={(e) => {
-                const v = parseInt(e.target.value.replace(/[^0-9]/g, "")) || 0;
-                onUpdate(h.id, "current_price", v);
+                const error = integerFieldError("현재가", e.target.value);
+                setPriceError(error);
+                if (error) return;
+                onUpdate(h.id, "current_price", parseIntegerInput(e.target.value) ?? 0);
               }}
+              aria-invalid={priceError ? true : undefined}
+              aria-describedby={priceError ? `holding-${h.id}-price-error` : undefined}
               className="w-full h-8 border border-hairline bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />
+            <IntegerFieldError id={`holding-${h.id}-price-error`} error={priceError} />
           </div>
           <div>
             <label htmlFor={`holding-${h.id}-target`} className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">목표 비중 (%)</label>

@@ -298,3 +298,17 @@ test("추가 뒤 목록 재조회가 늦게 오는 사이 삭제하면, 옛 목�
   await rtl.waitFor(() => assert.ok(rtl.screen.queryByTestId("child-foreign-holding")));
   assert.equal(rtl.screen.queryByLabelText("삼성전자 종목 삭제"), null, "지운 종목이 다시 보이지 않는다");
 });
+
+test("해외 종목 추가 제출 오류: 칸 아래 오류를 상태 줄에 또 쓰지 않고 첫 오류 칸으로 포커스를 옮긴다", async () => {
+  handler = route;
+  rtl.render(React.createElement(form.ForeignHoldingForm, { quoteCode: "AAPL.O", displayName: "애플", onAdded: () => {} }));
+  await rtl.screen.findByTestId("foreign-holding-form");
+  const shares = rtl.screen.getByLabelText(/^보유수량/) as HTMLInputElement;
+  rtl.fireEvent.change(shares, { target: { value: "0.123456789" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "해외 종목 추가" }));
+  const text = document.getElementById("fh-shares-error")?.textContent ?? "";
+  assert.match(text, /소수 8자리/);
+  assert.equal(Array.from(document.querySelectorAll("p")).filter((p) => p.textContent === text).length, 1);
+  assert.equal(document.activeElement, shares);
+  assert.ok(!calls.some((c) => c.method === "POST" && c.url === "/api/holdings"));
+});

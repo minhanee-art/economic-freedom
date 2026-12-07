@@ -111,10 +111,48 @@ export async function createPgTestDb(connectionString: string): Promise<PgTestDb
 export async function applyTestSchema(pool: PgTestPool): Promise<void> {
   const client = await pool.connect();
   try {
-    await bootstrapSchema(client);
+    await bootstrapSchema(client, { to: testSchemaTarget() });
   } finally {
     client.release();
   }
+}
+
+/**
+ * 테스트 스키마를 어디까지 올릴지 — 기본은 마지막 마이그레이션까지. TEST_SCHEMA_TO=NNNN 이면 그 버전까지만 올린다.
+ * 옛 컬럼 정리 PR-4: 앱 코드는 0007(옛 컬럼 삭제) 적용 전·후 어느 쪽에서도 돌아야 하므로, 쓰기 경로 테스트는
+ * scripts/verify-snapshot-db.sh 에서 TEST_SCHEMA_TO=0006 으로 한 번 더 돈다.
+ */
+export function testSchemaTarget(): string | null {
+  const to = process.env.TEST_SCHEMA_TO?.trim();
+  if (!to) return null;
+  if (!/^\d{4}$/.test(to)) throw new Error(`TEST_SCHEMA_TO 는 NNNN 형식이다: ${to}`);
+  return to;
+}
+
+/** 옛 INTEGER(스냅샷은 NUMERIC) 금액·수량 컬럼 16개 [표, 옛 컬럼] — 0007 이 지운다. */
+export const LEGACY_AMOUNT_COLUMNS: readonly (readonly [string, string])[] = [
+  ["holdings", "shares"], ["holdings", "current_price"],
+  ["cost_basis", "total_cost"], ["cost_basis", "total_shares"],
+  ["purchase_records", "total_spent"],
+  ["purchase_items", "quantity"], ["purchase_items", "price_at_purchase"], ["purchase_items", "cost"],
+  ["sell_items", "quantity"], ["sell_items", "price"],
+  ["dividends", "amount"],
+  ["child_holdings", "shares"], ["child_holdings", "avg_price"], ["child_holdings", "current_price"],
+  ["portfolio_value_snapshots", "total_value"], ["portfolio_value_snapshots", "total_cost"],
+];
+
+/**
+ * 옛 컬럼 16개가 모두 있으면 "present"(0007 전), 모두 없으면 "dropped"(0007 뒤). 일부만 있으면 던진다.
+ */
+export async function legacyColumnState(db: PgQueryable): Promise<"present" | "dropped"> {
+  const { rows } = await db.query(
+    `SELECT COUNT(*)::int AS n FROM information_schema.columns
+     WHERE table_schema = 'public' AND (table_name, column_name) IN (${LEGACY_AMOUNT_COLUMNS.map(([t, c]) => `('${t}', '${c}')`).join(", ")})`
+  );
+  const n = Number(rows[0].n);
+  if (n === LEGACY_AMOUNT_COLUMNS.length) return "present";
+  if (n === 0) return "dropped";
+  throw new Error(`옛 컬럼이 일부만 있다(${n}/${LEGACY_AMOUNT_COLUMNS.length})`);
 }
 
 /** 오늘 날짜(KST)를 앱과 같은 방식으로 구한다. */

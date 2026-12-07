@@ -23,7 +23,7 @@
 #   - src/test/migration-0006.db.test.ts  (0006 옛 컬럼 제약·DEFAULT·스냅샷 NOT NULL 해제 — up→down→up→down 뒤 정의가 0005 와 같음, 게이트 G1, down 되채우기·사전 검사 실패 경로, 0006 전에는 PR-3b 원화 쓰기 실패)
 # 테스트마다 스키마를 비운 뒤 테스트가 applyTestSchema(scripts/schema/base.sql + scripts/migrate.mjs up)로 스키마를 만든다.
 # 먼저 `npm run schema:snapshot -- --check`(일회용 postgres:17 컨테이너를 따로 띄운다)로 생성물이 최신인지 본다.
-#   CONTAINER=… PORT=… ./scripts/verify-snapshot-db.sh   (기본 pension-verify-snapshot, 55439)
+#   CONTAINER=… PORT=… PG_IMAGE=… ./scripts/verify-snapshot-db.sh   (기본 pension-verify-snapshot, 55439, postgres:17 — 생성물과 같은 판)
 #   ./scripts/verify-snapshot-db.sh
 set -euo pipefail
 
@@ -46,7 +46,7 @@ docker run -d --rm --name "$CONTAINER" \
   -e POSTGRES_PASSWORD="$DB_PASS" \
   -e POSTGRES_DB="$DB_NAME" \
   -p "127.0.0.1:${PORT}:5432" \
-  postgres:16 >/dev/null
+  "${PG_IMAGE:-postgres:17}" >/dev/null
 
 # 초기화 중의 임시 서버는 소켓만 받는다 — -h 127.0.0.1 로 최종 서버가 뜬 것을 기다린다.
 echo "Postgres 기동 대기 (127.0.0.1:${PORT})"
@@ -77,5 +77,11 @@ run_db_test() {
 
 for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/write-paths.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts src/test/legacy-contamination.db.test.ts src/test/migration-0005.db.test.ts src/test/migration-0006.db.test.ts; do
   run_db_test "$test_file"
+done
+
+# 앱 코드는 0007(옛 컬럼 삭제) 적용 전·후 어느 쪽에서도 돌아야 한다(PR-4 — 병합과 0007 운영 적용은 같은 날, 순서는 무관).
+# 위는 0007 뒤(기본) 스키마다. 쓰기 경로·외화 쓰기·응답 형식 테스트를 0006 뒤(옛 컬럼 있음, NULL 허용) 스키마에서 한 번 더 돈다.
+for test_file in src/test/write-paths.db.test.ts src/test/foreign-write.db.test.ts src/test/multi-currency-schema.db.test.ts; do
+  run_db_test "$test_file" TEST_SCHEMA_TO=0006
 done
 

@@ -7,8 +7,11 @@
 //     옛 컬럼 NULL 로 성공(새 값은 정확)
 //   - down 되채우기: 0006 뒤 원화 옛 값이 NULL·틀린 값이어도 down 뒤 옛 = ROUND(새), 외화 옛 값은 NULL 그대로, updated_at 불변,
 //     값이 같은 행은 건드리지 않는다(xmin 그대로). down 뒤 CHECK 가 다시 원화 행 옛 NULL 을 거절한다
-//   - down 사전 검사 실패 경로: 원화 *_dec 소수(A-3), int4 범위 밖(A-4), 옛 컬럼 없음(0007 흉내) — 멈추면 이력·스키마·행이 그대로
-//   - up 사전 검사 실패 경로: 동기화 트리거·함수가 남아 있음(실제 0005 down 뒤), 옛 컬럼 없음
+//     스냅샷 옛 값은 앱(LEGACY_SCALE 0)과 같은 0자리 표기로 되채우고, 수치가 같은 행(410000.0000)은 건드리지 않는다
+//   - down 은 트리거 실행 모드를 보존한다: 끈 트리거를 원래 모드(O·R·A)로 다시 켜고, 원래 꺼져 있던(D) 트리거는 그대로 둔다
+//   - down 사전 검사 실패 경로: 원화 *_dec 소수(A-3, 원화 행·스냅샷 각각), int4 범위 밖(A-4, 원화 행), 스냅샷 2^53 초과(A-4),
+//     옛 컬럼 없음(0007 흉내) — 원인을 하나씩 따로 넣고, 멈추면 이력·스키마·행이 그대로. 스냅샷 int4 초과(2^53 이하)는 멈추지 않는다
+//   - up 사전 검사 실패 경로: 동기화 트리거·함수가 남아 있음(실제 0005 down 뒤), 옛 컬럼 없음. 다른 스키마의 같은 이름 트리거는 무시
 //   - up·down 본문은 여러 번 실행해도 안전하다. down 은 statement_timeout 30s, lock_timeout 0 이면 3s 를 건다(SET LOCAL)
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
@@ -17,6 +20,7 @@ import test, { after, before, mock } from "node:test";
 
 import { bootstrapSchema } from "../../scripts/schema/bootstrap.mjs";
 import { migrateDown, migrateUp as migrateUpUntyped } from "../../scripts/migrate.mjs";
+import { dual } from "@/lib/dual-write";
 import { authRequest } from "@/test/api-helpers";
 import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
@@ -416,6 +420,9 @@ test("0006 뒤 원화 행 옛 컬럼 NULL·DEFAULT 없음, down 은 옛 = ROUND(
   await q("UPDATE dividends SET amount = NULL WHERE currency_code = mc_legacy_currency_code()");
   await q("UPDATE child_holdings SET shares = NULL, avg_price = 0, current_price = NULL WHERE currency_code = mc_legacy_currency_code()");
   await q("UPDATE portfolio_value_snapshots SET total_value = NULL, total_cost = 1 WHERE snapshot_date = '2026-12-01'");
+  // 수치는 같고 표기만 다른 스냅샷(410000.0000) — 건너뛰기 조건은 수치 비교라 이 행은 건드리지 않는다
+  await q("UPDATE portfolio_value_snapshots SET total_value = total_value_dec WHERE snapshot_date = '2026-12-02'");
+  assert.equal(String((await q("SELECT total_value::text AS v FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-02'"))[0].v), "410000.0000");
   const dirty = await mismatches();
   assert.deepEqual(dirty, {
     holdings: 2, cost_basis: 1, purchase_records: 1, purchase_items: 1, sell_items: 1, dividends: 1, child_holdings: 1,
@@ -423,6 +430,7 @@ test("0006 뒤 원화 행 옛 컬럼 NULL·DEFAULT 없음, down 은 옛 = ROUND(
   }, "오염 확인");
   const stamps = await updatedAts();
   const untouched = String((await q("SELECT xmin::text AS x FROM holdings WHERE code = 'K0006B'"))[0].x);
+  const untouchedSnapshot = String((await q("SELECT xmin::text AS x FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-02'"))[0].x);
 
   await migrateDown(client, "0006", { log: silent });
 
@@ -431,6 +439,21 @@ test("0006 뒤 원화 행 옛 컬럼 NULL·DEFAULT 없음, down 은 옛 = ROUND(
   assert.equal(await foreignLegacyNotNull(), 0, "외화 행 옛 값은 NULL 그대로");
   assert.deepEqual(await updatedAts(), stamps, "updated_at 은 바뀌지 않는다");
   assert.equal(String((await q("SELECT xmin::text AS x FROM holdings WHERE code = 'K0006B'"))[0].x), untouched, "값이 같은 행은 갱신하지 않는다");
+  // 스냅샷 옛 값 표기: 되채운 행은 앱(portfolio-returns.ts — dual(x).legacy, LEGACY_SCALE 0)이 쓰는 표기와 같다
+  const snapshots = await q(
+    "SELECT snapshot_date::text AS d, total_value::text AS tv, total_cost::text AS tc, total_value_dec::text AS tvd, total_cost_dec::text AS tcd FROM portfolio_value_snapshots ORDER BY 1"
+  );
+  for (const r of snapshots.filter((x) => x.d !== "2026-12-02")) {
+    assert.deepEqual([r.tv, r.tc], [String(dual(String(r.tvd)).legacy), String(dual(String(r.tcd)).legacy)], `${r.d} 스냅샷 옛 값 0자리 표기`);
+  }
+  assert.deepEqual(snapshots.map((r) => [r.d, r.tv, r.tc]), [
+    ["2026-12-01", "400000", "390000"], ["2026-12-02", "410000.0000", "390000"], ["2026-12-03", "420000", "395000"],
+  ]);
+  assert.equal(
+    String((await q("SELECT xmin::text AS x FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-02'"))[0].x),
+    untouchedSnapshot,
+    "수치가 같은 스냅샷(410000.0000 = 410000)은 건드리지 않는다"
+  );
   const decAfter = await decChecksums();
   for (const t of TABLES) {
     if (t === "holdings" || t === "portfolio_value_snapshots") continue; // 새 행을 넣은 표
@@ -464,59 +487,130 @@ test("0006 뒤 원화 행 옛 컬럼 NULL·DEFAULT 없음, down 은 옛 = ROUND(
   );
   await q("DELETE FROM holdings WHERE code IN ('X2', 'K0006N')");
   await q("DELETE FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-03'");
+  await q("UPDATE portfolio_value_snapshots SET total_value = 410000 WHERE snapshot_date = '2026-12-02'");
   await migrateUp(client, { log: silent });
 });
 
-test("down 사전 검사: 원화 *_dec 소수(A-3)·int4 범위 밖(A-4)이면 멈추고 이력·스키마·행을 바꾸지 않는다", { skip }, async () => {
+test("down 은 트리거 실행 모드를 보존한다 — 켜진 트리거(O·R·A)는 되채우는 동안 끄고 원래 모드로 켜며, 꺼져 있던(D) 트리거는 그대로 둔다", { skip }, async () => {
   assert.equal(await lastVersion(), "0006");
-  const restore = {
-    holdings: String((await q("SELECT shares_dec::text AS v FROM holdings WHERE code = 'K0006'"))[0].v),
-    dividends: String((await q("SELECT amount_dec::text AS v FROM dividends WHERE currency_code = mc_legacy_currency_code()"))[0].v),
-  };
+  // 실행되면 down 을 실패시키는 트리거 — 되채우는 동안 꺼져 있지 않으면(ALWAYS 는 일반 세션에서도 실행된다) down 이 멈춘다
+  await q(`CREATE FUNCTION m0006_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'm0006 트리거 실행: %', TG_NAME; END $$`);
+  const created = [
+    ["holdings", "trg_m0006_replica", "REPLICA"],
+    ["holdings", "trg_m0006_always", "ALWAYS"],
+    ["dividends", "trg_m0006_always_div", "ALWAYS"],
+    ["holdings", "trg_m0006_off", null],
+  ] as const;
+  try {
+    for (const [table, name, mode] of created) {
+      await q(`CREATE TRIGGER ${name} BEFORE UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION m0006_fail()`);
+      await q(mode ? `ALTER TABLE ${table} ENABLE ${mode} TRIGGER ${name}` : `ALTER TABLE ${table} DISABLE TRIGGER ${name}`);
+    }
+    const modes = async () =>
+      Object.fromEntries(
+        (await q(
+          `SELECT tgname, tgenabled::text AS m FROM pg_trigger WHERE NOT tgisinternal
+             AND (tgname LIKE 'trg\\_m0006\\_%' OR tgname LIKE 'trg\\_%\\_updated\\_at') AND tgrelid::regclass::text <> 'instruments' ORDER BY 1`
+        )).map((r) => [String(r.tgname), String(r.m)])
+      );
+    const before = await modes();
+    assert.deepEqual(before, {
+      trg_child_holdings_updated_at: "O", trg_cost_basis_updated_at: "O", trg_holdings_updated_at: "O",
+      trg_m0006_always: "A", trg_m0006_always_div: "A", trg_m0006_off: "D", trg_m0006_replica: "R",
+    });
+    // 되채울 행을 만든다(트리거를 끈 채 — ALWAYS 트리거가 UPDATE 를 막으므로)
+    await q("ALTER TABLE holdings DISABLE TRIGGER USER");
+    await q("ALTER TABLE dividends DISABLE TRIGGER USER");
+    await q("UPDATE holdings SET shares = NULL WHERE code = 'K0006'");
+    await q("UPDATE dividends SET amount = NULL WHERE currency_code = mc_legacy_currency_code()");
+    // 원래 모드로 되돌린다
+    for (const [table, name, mode] of created) {
+      await q(mode ? `ALTER TABLE ${table} ENABLE ${mode} TRIGGER ${name}` : `ALTER TABLE ${table} DISABLE TRIGGER ${name}`);
+    }
+    await q("ALTER TABLE holdings ENABLE TRIGGER trg_holdings_updated_at");
+    assert.deepEqual(await modes(), before, "준비 뒤 모드 그대로");
+    assert.equal((await mismatches()).holdings, 1);
+
+    await migrateDown(client, "0006", { log: silent });
+    assert.deepEqual(await mismatches(), ZERO, "되채움(트리거가 실행됐다면 down 이 멈췄다)");
+    assert.deepEqual(await modes(), before, "down 뒤 모드 그대로: O·R·A 는 원래 모드, D 는 꺼진 채");
+  } finally {
+    for (const [table, name] of created) await q(`DROP TRIGGER IF EXISTS ${name} ON ${table}`);
+    await q("DROP FUNCTION IF EXISTS m0006_fail()");
+  }
+  if ((await lastVersion()) === "0005") await migrateUp(client, { log: silent });
+  assert.equal(await lastVersion(), "0006");
+});
+
+test("down 사전 검사: 원인을 하나씩 — 원화 *_dec 소수(A-3), 스냅샷 소수(A-3), 원화 int4 초과(A-4), 스냅샷 2^53 초과(A-4)면 멈추고 이력·스키마·행을 바꾸지 않는다", { skip }, async () => {
+  assert.equal(await lastVersion(), "0006");
   const expectUnchanged = async (label: string, rows: Record<string, string>) => {
     assert.equal(await lastVersion(), "0006", `${label}: 이력 그대로`);
     await assertUnmaintained(`${label}: 스키마 그대로`);
     assert.deepEqual(await rowChecksums(), rows, `${label}: 행 그대로`);
   };
-  try {
-    // A-3: 원화 행 *_dec 소수(외화 행 소수는 세지 않는다 — 시드의 USD 행은 모두 소수다)
-    await q("UPDATE holdings SET shares_dec = 3.5 WHERE code = 'K0006'");
-    await q("UPDATE portfolio_value_snapshots SET total_cost_dec = 390000.5 WHERE snapshot_date = '2026-12-02'");
-    let rows = await rowChecksums();
-    await assert.rejects(migrateDown(client, "0006", { log: silent }), (error: Error) => {
-      assert.match(error.message, /0006 down 을 멈춤: 옛 INTEGER 로 옮길 수 없는 원화 값 — 소수\(A-3\) 2행 \(holdings 1행, snapshots 1행\), 범위 밖\(A-4\) 0행/);
-      return true;
-    });
-    await expectUnchanged("A-3", rows);
-    // 힌트(실행기 메시지에는 빠진다)는 본문을 직접 돌려 확인한다
-    await inRolledBackTx(async () => {
-      await assert.rejects(client.query(DOWN), (error: Error & { hint?: string }) => {
-        assert.match(String(error.hint), /0006 상태\(PR-1 이후 코드\)에 머무릅니다\(계획 D14\)/);
+  // [이름, 오염 SQL, 되돌림 SQL, 기대 메시지] — 사례마다 다른 값은 모두 정상이다(앞 사례를 되돌린 뒤 다음 사례)
+  const cases: [string, string, string, RegExp][] = [
+    [
+      "A-3 원화 행 소수(외화 행 소수는 세지 않는다 — 시드의 USD 행은 모두 소수다)",
+      "UPDATE holdings SET shares_dec = 3.5 WHERE code = 'K0006'",
+      "UPDATE holdings SET shares_dec = 3 WHERE code = 'K0006'",
+      /0006 down 을 멈춤: 옛 INTEGER 로 옮길 수 없는 원화 값 — 소수\(A-3\) 1행 \(holdings 1행\), 범위 밖\(A-4\) 0행$/,
+    ],
+    [
+      "A-3 스냅샷만 소수",
+      "UPDATE portfolio_value_snapshots SET total_cost_dec = 390000.5 WHERE snapshot_date = '2026-12-02'",
+      "UPDATE portfolio_value_snapshots SET total_cost_dec = 390000 WHERE snapshot_date = '2026-12-02'",
+      /0006 down 을 멈춤: 옛 INTEGER 로 옮길 수 없는 원화 값 — 소수\(A-3\) 1행 \(snapshots 1행\), 범위 밖\(A-4\) 0행$/,
+    ],
+    [
+      "A-4 원화 행 int4 초과(정수지만 옛 INTEGER 에 담을 수 없다)",
+      "UPDATE dividends SET amount_dec = 3000000000 WHERE currency_code = mc_legacy_currency_code()",
+      "UPDATE dividends SET amount_dec = 150 WHERE currency_code = mc_legacy_currency_code()",
+      /0006 down 을 멈춤: 옛 INTEGER 로 옮길 수 없는 원화 값 — 소수\(A-3\) 0행, 범위 밖\(A-4\) 1행 \(dividends 1행\)$/,
+    ],
+    [
+      "A-4 스냅샷만 2^53 초과",
+      "UPDATE portfolio_value_snapshots SET total_value_dec = 9007199254740992 WHERE snapshot_date = '2026-12-02'",
+      "UPDATE portfolio_value_snapshots SET total_value_dec = 410000 WHERE snapshot_date = '2026-12-02'",
+      /0006 down 을 멈춤: 옛 INTEGER 로 옮길 수 없는 원화 값 — 소수\(A-3\) 0행, 범위 밖\(A-4\) 1행 \(snapshots_over_2\^53 1행\)$/,
+    ],
+  ];
+  for (const [label, dirty, restore, message] of cases) {
+    await q(dirty);
+    try {
+      const rows = await rowChecksums();
+      await assert.rejects(migrateDown(client, "0006", { log: silent }), (error: Error) => {
+        assert.match(error.message, message, label);
         return true;
       });
-    });
-    await q(`UPDATE holdings SET shares_dec = ${restore.holdings} WHERE code = 'K0006'`);
-    await q("UPDATE portfolio_value_snapshots SET total_cost_dec = 390000 WHERE snapshot_date = '2026-12-02'");
-
-    // A-4: int4 범위 밖(정수지만 옛 INTEGER 에 담을 수 없다). 스냅샷은 2^53 을 넘을 때만 센다.
-    await q("UPDATE dividends SET amount_dec = 3000000000 WHERE currency_code = mc_legacy_currency_code()");
-    await q("UPDATE portfolio_value_snapshots SET total_value_dec = 3000000000 WHERE snapshot_date = '2026-12-02'");
-    rows = await rowChecksums();
-    await assert.rejects(
-      migrateDown(client, "0006", { log: silent }),
-      /0006 down 을 멈춤: 옛 INTEGER 로 옮길 수 없는 원화 값 — 소수\(A-3\) 0행, 범위 밖\(A-4\) 1행 \(dividends 1행\)/
-    );
-    await expectUnchanged("A-4", rows);
-  } finally {
-    await q(`UPDATE holdings SET shares_dec = ${restore.holdings} WHERE code = 'K0006'`);
-    await q(`UPDATE dividends SET amount_dec = ${restore.dividends} WHERE currency_code = mc_legacy_currency_code()`);
-    await q("UPDATE portfolio_value_snapshots SET total_value_dec = 410000, total_cost_dec = 390000 WHERE snapshot_date = '2026-12-02'");
+      await expectUnchanged(label, rows);
+      // 힌트(실행기 메시지에는 빠진다)는 본문을 직접 돌려 확인한다
+      await inRolledBackTx(async () => {
+        await assert.rejects(client.query(DOWN), (error: Error & { hint?: string }) => {
+          assert.match(String(error.hint), /0006 상태\(PR-1 이후 코드\)에 머무릅니다\(계획 D14\)/, label);
+          return true;
+        });
+      });
+    } finally {
+      await q(restore);
+    }
   }
-  // 고친 뒤에는 되돌릴 수 있다
-  await migrateDown(client, "0006", { log: silent });
-  assert.deepEqual(await definitions(), baseline);
-  assert.deepEqual(await mismatches(), ZERO);
-  await migrateUp(client, { log: silent });
+  assert.deepEqual(await mismatches(), ZERO, "되돌린 뒤 원화 옛 = ROUND(새)");
+
+  // 스냅샷은 int4 를 넘어도(2^53 이하) 멈추지 않는다 — 옛 컬럼이 NUMERIC 이다. 0자리 표기로 되채운다.
+  await q("UPDATE portfolio_value_snapshots SET total_value_dec = 3000000000 WHERE snapshot_date = '2026-12-02'");
+  try {
+    await migrateDown(client, "0006", { log: silent });
+    assert.deepEqual(await definitions(), baseline);
+    assert.deepEqual(await mismatches(), ZERO);
+    const [snap] = await q("SELECT total_value::text AS v FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-02'");
+    assert.equal(snap.v, String(dual("3000000000").legacy), "앱과 같은 0자리 표기(3000000000)");
+    await migrateUp(client, { log: silent });
+  } finally {
+    await q("UPDATE portfolio_value_snapshots SET total_value_dec = 410000, total_value = 410000 WHERE snapshot_date = '2026-12-02'");
+  }
+  assert.equal(await lastVersion(), "0006");
 });
 
 test("down 사전 검사: 옛 컬럼이 없으면(0007 흉내) 멈춘다", { skip }, async () => {
@@ -550,6 +644,15 @@ test("up 사전 검사: 동기화 트리거·함수가 남아 있으면(실제 0
     await migrateUp(client, { log: silent });
   }
   assert.equal(await lastVersion(), "0006");
+  // 트리거 검사는 public 의 대상 8개 표만 본다 — 다른 스키마에 같은 이름의 트리거가 남아 있어도 막지 않는다
+  await inRolledBackTx(async () => {
+    await client.query("CREATE SCHEMA m0006_archive");
+    await client.query("CREATE TABLE m0006_archive.holdings (id int)");
+    await client.query("CREATE FUNCTION m0006_archive.noop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$");
+    await client.query("CREATE TRIGGER trg_mc_sync_holdings BEFORE UPDATE ON m0006_archive.holdings FOR EACH ROW EXECUTE FUNCTION m0006_archive.noop()");
+    await client.query(UP);
+    await assertUnmaintained("다른 스키마의 trg_mc_sync_* 는 무시");
+  });
   await inRolledBackTx(async () => {
     await client.query("ALTER TABLE sell_items DROP COLUMN price");
     await assert.rejects(client.query(UP), /0006 사전 검사 실패: 옛 컬럼 sell_items\.price 없음/);

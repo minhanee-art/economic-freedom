@@ -177,7 +177,8 @@ test("POST: 매도는 수량 검사·매도기록·보유 갱신·원가 차감�
   assert.match(statement.query, /WHERE ok\.ok/);
   assert.doesNotMatch(statement.query, /GREATEST\(0, h\.shares/, "보유 수량을 0에서 조용히 멈추지 않는다");
   // 옛 컬럼을 읽지 않는다: 매도 가능 판정·원가 행 필터는 새 컬럼, 옛 컬럼에는 새 값의 L(e)를 쓴다
-  assert.match(statement.query, /WHERE held\.shares_dec >= \?::numeric/);
+  // 외화 보유는 SQL 자체가 거절한다(통화 조회가 실패해도 원화 매도 SQL 을 통과하지 못한다)
+  assert.match(statement.query, /WHERE held\.currency_code = mc_legacy_currency_code\(\) AND held\.shares_dec >= \?::numeric/);
   assert.match(statement.query, /AND cost_basis\.total_shares_dec > 0/);
   assert.match(
     statement.query,

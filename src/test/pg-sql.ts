@@ -60,7 +60,7 @@ export async function createPgTestDb(connectionString: string): Promise<PgTestDb
 
   // Neon의 sql``처럼 await(then) 될 때 실행되는 지연 쿼리 — transaction([...])이 같은 연결에서 순서대로,
   // BEGIN/COMMIT 안에서 실행할 수 있게 한다 (즉시 실행하면 풀의 다른 연결에서 병렬로 돌아 원자성이 깨진다).
-  // Neon 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣으면 그 자리에 조각의 SQL 을 이어 붙인다(src/lib/legacy-contract.ts).
+  // Neon 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣으면 그 자리에 조각의 SQL 을 이어 붙인다.
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const flat = flattenSql({ strings, values });
     const text = flat.text;

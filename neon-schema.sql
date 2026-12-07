@@ -1503,7 +1503,7 @@ INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VA
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0003', 'legacy_columns_nullable', '3d2ac9f0d3b344b2cadc91f7aee27fa4975458f142c5f56b519266b353b36f5a', '597d61fe5369d8f124b43082a009e141b4b38c07fcbb68e409e64c52cc13a026') ON CONFLICT DO NOTHING;
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0004', 'trade_fx_cost_and_value_fx_missing', 'd7b30142d98a4744ffaa8f2f457a65138d2ae5a5bd7431a5ba627ba838d7a82b', '0a7f10f1846d8e89c5b8568a3252c4e625c6607d271ae006d25e9cdde7122c94') ON CONFLICT DO NOTHING;
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0005', 'drop_legacy_sync_triggers', '7d0feb5c0cabf5579139873d686df8a38f771ff38328a129895ee0cdbd8575fd', 'b557ea95a26df7bc86efb5ba260aec9a2f0096050609f1ea4b5edc3da4ca1712') ON CONFLICT DO NOTHING;
-INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0006', 'legacy_columns_unmaintained', '46091528ff6f089cee1686e8109d06bfa39389a434dcf49f7240e62602b2e8f3', '8d0e15fcdb7659395d2559e35d7fdec71967f9a30847ac64c16db887f7f24dfc') ON CONFLICT DO NOTHING;
+INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0006', 'legacy_columns_unmaintained', '9900cd24e7e2c1ee7654a384ccc83c35907fff173b965571fc90dcb6c9cf9d51', '4cc220c27674f2fda9fb38c66b1898d121e8e1898522a7caad840267dde0e1b9') ON CONFLICT DO NOTHING;
 
 -- pg_dump 머리의 세션 설정(search_path 등)을 되돌린다 — 같은 연결로 이어서 쿼리하는 경우를 위해.
 RESET ALL;

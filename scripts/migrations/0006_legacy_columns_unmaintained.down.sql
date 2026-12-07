@@ -11,13 +11,18 @@
 --      값을 읽게 된다. 이 경우 0006 상태(PR-1 코드)에 머문다(계획 D14).
 --
 -- 하는 일
---   3) 8개 표의 사용자 트리거(지금은 trg_{holdings,cost_basis,child_holdings}_updated_at)를 잠시 끄고, 원화 행의 옛 값이
---      ROUND(새)와 다른 행만 옛 값 = ROUND(새)로 채운다. 스냅샷은 total_value = total_value_dec, total_cost = total_cost_dec
---      (통화로 거르지 않는다 — 부록 A-2 와 같다). 그 뒤 끈 트리거만 다시 켠다. updated_at 은 바뀌지 않는다.
+--   3) 8개 표의 켜져 있는 사용자 트리거(지금은 trg_{holdings,cost_basis,child_holdings}_updated_at)를 잠시 끄고, 원화 행의
+--      옛 값이 ROUND(새)와 다른 행만 옛 값 = ROUND(새)로 채운다. 스냅샷은 total_value = ROUND(total_value_dec),
+--      total_cost = ROUND(total_cost_dec)(통화로 거르지 않는다 — 부록 A-2 와 같다). 스냅샷 옛 컬럼은 NUMERIC 이지만 0006 전
+--      앱(portfolio-returns.ts, LEGACY_SCALE 0)은 소수 0자리로 썼으므로 같은 표기(1234567, 1234567.0000 이 아님)로 되돌린다
+--      — 사전 검사 2)가 소수를 막으므로 값 손실은 없다. 수치가 이미 같은 행은 건드리지 않는다.
+--      그 뒤 끈 트리거만 원래 실행 모드(O 일반·R REPLICA·A ALWAYS)로 다시 켠다. 원래 꺼져 있던(D) 트리거는 그대로다.
+--      updated_at 은 바뀌지 않는다.
 --   4) DEFAULT 0(10개), CHECK *_legacy_values_present 7개(0003 과 같은 식), 스냅샷 옛 컬럼 2개 NOT NULL 을 되살린다.
 --
 -- 검사와 되채우기·제약 복원 사이에 쓰기가 끼어들지 않도록 8개 표에 쓰기 잠금(SHARE ROW EXCLUSIVE — ALTER TABLE …
--- DISABLE TRIGGER 와 같은 수준)을 먼저 잡는다. 잠금은 트랜잭션이 끝날 때까지 유지되므로 이 파일은 반드시 한 트랜잭션으로
+-- DISABLE TRIGGER 와 같은 수준)을 먼저 잡는다. 뒤의 DEFAULT·NOT NULL·CHECK 변경은 그 표의 잠금을 ACCESS EXCLUSIVE 로
+-- 올리므로, 그때부터 트랜잭션이 끝날 때까지는 읽기도 기다린다(운영 규모에서는 1초 안, 계획 §6-2). 잠금은 트랜잭션이 끝날 때까지 유지되므로 이 파일은 반드시 한 트랜잭션으로
 -- 실행한다(scripts/migrate.mjs, 또는 psql -1).
 -- 시간 제한(계획 §6-2): statement_timeout 30s 를 SET LOCAL 로 건다(트랜잭션이 끝나면 풀린다). lock_timeout 이 없으면
 -- (직접 실행) 3s 를 건다 — 도구는 --lock-timeout 값(기본 3s)을 이미 걸어 둔다. 시간 안에 잠금을 못 잡거나 문장이 끝나지
@@ -126,10 +131,11 @@ DECLARE
   tg RECORD;
   rels TEXT[] := ARRAY[]::TEXT[];
   names TEXT[] := ARRAY[]::TEXT[];
+  modes TEXT[] := ARRAY[]::TEXT[];
   i INT;
 BEGIN
   FOR tg IN
-    SELECT c.relname, t.tgname FROM pg_trigger t
+    SELECT c.relname, t.tgname, t.tgenabled::text AS mode FROM pg_trigger t
       JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace ns ON ns.oid = c.relnamespace
     WHERE ns.nspname = 'public' AND NOT t.tgisinternal AND t.tgenabled <> 'D'
       AND c.relname IN ('holdings', 'cost_basis', 'purchase_records', 'purchase_items', 'sell_items', 'dividends',
@@ -139,6 +145,7 @@ BEGIN
     EXECUTE format('ALTER TABLE %I DISABLE TRIGGER %I', tg.relname, tg.tgname);
     rels := rels || tg.relname::text;
     names := names || tg.tgname::text;
+    modes := modes || tg.mode;
   END LOOP;
 
   UPDATE holdings SET shares = ROUND(shares_dec)::int, current_price = ROUND(current_price_dec)::int
@@ -164,12 +171,14 @@ BEGIN
     WHERE currency_code = mc_legacy_currency_code()
       AND (shares IS DISTINCT FROM ROUND(shares_dec) OR avg_price IS DISTINCT FROM ROUND(avg_price_dec)
            OR current_price IS DISTINCT FROM ROUND(current_price_dec));
-  UPDATE portfolio_value_snapshots SET total_value = total_value_dec, total_cost = total_cost_dec
-    WHERE total_value IS DISTINCT FROM total_value_dec OR total_cost IS DISTINCT FROM total_cost_dec;
+  -- 0자리 표기(ROUND 결과 numeric 의 scale 0). 비교는 수치로 한다 — 410000 과 410000.0000 은 같아서 건드리지 않는다.
+  UPDATE portfolio_value_snapshots SET total_value = ROUND(total_value_dec), total_cost = ROUND(total_cost_dec)
+    WHERE total_value IS DISTINCT FROM ROUND(total_value_dec) OR total_cost IS DISTINCT FROM ROUND(total_cost_dec);
 
-  -- 끈 트리거만 다시 켠다(원래 꺼져 있던 트리거는 그대로 둔다)
+  -- 끈 트리거만 원래 실행 모드로 다시 켠다(원래 꺼져 있던 트리거는 그대로 둔다)
   FOR i IN 1 .. coalesce(array_length(rels, 1), 0) LOOP
-    EXECUTE format('ALTER TABLE %I ENABLE TRIGGER %I', rels[i], names[i]);
+    EXECUTE format('ALTER TABLE %I ENABLE %s TRIGGER %I', rels[i],
+      CASE modes[i] WHEN 'R' THEN 'REPLICA' WHEN 'A' THEN 'ALWAYS' ELSE '' END, names[i]);
   END LOOP;
 END $$;
 

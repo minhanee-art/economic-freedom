@@ -40,7 +40,13 @@ DECLARE
   problems TEXT[] := ARRAY[]::TEXT[];
   n INT;
 BEGIN
-  SELECT COUNT(*) INTO n FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'trg\_mc\_sync\_%';
+  -- 0005 가 지우는 트리거는 public 의 대상 8개 표에만 있다(함수·컬럼 검사와 같이 public 으로 한정 — 다른 스키마의 같은 이름은 보지 않는다)
+  SELECT COUNT(*) INTO n FROM pg_trigger t
+    WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\_mc\_sync\_%'
+      AND t.tgrelid IN (
+        SELECT to_regclass(format('public.%I', x)) FROM unnest(ARRAY['holdings', 'cost_basis', 'purchase_records', 'purchase_items',
+          'sell_items', 'dividends', 'child_holdings', 'portfolio_value_snapshots']) AS x
+      );
   IF n > 0 THEN
     problems := problems || format('동기화 트리거 trg_mc_sync_* %s개 남음(0005 필요)', n);
   END IF;

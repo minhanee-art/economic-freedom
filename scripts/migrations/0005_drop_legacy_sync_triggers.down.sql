@@ -7,8 +7,20 @@
 --      트리거는 "옛 컬럼이 바뀌면 새 컬럼을 옛 값으로 맞추는" 방향이라, 어긋난 옛 값이 있는 채로 되살리면 다음 옛 방식
 --      쓰기 때 틀린 옛 값이 새 값을 덮을 수 있다. D8 절차(새 값 기준, 옛 값 = ROUND(새))로 맞춘 뒤 다시 실행한다.
 -- 검사와 트리거 생성 사이에 쓰기가 끼어들지 않도록 8개 표에 쓰기 잠금(SHARE ROW EXCLUSIVE — CREATE TRIGGER 와 같은
--- 수준)을 먼저 잡는다. 실행기의 lock_timeout 안에 못 잡으면 전부 되돌린다.
+-- 수준)을 먼저 잡는다. 잠금은 트랜잭션이 끝날 때까지 유지되므로 이 파일은 반드시 한 트랜잭션으로 실행한다
+-- (scripts/migrate.mjs, 또는 psql -1).
+-- 시간 제한(계획 §6-2): statement_timeout 30s 를 SET LOCAL 로 건다(트랜잭션이 끝나면 풀린다). lock_timeout 이 없으면
+-- (직접 실행) 3s 를 건다 — 도구는 --lock-timeout 값(기본 3s)을 이미 걸어 둔다. 시간 안에 잠금을 못 잡거나 문장이 끝나지
+-- 않으면 아무것도 바꾸지 않고 실패한다(도구는 잠금 시간 초과 때 종료 코드 3).
 -- 여러 번 실행해도 안전하다(CREATE OR REPLACE).
+
+SET LOCAL statement_timeout = '30s';
+DO $$
+BEGIN
+  IF current_setting('lock_timeout') = '0' THEN
+    PERFORM set_config('lock_timeout', '3s', true);
+  END IF;
+END $$;
 
 LOCK TABLE holdings, cost_basis, purchase_records, purchase_items, sell_items, dividends, child_holdings,
   portfolio_value_snapshots IN SHARE ROW EXCLUSIVE MODE;

@@ -5,6 +5,7 @@
 //   - down 사전 검사 실패 경로: 원화 행 옛 ≠ 새 가 있으면 멈추고(힌트에 D8 절차), 0006 흉내(CHECK 없음)·0007 흉내(옛 컬럼 없음)도 멈춘다
 //     — 멈추면 아무것도 바뀌지 않는다(트리거 0개 그대로, 이력에 0005 그대로)
 //   - up·down 본문은 여러 번 실행해도 안전하다
+//   - down 은 트랜잭션 안에서 statement_timeout 30s(계획 §6-2), lock_timeout 0 이면 3s 를 건다(SET LOCAL — 끝나면 풀린다)
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -170,6 +171,32 @@ test("up 은 원화 불일치를 NOTICE 로 남기고 멈추지 않는다", { sk
     const { notices } = await captureNotices(() => client.query(UP));
     assert.ok(notices.some((m) => /^0005: 원화 행 옛 ≠ 새 불일치 1 행 \(holdings 1, cost_basis 0,/.test(m)), notices.join(" | "));
   });
+});
+
+test("down 은 트랜잭션 안에서 statement_timeout 30s, lock_timeout 이 0(직접 실행)이면 3s 를 걸고, 끝나면 풀린다", { skip }, async () => {
+  const setting = async (name: string) => String((await client.query(`SELECT current_setting('${name}') AS v`)).rows[0].v);
+  const before = { statement: await setting("statement_timeout"), lock: await setting("lock_timeout") };
+  assert.equal(before.statement, "0", "기준: 세션 기본값은 제한 없음");
+  // 직접 실행(lock_timeout 0)
+  await inRolledBackTx(async () => {
+    await client.query("SET LOCAL lock_timeout = 0");
+    await client.query(DOWN);
+    assert.equal(await setting("statement_timeout"), "30s");
+    assert.equal(await setting("lock_timeout"), "3s");
+  });
+  // 실행기처럼 lock_timeout 을 이미 건 경우 그 값을 그대로 둔다
+  await inRolledBackTx(async () => {
+    await client.query("SET LOCAL lock_timeout = '500ms'");
+    await client.query(DOWN);
+    assert.equal(await setting("statement_timeout"), "30s");
+    assert.equal(await setting("lock_timeout"), "500ms");
+  });
+  assert.deepEqual(
+    { statement: await setting("statement_timeout"), lock: await setting("lock_timeout") },
+    before,
+    "SET LOCAL 이라 트랜잭션이 끝나면 풀린다"
+  );
+  assert.deepEqual(await counts(), { triggers: 0, functions: 0 });
 });
 
 test("down 사전 검사: 원화 행 옛 ≠ 새 가 있으면 멈추고 아무것도 바꾸지 않는다(힌트에 D8 절차)", { skip }, async () => {

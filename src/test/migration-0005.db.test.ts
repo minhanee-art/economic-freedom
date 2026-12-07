@@ -130,7 +130,7 @@ test("기준: 0001 만 적용한 상태에 동기화 트리거 8개(활성)와 �
 
 test("up → down → up → down: up 뒤 트리거·함수 0, down 뒤 정의가 0001 과 같다", { skip }, async () => {
   for (const round of [1, 2]) {
-    const { notices } = await captureNotices(() => migrateUp(client, { log: silent }));
+    const { notices } = await captureNotices(() => migrateUp(client, { to: "0005", log: silent }));
     assert.deepEqual(await counts(), { triggers: 0, functions: 0 }, `${round}회차 up 뒤 트리거·함수 0`);
     assert.ok(notices.some((m) => /^0005: 원화 행 옛 ≠ 새 불일치 0 행 \(holdings 0, .*snapshots 0\)$/.test(m)), `${round}회차 NOTICE: ${notices.join(" | ")}`);
     assert.deepEqual((await appliedVersions()).at(-1), "0005");
@@ -148,7 +148,7 @@ test("up → down → up → down: up 뒤 트리거·함수 0, down 뒤 정의�
     const [row] = (await client.query("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE code = 'T0005'")).rows;
     assert.deepEqual(row, { shares_dec: "7.00000000", current_price_dec: "500.000000" });
   });
-  await migrateUp(client, { log: silent });
+  await migrateUp(client, { to: "0005", log: silent });
   assert.deepEqual(await counts(), { triggers: 0, functions: 0 });
 });
 
@@ -230,13 +230,18 @@ test("down 사전 검사: 원화 행 옛 ≠ 새 가 있으면 멈추고 아무�
   // 맞춘 뒤에는 되돌릴 수 있다
   await migrateDown(client, "0005", { log: silent });
   assert.deepEqual(await definitions(), baseline);
-  await migrateUp(client, { log: silent });
+  await migrateUp(client, { to: "0005", log: silent });
 });
 
-test("down 사전 검사: CHECK 가 없거나(0006 흉내) 옛 컬럼이 없으면(0007 흉내) 멈춘다", { skip }, async () => {
+test("down 사전 검사: CHECK 가 없거나(0006 흉내·실제 0006) 옛 컬럼이 없으면(0007 흉내) 멈춘다", { skip }, async () => {
   await inRolledBackTx(async () => {
     await client.query("ALTER TABLE dividends DROP CONSTRAINT dividends_legacy_values_present");
     await assert.rejects(client.query(DOWN), /0005 down 을 멈춤: CHECK dividends_legacy_values_present 없음/);
+  });
+  // 실제 0006 본문을 적용한 상태도 같다(CHECK 7개가 모두 없다)
+  await inRolledBackTx(async () => {
+    await client.query(readFileSync("scripts/migrations/0006_legacy_columns_unmaintained.up.sql", "utf8"));
+    await assert.rejects(client.query(DOWN), /0005 down 을 멈춤: CHECK holdings_legacy_values_present 없음; .*CHECK child_holdings_legacy_values_present 없음/);
   });
   await inRolledBackTx(async () => {
     await client.query("ALTER TABLE child_holdings DROP COLUMN avg_price");

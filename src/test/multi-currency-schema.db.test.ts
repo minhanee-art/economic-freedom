@@ -1,5 +1,6 @@
 // 다중 통화 기반 스키마(scripts/migrations/0001) 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기)를 적용하고
-//   - 옛 코드(실제 API 라우트)가 옛 INTEGER 컬럼만 써도 동기화 트리거가 새 NUMERIC 컬럼을 맞추는지
+//   - 실제 API 라우트가 옛 INTEGER 컬럼과 새 NUMERIC 컬럼을 같은 값으로 쓰는지(0005 뒤 동기화 트리거 없이 이중 기록만으로)
+//   - 동기화 트리거가 없어(0005) 옛 컬럼만 바꾸면 새 컬럼이 따라가지 않는지
 //   - API 응답에 새 컬럼이 섞이지 않는지(응답 형식 그대로)
 //   - 통화 혼합 금지·환율 정규화·예수금 원장 제약
 //   - pg 드라이버가 NUMERIC/BIGINT 를 문자열로 돌려주는지
@@ -99,7 +100,7 @@ test("pg 드라이버는 NUMERIC·BIGINT 를 문자열로, INTEGER 를 숫자로
   assert.equal(row.f, 0.1);
 });
 
-test("옛 API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼이 옛 값을 따라간다", { skip }, async () => {
+test("API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼 = 옛 컬럼(앱의 이중 기록)", { skip }, async () => {
   const holdingId = await createHoldingViaApi("AAPL", 10, 1000, 1200);
 
   let h = await one("SELECT currency_code, shares_dec::text, current_price_dec::text, instrument_id FROM holdings WHERE id = $1", [holdingId]);
@@ -207,13 +208,30 @@ test("배당: API 저장 → amount_dec 같은 값, 세전·세후는 모름, �
   assert.deepEqual(rows, [{ amount: 1700, amount_dec: "1700.0000", ...unknownTax }]);
 });
 
-test("트리거: 새 컬럼을 함께 지정하면 덮어쓰지 않고, 다른 통화 행은 건드리지 않는다", { skip }, async () => {
+test("동기화 트리거 없음(0005): 옛 컬럼만 바꿔도 새 컬럼은 그대로, 새 컬럼을 비우면 원화 행도 NOT NULL 위반", { skip }, async () => {
+  const { n } = await one(
+    "SELECT (SELECT COUNT(*) FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%') + (SELECT COUNT(*) FROM pg_proc WHERE proname LIKE 'mc_sync_%_legacy') AS n"
+  );
+  assert.equal(Number(n), 0);
   const holdingId = await createHoldingViaApi("005930", 10, 50000, 60000);
 
-  // 새 코드가 옛 컬럼과 새 컬럼을 함께 바꾸면 새 값이 남는다
+  // 옛 컬럼과 새 컬럼을 함께 바꾸면 각자 쓴 값이 남는다
   await db.pool.query("UPDATE holdings SET shares = 11, shares_dec = 10.5 WHERE id = $1", [holdingId]);
   let h = await one("SELECT shares_dec::text FROM holdings WHERE id = $1", [holdingId]);
   assert.equal(h.shares_dec, "10.50000000");
+  // 원화 행에서 옛 컬럼만 바꾸면 새 컬럼은 따라가지 않는다(예전에는 트리거가 옛 값으로 맞췄다)
+  await db.pool.query("UPDATE holdings SET shares = 12, current_price = 61000 WHERE id = $1", [holdingId]);
+  h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
+  assert.deepEqual(h, { shares_dec: "10.50000000", current_price_dec: "60000.000000" });
+  // 원화 행도 새 컬럼을 비우면 NOT NULL 위반(예전에는 트리거가 옛 값으로 채웠다)
+  await assert.rejects(
+    db.pool.query(
+      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares)
+       VALUES ($1, $2, 'X0', 'x', '국내주식', '국내ETF', 100, 1)`,
+      [U1, ACC]
+    ),
+    (error: { code?: string }) => error.code === "23502"
+  );
   // INSERT 에서 새 컬럼을 지정하면 그 값이 남는다
   const [{ id: other }] = (
     await db.pool.query(
@@ -225,7 +243,7 @@ test("트리거: 새 컬럼을 함께 지정하면 덮어쓰지 않고, 다른 �
   h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [other]);
   assert.deepEqual(h, { shares_dec: "0.75000000", current_price_dec: "99.500000" });
 
-  // 다른 통화(USD) 행: 옛 컬럼을 바꿔도 새 컬럼은 그대로
+  // 다른 통화(USD) 행도 마찬가지: 옛 컬럼을 바꿔도 새 컬럼은 그대로
   const [{ id: usd }] = (
     await db.pool.query(
       `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, currency_code, current_price_dec, shares_dec)
@@ -237,7 +255,7 @@ test("트리거: 새 컬럼을 함께 지정하면 덮어쓰지 않고, 다른 �
   h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [usd]);
   assert.deepEqual(h, { shares_dec: "0.12345678", current_price_dec: "187.120000" });
 
-  // 다른 통화 행은 새 컬럼을 비우면 NOT NULL 위반(옛 값으로 지어내 채우지 않는다)
+  // 다른 통화 행도 새 컬럼을 비우면 NOT NULL 위반(옛 값으로 지어내 채우지 않는다)
   await assert.rejects(
     db.pool.query(
       `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, currency_code)
@@ -258,10 +276,10 @@ test("한 매수 기록 안 통화 혼합·보유와 다른 통화의 배당은 
     )
   ).rows;
   const [{ id: record }] = (
-    await db.pool.query("INSERT INTO purchase_records (user_id, account_id, total_spent) VALUES ($1, $2, 100) RETURNING id", [U1, ACC])
+    await db.pool.query("INSERT INTO purchase_records (user_id, account_id, total_spent, total_spent_dec) VALUES ($1, $2, 100, 100) RETURNING id", [U1, ACC])
   ).rows;
   await db.pool.query(
-    "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost) VALUES ($1, $2, '069500', 'k', 1, 100, 100)",
+    "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost, quantity_dec, price_dec, amount_dec) VALUES ($1, $2, '069500', 'k', 1, 100, 100, 1, 100, 100)",
     [record, krwHolding]
   );
   const isFkViolation = (error: { code?: string }) => error.code === "23503";
@@ -277,13 +295,13 @@ test("한 매수 기록 안 통화 혼합·보유와 다른 통화의 배당은 
   // 원화로 적은 항목도 USD 보유와는 이어질 수 없다
   await assert.rejects(
     db.pool.query(
-      "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost) VALUES ($1, $2, 'VOO', 'v', 1, 100, 100)",
+      "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost, quantity_dec, price_dec, amount_dec) VALUES ($1, $2, 'VOO', 'v', 1, 100, 100, 1, 100, 100)",
       [record, usdHolding]
     ),
     isFkViolation
   );
   await assert.rejects(
-    db.pool.query("INSERT INTO dividends (user_id, account_id, holding_id, amount) VALUES ($1, $2, $3, 100)", [U1, ACC, usdHolding]),
+    db.pool.query("INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec) VALUES ($1, $2, $3, 100, 100)", [U1, ACC, usdHolding]),
     isFkViolation
   );
   // 매수 기록이 있는 보유 종목의 통화는 바꿀 수 없다
@@ -299,7 +317,8 @@ test("종목 마스터: 보유 통화와 종목 통화가 같아야 하고, 형�
   ).rows;
   await assert.rejects(
     db.pool.query(
-      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, instrument_id) VALUES ($1, $2, 'BRKB', 'b', '해외주식', '해외주식', $3)`,
+      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, instrument_id, shares_dec, current_price_dec)
+       VALUES ($1, $2, 'BRKB', 'b', '해외주식', '해외주식', $3, 0, 0)`,
       [U1, ACC, instrument]
     ),
     (error: { code?: string }) => error.code === "23503"

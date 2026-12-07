@@ -272,10 +272,8 @@ test("환경변수가 켜져 있어도 holdings.shares 가 NOT NULL(0003 없음)
     delete process.env[FLAG];
     assert.equal(await enabled(), false, "ⓑ 플래그 OFF");
 
-    // ⓒ 컬럼 없음(0007 흉내) → 켜짐. 트리거 함수가 NEW.shares 를 참조하므로 트리거를 먼저 지우고, 끝나면 원복한다.
+    // ⓒ 컬럼 없음(0007 흉내) → 켜짐. NEW.shares 를 참조하던 동기화 트리거는 0005 가 지웠으므로 컬럼만 지웠다가 원복한다.
     // holdings 는 이 시점에 비어 있다(beforeEach 가 users 를 지워 CASCADE).
-    const trigger = String((await one("SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'holdings'::regclass AND tgname = 'trg_mc_sync_holdings'")).def);
-    await q("DROP TRIGGER trg_mc_sync_holdings ON holdings");
     await q("ALTER TABLE holdings DROP COLUMN shares");
     try {
       assert.equal(await writes.migration0003Ready(), true, "ⓒ 컬럼 없음(attisdropped)");
@@ -283,7 +281,6 @@ test("환경변수가 켜져 있어도 holdings.shares 가 NOT NULL(0003 없음)
       assert.equal(await enabled(), true, "ⓒ 플래그 ON");
     } finally {
       await q("ALTER TABLE holdings ADD COLUMN shares INTEGER DEFAULT 0");
-      await q(trigger);
     }
   } finally {
     await q(

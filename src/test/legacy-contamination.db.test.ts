@@ -11,8 +11,8 @@
 //      — 앞 경로가 복구한 행을 뒤 경로가 읽어 옛 컬럼 읽기가 숨지 않게(recontaminate)
 //   3) 쓰기 경로마다 그 경로가 건드린 행의 옛 컬럼이 L(새 값) = CASE WHEN abs(ROUND(dec)) <= 2147483647 THEN ROUND(dec)::int END
 //      으로 돌아와 있다(src/lib/legacy-contract.ts)
-// 동기화 트리거(trg_mc_sync_*)는 끈 채로 돌린다 — 켜 두면 옛 값 오염이 새 값으로 복사된다(0001 트리거는 옛→새 방향).
-// 라우트는 풀의 다른 연결에서 실행되므로 일회용 테스트 DB 에서 커밋된 상태로 끄고 끝나면 다시 켠다(dual-write.db.test.ts 와 같다).
+// 0001 동기화 트리거(trg_mc_sync_*, 옛→새 방향)는 0005 가 지웠다 — 남아 있으면 옛 값 오염이 새 값으로 복사된다.
+// 첫 테스트가 트리거·함수가 없음을 확인한다.
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
 import test, { after, before, mock } from "node:test";
@@ -87,28 +87,14 @@ before(async () => {
   onboarding = await import("@/lib/onboarding");
   pnlPage = await import("@/app/dashboard/pnl/page");
   dividendPage = await import("@/app/dashboard/dividend/page");
-  await setSyncTriggers(false);
 });
 
 after(async () => {
   if (previousFlag === undefined) delete process.env.FOREIGN_WRITES_ENABLED;
   else process.env.FOREIGN_WRITES_ENABLED = previousFlag;
   if (!db) return;
-  await setSyncTriggers(true).catch(() => undefined);
   await db.pool.end();
 });
-
-const SYNC_TRIGGERS: [string, string][] = [
-  ["holdings", "trg_mc_sync_holdings"], ["cost_basis", "trg_mc_sync_cost_basis"],
-  ["purchase_records", "trg_mc_sync_purchase_records"], ["purchase_items", "trg_mc_sync_purchase_items"],
-  ["sell_items", "trg_mc_sync_sell_items"], ["dividends", "trg_mc_sync_dividends"],
-  ["child_holdings", "trg_mc_sync_child_holdings"], ["portfolio_value_snapshots", "trg_mc_sync_portfolio_value_snapshots"],
-];
-async function setSyncTriggers(enabled: boolean) {
-  for (const [table, trigger] of SYNC_TRIGGERS) {
-    await db.pool.query(`ALTER TABLE ${table} ${enabled ? "ENABLE" : "DISABLE"} TRIGGER ${trigger}`);
-  }
-}
 
 /** 표마다 옛 컬럼 → 새 컬럼 짝(옛 컬럼 16개) */
 const LEGACY_PAIRS: Record<string, [string, string][]> = {
@@ -244,11 +230,11 @@ async function seed(): Promise<Ids> {
   return { a, b, z, c, recordC: String(recC.recordId), recordB: String(recB.recordId), k1: String(k1.id), d };
 }
 
-/** 동기화 외의 사용자 트리거(updated_at)를 잠시 끈다 — 오염 UPDATE 가 updated_at 을 바꾸지 않게 */
+/** 사용자 트리거(updated_at)를 잠시 끈다 — 오염 UPDATE 가 updated_at 을 바꾸지 않게 */
 async function withUserTriggersOff(run: () => Promise<void>) {
   const triggers = await rowsOf(`
     SELECT tgrelid::regclass::text AS tbl, tgname FROM pg_trigger
-    WHERE NOT tgisinternal AND tgname NOT LIKE 'trg_mc_sync_%'
+    WHERE NOT tgisinternal
       AND tgrelid::regclass::text = ANY($1::text[])
   `, [Object.keys(LEGACY_PAIRS)]);
   for (const t of triggers) await db.pool.query(`ALTER TABLE ${t.tbl} DISABLE TRIGGER ${t.tgname}`);
@@ -627,9 +613,12 @@ function assertSameAsClean(run: Run, clean: Run, label: string) {
 
 let clean: Run | null = null;
 
-test("동기화 트리거 8개가 모두 꺼져 있다", { skip }, async () => {
-  const { n } = await one("SELECT COUNT(*)::int AS n FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%' AND tgenabled = 'D'");
-  assert.equal(n, 8);
+test("동기화 트리거·함수가 없다(0005)", { skip }, async () => {
+  const { triggers, functions } = await one(
+    `SELECT (SELECT COUNT(*)::int FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%') AS triggers,
+            (SELECT COUNT(*)::int FROM pg_proc WHERE proname LIKE 'mc_sync_%_legacy') AS functions`
+  );
+  assert.deepEqual({ triggers, functions }, { triggers: 0, functions: 0 });
 });
 
 test("기준: 오염 없는 실행 — 쓰기 경로마다 옛 컬럼 = L(새 값)", { skip }, async () => {

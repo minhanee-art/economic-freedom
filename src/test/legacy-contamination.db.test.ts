@@ -3,7 +3,8 @@
 // 같은 시드 → (오염) → 같은 쓰기 경로(§3-3 변환표 전부)를 세 번 실행해 비교한다.
 //   - 깨끗한 실행: 오염 없음(기준)
 //   - ⓐ "틀린 비NULL": 0003 제약(*_legacy_values_present)을 그대로 두고 원화 행의 옛 컬럼을 L(새 값)*7+13 으로 바꾼다
-//   - ⓑ "NULL": 테스트 DB 에 0006 상당(CHECK 7개·DEFAULT 0·스냅샷 NOT NULL 해제)을 적용하고 원화 행의 옛 컬럼을 NULL 로 바꾼다
+//     — 깨끗한 실행과 ⓐ 는 실제 0006 down 상태(0006 적용 전 운영과 같은 스키마)에서 돈다
+//   - ⓑ "NULL": 실제 0006(CHECK 7개·DEFAULT 0·스냅샷 NOT NULL 해제)을 실행기로 다시 적용하고 원화 행의 옛 컬럼을 NULL 로 바꾼다
 // 확인
 //   1) 오염 직후 모든 조회(GET API·화면 조회 함수·서버 컴포넌트 props·평가)가 오염 전과 같다
 //   2) 쓰기 경로를 모두 실행한 뒤 응답·조회·*_dec 가 깨끗한 실행과 같다. 오염 실행은 경로마다 실행 직전에 원화 행 전부를
@@ -17,6 +18,7 @@
 import assert from "node:assert/strict";
 import test, { after, before, mock } from "node:test";
 
+import { migrateDown, migrateUp } from "../../scripts/migrate.mjs";
 import { authRequest } from "@/test/api-helpers";
 import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
@@ -68,6 +70,8 @@ before(async () => {
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
   await applyTestSchema(db.pool);
+  // 깨끗한 실행·ⓐ 는 0006 적용 전 스키마(0003 CHECK 7개·DEFAULT 0·스냅샷 NOT NULL)에서 돈다 — 실제 0006 down 으로 만든다
+  await withClient((client) => migrateDown(client, "0006", { log: () => {} }));
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   returns = await import("@/lib/portfolio-returns");
@@ -292,18 +296,28 @@ async function recontaminate(mode: Mode, label: string, targets: Target[]) {
   }
 }
 
-/** 0006 상당 — CHECK 7개, DEFAULT 0, 스냅샷 NOT NULL 해제(행 값은 바꾸지 않는다) */
-async function applyMigration0006Equivalent() {
-  const checks = await rowsOf(`SELECT conrelid::regclass::text AS tbl, conname FROM pg_constraint WHERE conname LIKE '%\\_legacy\\_values\\_present'`);
-  assert.equal(checks.length, 7, "0003 CHECK 7개");
-  for (const c of checks) await db.pool.query(`ALTER TABLE ${c.tbl} DROP CONSTRAINT ${c.conname}`);
-  for (const [table, cols] of [
-    ["holdings", ["shares", "current_price"]], ["cost_basis", ["total_cost", "total_shares"]], ["purchase_records", ["total_spent"]],
-    ["child_holdings", ["shares", "avg_price", "current_price"]], ["portfolio_value_snapshots", ["total_value", "total_cost"]],
-  ] as const) {
-    for (const col of cols) await db.pool.query(`ALTER TABLE ${table} ALTER COLUMN ${col} DROP DEFAULT`);
+/** 연결 하나를 빌려 실행기(scripts/migrate.mjs)를 돌린다 — 실행기는 같은 연결에서 BEGIN/COMMIT 을 연다. */
+async function withClient(run: (client: unknown) => Promise<void>) {
+  const client = await db.pool.connect();
+  try {
+    await run(client);
+  } finally {
+    client.release();
   }
-  await db.pool.query("ALTER TABLE portfolio_value_snapshots ALTER COLUMN total_value DROP NOT NULL, ALTER COLUMN total_cost DROP NOT NULL");
+}
+
+/** 실제 0006 을 실행기로 적용한다(CHECK 7개·DEFAULT 0·스냅샷 NOT NULL 해제, 행 값은 바꾸지 않는다). */
+async function applyMigration0006() {
+  const checks = await rowsOf(`SELECT conname FROM pg_constraint WHERE conname LIKE '%\\_legacy\\_values\\_present'`);
+  assert.equal(checks.length, 7, "0006 전: 0003 CHECK 7개");
+  await withClient((client) => migrateUp(client, { log: () => {} }));
+  const after = await one(
+    `SELECT (SELECT max(version) FROM schema_migrations) AS version,
+            (SELECT COUNT(*)::int FROM pg_constraint WHERE conname LIKE '%\\_legacy\\_values\\_present') AS checks,
+            (SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'portfolio_value_snapshots' AND column_name = 'total_value') AS snapshot_nullable,
+            (SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'holdings' AND column_name = 'shares') AS shares_default`
+  );
+  assert.deepEqual(after, { version: "0006", checks: 0, snapshot_nullable: "YES", shares_default: null }, "0006 적용 뒤");
 }
 
 /** 조회 전부 — API GET, 화면 조회 함수, 서버 컴포넌트 props, 평가, 온보딩 */
@@ -638,9 +652,9 @@ test("ⓐ 틀린 비NULL(0003 제약 유지, 옛 = L(새)*7+13, 경로마다 재
   assertSameAsClean(run, clean!, "ⓐ");
 });
 
-test("ⓑ NULL(0006 상당 적용, 옛 = NULL, 경로마다 재오염): 조회·쓰기 결과가 오염 없는 실행과 같고 옛 컬럼은 L(새 값)으로 돌아온다", { skip }, async () => {
+test("ⓑ NULL(실제 0006 적용, 옛 = NULL, 경로마다 재오염): 조회·쓰기 결과가 오염 없는 실행과 같고 옛 컬럼은 L(새 값)으로 돌아온다", { skip }, async () => {
   assert.ok(clean, "기준 실행이 먼저 돌아야 한다");
-  await applyMigration0006Equivalent();
+  await applyMigration0006();
   const run = await scenario("null");
   assertSameAsClean(run, clean!, "ⓑ");
 });

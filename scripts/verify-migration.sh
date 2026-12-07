@@ -5,7 +5,10 @@
 # ※ 0001~0004 전용으로 고정한 도구다. 실행기 up 은 모두 --to 0004 까지만 적용하고, 빈 DB 비교 대상도
 #   "base.sql + 실행기 up --to 0004"(scripts/schema/bootstrap.mjs)다. 0005 이후(옛 컬럼 정리)는 이 도구가 다루지 않는다
 #   — 옛 INTEGER 컬럼·동기화 트리거가 있다고 가정하는 검사(check.mjs, routes.db.test.ts)가 많다.
-#   그 이후 검증은 별도 도구(scripts/verify-legacy-cleanup/ 가칭)에 둔다.
+#   그 이후 검증은 별도 도구(scripts/verify-legacy-cleanup/)에 둔다.
+#   실행 코드도 고정한다: 실제 API 라우트를 부르는 (마)·(차)의 routes.db.test.ts 는 이 작업 트리가 아니라 ROUTES_REF
+#   (기본 aa70e4a — 옛 컬럼에도 L(새)를 함께 쓰는 PR-1 코드가 든 마지막 main 커밋, 0004 스키마의 0003 CHECK 를 지킨다)를
+#   git archive 로 푼 트리에서, 그 트리의 테스트 파일로 돌린다. 옛 컬럼 쓰기를 뺀 PR-3b 뒤 코드는 0003 CHECK 에 걸리기 때문이다.
 #
 #   ./scripts/verify-migration.sh                  # 일회용 Docker Postgres 로 전 과정 (기본)
 #   ./scripts/verify-migration.sh --readonly-capture <URL> <before.json>
@@ -37,7 +40,7 @@
 #        원화 행의 옛 컬럼 NULL 은 거절되는지, 재실행 안전을 본다. 외화 행이 있으면 down 이 멈추고, 정리하면 down 뒤
 #        스키마가 0003 전과 같고 다시 up 이 된다.
 #   (차) 0004: 행 값이 그대로인지(체크섬), 새 컬럼 3개가 NULL 허용·DEFAULT 없음·기존 행 NULL 인지, 재실행 안전·
-#        빈 DB 에 base.sql + 실행기 up --to 0004 를 돌린 것과 스키마 동일·0004 뒤 실제 라우트(새 코드)를 본다. 새 컬럼에 값이 있으면 down 이
+#        빈 DB 에 base.sql + 실행기 up --to 0004 를 돌린 것과 스키마 동일·0004 뒤 실제 라우트(ROUTES_REF 코드)를 본다. 새 컬럼에 값이 있으면 down 이
 #        멈추고(fx_missing = false 는 통과), --force-discard-new-data 로만 지우며, 정리하면 down 뒤 스키마가 0004 전과 같다.
 #
 # BASE_REF 는 0001 이전 스키마가 있는 커밋이다(0001 이 main 에 병합되었으므로 기본값을 그 직전 커밋으로 고정한다).
@@ -69,6 +72,11 @@ CONTAINER="${CONTAINER:-pension-verify-migration}"
 PORT="${PORT:-55441}"
 # 0001 병합(#97) 직전 main — neon-schema.sql 에 다중 통화 절이 없는 마지막 커밋
 BASE_REF="${BASE_REF:-8a1809867d7bfb9c6af073ac5b8e69e4d9df51ea}"
+# 실제 API 라우트를 부르는 코드의 커밋 — PR-1(#118, 옛 컬럼에 L(새) 함께 쓰기)이 든 마지막 main 커밋(#120 병합, 0006 파일까지 있음).
+# 0004 스키마에서 이 코드의 쓰기는 0003 CHECK 를 지킨다. PR-3b(옛 컬럼 쓰기 제거) 뒤 코드는 0006 이 필요하다.
+ROUTES_REF="${ROUTES_REF:-aa70e4ab6c4d0815a51f5354d4c205f6c256cd08}"
+NODE_MODULES="${NODE_MODULES:-$ROOT/node_modules}"
+[ -d "$NODE_MODULES" ] || NODE_MODULES="$(cd "$ROOT/../.." && pwd)/node_modules" # worktree 는 상위 저장소의 node_modules
 DB_USER="postgres"
 DB_PASS="$(openssl rand -hex 12)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/verify-migration.XXXXXX")"
@@ -91,6 +99,30 @@ step() { echo; echo "■ $*"; }
 git -C "$ROOT" rev-parse --verify --quiet "$BASE_REF^{commit}" >/dev/null || {
   echo "BASE_REF($BASE_REF)를 찾을 수 없습니다. git fetch origin 후 다시 실행하세요." >&2
   exit 1
+}
+git -C "$ROOT" rev-parse --verify --quiet "$ROUTES_REF^{commit}" >/dev/null || {
+  echo "ROUTES_REF($ROUTES_REF)를 찾을 수 없습니다. git fetch origin 후 다시 실행하세요." >&2
+  exit 1
+}
+
+# routes_test <DB 이름> — ROUTES_REF 트리(처음 한 번 푼다)에서 그 트리의 routes.db.test.ts 를 돌린다. 실패하면 멈춘다.
+ROUTES_TREE=""
+routes_test() {
+  if [ -z "$ROUTES_TREE" ]; then
+    ROUTES_TREE="$WORK/routes-tree"
+    mkdir -p "$ROUTES_TREE"
+    git -C "$ROOT" archive "$ROUTES_REF" | tar -x -C "$ROUTES_TREE"
+    cp -al "$NODE_MODULES" "$ROUTES_TREE/node_modules"
+  fi
+  echo "   (실행 코드: ROUTES_REF $(git -C "$ROOT" rev-parse --short "$ROUTES_REF"))"
+  local log="$WORK/routes-$1.log"
+  if ! (cd "$ROUTES_TREE" && TEST_DATABASE_URL="$(url "$1")" node --import tsx --test --experimental-test-module-mocks \
+    --test-reporter=spec scripts/verify-migration/routes.db.test.ts >"$log" 2>&1); then
+    grep -Ev '^\s*$' "$log" | tail -30 >&2
+    echo "  FAIL 실제 API 라우트($1)" >&2
+    exit 1
+  fi
+  grep -Ev '^\s*$' "$log" | tail -8
 }
 
 cleanup
@@ -129,7 +161,7 @@ step "(마) 옛 방식 INSERT/UPDATE 뒤 트리거 (ROLLBACK)"
 node "$CHECK" trigger-test --database-url "$LEGACY_URL"
 node "$CHECK" check --database-url "$LEGACY_URL" --before "$WORK/before.json" --expect applied | tail -1
 echo "-- 적용된 DB 의 사본(routes) — 아래 (사)의 down 거부 검사에 쓴다"
-echo "   (새 코드는 0004 의 새 컬럼을 읽고 쓰므로 실제 API 라우트 호출은 0004 까지 적용한 뒤 (차)에서 한다)"
+echo "   (ROUTES_REF 코드는 0004 의 새 컬럼을 읽고 쓰므로 실제 API 라우트 호출은 0004 까지 적용한 뒤 (차)에서 한다)"
 docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes
 
 step "(바) 두 번 적용"
@@ -259,12 +291,11 @@ echo "-- 0002 up SQL 을 도구 없이 한 번 더 실행(재실행 안전)"
 { echo "SET client_min_messages = warning;"; echo "BEGIN;"; cat "$UP2_SQL"; echo "COMMIT;"; } | psql_db legacy
 check_eq "재실행 뒤에도 배당 체크섬 같음" "$(q "SELECT COUNT(*) || ':' || COALESCE(md5(string_agg(id::text || amount || date || COALESCE(memo, '') || amount_dec, ',' ORDER BY id)), '-') FROM dividends")" "$DIV_SUM_BEFORE"
 echo "-- (빈 DB 와의 스키마 비교는 0004 까지 적용한 뒤 (차)에서 한다)"
-echo "-- 0002 를 적용한 DB 의 사본(routes2)에서 실제 API 라우트 호출(새 코드의 0002 뒤 경로)"
-echo "   (새 코드는 0004 의 새 컬럼을 읽고 쓰므로 사본에만 남은 마이그레이션(0003·0004)을 먼저 적용한다 — 배포 순서와 같다)"
+echo "-- 0002 를 적용한 DB 의 사본(routes2)에서 실제 API 라우트 호출(ROUTES_REF 코드의 0002 뒤 경로)"
+echo "   (ROUTES_REF 코드는 0004 의 새 컬럼을 읽고 쓰므로 사본에만 남은 마이그레이션(0003·0004)을 먼저 적용한다 — 배포 순서와 같다)"
 docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes2
 node "$MIGRATE" up --database-url "$(url routes2)" --to 0004 | tail -1
-(cd "$ROOT" && TEST_DATABASE_URL="$(url routes2)" node --import tsx --test --experimental-test-module-mocks \
-  --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
+routes_test routes2
 docker exec "$CONTAINER" dropdb -U "$DB_USER" routes2
 echo "-- 같은 종목·같은 날 배당이 2건이면 down 이 멈춘다(도구·psql 직접 모두, 아무것도 안 바뀜)"
 DUP_ID="$(q "INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source)
@@ -380,10 +411,9 @@ else
   echo "  FAIL 옛 스키마+마이그레이션과 빈 DB base.sql+up --to 0004 의 스키마가 다르다" >&2
   exit 1
 fi
-echo "-- 0004 를 적용한 DB 의 사본(routes4)에서 실제 API 라우트 호출(새 코드, 기능 플래그 꺼짐)"
+echo "-- 0004 를 적용한 DB 의 사본(routes4)에서 실제 API 라우트 호출(ROUTES_REF 코드, 기능 플래그 꺼짐)"
 docker exec "$CONTAINER" createdb -U "$DB_USER" -T legacy routes4
-(cd "$ROOT" && TEST_DATABASE_URL="$(url routes4)" node --import tsx --test --experimental-test-module-mocks \
-  --test-reporter=spec scripts/verify-migration/routes.db.test.ts 2>&1 | grep -Ev '^\s*$' | tail -8)
+routes_test routes4
 echo "-- 사본(routes4)에서: 검사 전에 쓰기 잠금을 잡는다 — 커밋 전 동시 쓰기(fx_missing = true)가 있으면 기다리다 lock_timeout(종료 3),"
 echo "   그 쓰기가 커밋된 뒤에는 검사가 보고 거부(종료 1). 잠금이 없으면 검사가 0행을 보고 통과한 뒤 DROP 이 커밋을 기다렸다 지웠다."
 docker exec "$CONTAINER" psql -U "$DB_USER" -d routes4 -q -c "BEGIN; UPDATE purchase_records SET fx_missing = true WHERE id = (SELECT id FROM purchase_records ORDER BY id LIMIT 1); SELECT pg_sleep(4); COMMIT;" >/dev/null &

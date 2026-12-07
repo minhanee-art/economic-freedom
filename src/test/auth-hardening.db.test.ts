@@ -81,9 +81,9 @@ async function seedUser(id: string, email: string, passwordHash: string | null) 
     VALUES (${id}, ${"자녀 계좌"}, ${"88888"}, ${1}) RETURNING id
   `;
   await db.sql`
-    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category)
-    VALUES (${id}, ${acc.id}, ${"069500"}, ${"첫 계좌 종목"}, ${"주식"}, ${"국장"}),
-           (${id}, ${acc2.id}, ${"360750"}, ${"둘째 계좌 종목"}, ${"주식"}, ${"미장"})
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares_dec, current_price_dec)
+    VALUES (${id}, ${acc.id}, ${"069500"}, ${"첫 계좌 종목"}, ${"주식"}, ${"국장"}, ${0}, ${0}),
+           (${id}, ${acc2.id}, ${"360750"}, ${"둘째 계좌 종목"}, ${"주식"}, ${"미장"}, ${0}, ${0})
   `;
   return { accountId: String(acc.id), secondAccountId: String(acc2.id) };
 }

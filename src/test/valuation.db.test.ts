@@ -96,12 +96,16 @@ beforeEach(async () => {
   );
   fx.fxRateId = String(rate.id);
 
-  // 원화: 10주 × 10,000원, 원가 90,000원 (옛 컬럼으로 넣고 트리거가 새 컬럼을 채운다)
+  // 원화: 10주 × 10,000원, 원가 90,000원 (앱의 이중 기록처럼 옛·새 컬럼에 같은 값 — 0005 뒤에는 동기화 트리거가 없다)
   [{ id: krwHolding }] = (await q(
-    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct)
-     VALUES ($1, $2, '069500', 'KODEX 200', '주식', '국장', 10000, 10, 50) RETURNING id`, [U1, ACC]
+    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct,
+                           current_price_dec, shares_dec)
+     VALUES ($1, $2, '069500', 'KODEX 200', '주식', '국장', 10000, 10, 50, 10000, 10) RETURNING id`, [U1, ACC]
   )) as { id: string }[];
-  await q("INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares) VALUES ($1, $2, $3, 90000, 10)", [U1, ACC, krwHolding]);
+  await q(
+    "INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares, total_cost_dec, total_shares_dec) VALUES ($1, $2, $3, 90000, 10, 90000, 10)",
+    [U1, ACC, krwHolding]
+  );
   // USD: 2.5주 × $120.25, 원가 $250, 결제액 320,000원(수수료 포함), 거래 당시 환율 원가 317,000원
   [{ id: usdHolding }] = (await q(
     `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct,
@@ -123,7 +127,7 @@ beforeEach(async () => {
      VALUES ($1, $2, $3, 0, 0, 'USD', 90, 1)`, [U1, ACC2, usdNoSettled]
   );
   // 배당: 원화 5,000원 / USD $10 지급일 환율 1290.5 / USD $3 환율 정보 없음(현재 환율로 환산)
-  await q("INSERT INTO dividends (user_id, account_id, holding_id, amount, date) VALUES ($1, $2, $3, 5000, CURRENT_DATE - 10)", [U1, ACC, krwHolding]);
+  await q("INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date) VALUES ($1, $2, $3, 5000, 5000, CURRENT_DATE - 10)", [U1, ACC, krwHolding]);
   await q(
     `INSERT INTO dividends (user_id, account_id, holding_id, amount, date, currency_code, amount_dec, pay_fx_rate)
      VALUES ($1, $2, $3, 0, CURRENT_DATE - 20, 'USD', 10, 1290.5)`, [U1, ACC, usdHolding]

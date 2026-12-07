@@ -52,9 +52,9 @@ beforeEach(async () => {
     INSERT INTO portfolio_accounts (user_id, name, display_order) VALUES (${U1}, ${"내 계좌"}, ${0}) RETURNING id
   `;
   await db.sql`
-    INSERT INTO purchase_records (user_id, account_id, date, total_spent, total_value_after)
-    VALUES (${U1}, ${acc.id}, ${"2025-03-01"}::date, ${1000}, ${0}),
-           (${U1}, ${acc.id}, ${"2025-01-01"}::date, ${2000}, ${0})
+    INSERT INTO purchase_records (user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
+    VALUES (${U1}, ${acc.id}, ${"2025-03-01"}::date, ${1000}, ${0}, ${1000}),
+           (${U1}, ${acc.id}, ${"2025-01-01"}::date, ${2000}, ${0}, ${2000})
   `;
   session.userId = U1;
 });

@@ -73,29 +73,30 @@ async function seedPortfolio() {
   await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${OTHER_ACCOUNT}, ${OTHER_USER}, ${"남의 계좌"})`;
 
   await db.sql`
-    INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price, shares)
-    VALUES (${HOLDING_A}, ${USER}, ${ACCOUNT}, ${"069500"}, ${"KODEX 200"}, ${"국내주식"}, ${"국내ETF"}, ${41250}, ${30})
+    INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price, shares, current_price_dec, shares_dec)
+    VALUES (${HOLDING_A}, ${USER}, ${ACCOUNT}, ${"069500"}, ${"KODEX 200"}, ${"국내주식"}, ${"국내ETF"}, ${41250}, ${30}, ${41250}, ${30})
   `;
   await db.sql`
-    INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price, shares)
-    VALUES (${HOLDING_B}, ${USER}, ${ACCOUNT}, ${"360750"}, ${"TIGER 미국S&P500"}, ${"해외주식"}, ${"해외ETF"}, ${22480}, ${45})
+    INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price, shares, current_price_dec, shares_dec)
+    VALUES (${HOLDING_B}, ${USER}, ${ACCOUNT}, ${"360750"}, ${"TIGER 미국S&P500"}, ${"해외주식"}, ${"해외ETF"}, ${22480}, ${45}, ${22480}, ${45})
   `;
   await db.sql`
-    INSERT INTO cost_basis (user_id, holding_id, account_id, total_cost, total_shares)
-    VALUES (${USER}, ${HOLDING_A}, ${ACCOUNT}, ${1200000}, ${30})
+    INSERT INTO cost_basis (user_id, holding_id, account_id, total_cost, total_shares, total_cost_dec, total_shares_dec)
+    VALUES (${USER}, ${HOLDING_A}, ${ACCOUNT}, ${1200000}, ${30}, ${1200000}, ${30})
   `;
   await db.sql`
-    INSERT INTO cost_basis (user_id, holding_id, account_id, total_cost, total_shares)
-    VALUES (${USER}, ${HOLDING_B}, ${ACCOUNT}, ${800000}, ${45})
+    INSERT INTO cost_basis (user_id, holding_id, account_id, total_cost, total_shares, total_cost_dec, total_shares_dec)
+    VALUES (${USER}, ${HOLDING_B}, ${ACCOUNT}, ${800000}, ${45}, ${800000}, ${45})
   `;
 }
 
 async function addSnapshot(userId: string, accountId: string, date: string, value: number, cost: number) {
   await db.sql`
-    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost)
-    VALUES (${userId}, ${accountId}, ${date}, ${value}, ${cost})
+    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost, total_value_dec, total_cost_dec)
+    VALUES (${userId}, ${accountId}, ${date}, ${value}, ${cost}, ${value}, ${cost})
     ON CONFLICT (user_id, account_id, snapshot_date)
-    DO UPDATE SET total_value = EXCLUDED.total_value, total_cost = EXCLUDED.total_cost
+    DO UPDATE SET total_value = EXCLUDED.total_value, total_cost = EXCLUDED.total_cost,
+                  total_value_dec = EXCLUDED.total_value_dec, total_cost_dec = EXCLUDED.total_cost_dec
   `;
 }
 
@@ -194,7 +195,7 @@ test("같은 날 두 번 계산해도 스냅샷은 1건이고 최신 값으로 �
   const first = await lib.getPortfolioReturnSummary(USER, ACCOUNT);
   assert.equal(first.totalValue, 2_249_100);
 
-  await db.sql`UPDATE holdings SET current_price = 45000 WHERE id = ${HOLDING_A}`;
+  await db.sql`UPDATE holdings SET current_price = 45000, current_price_dec = 45000 WHERE id = ${HOLDING_A}`;
   const second = await lib.getPortfolioReturnSummary(USER, ACCOUNT);
   assert.equal(second.totalValue, 2_249_100 + 30 * (45000 - 41250));
 

@@ -63,16 +63,16 @@ async function seedUser(id: string, email: string): Promise<Seeded> {
     INSERT INTO portfolio_accounts (user_id, name, display_order) VALUES (${id}, ${"연금 계좌"}, ${1}) RETURNING id
   `;
   const [a] = await db.sql`
-    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price)
-    VALUES (${id}, ${acc.id}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${1000}) RETURNING id
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, current_price_dec, shares_dec)
+    VALUES (${id}, ${acc.id}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${1000}, ${1000}, ${0}) RETURNING id
   `;
   const [b] = await db.sql`
-    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price)
-    VALUES (${id}, ${acc.id}, ${"360750"}, ${"TIGER 미국S&P500"}, ${"주식"}, ${"미장"}, ${2000}) RETURNING id
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, current_price_dec, shares_dec)
+    VALUES (${id}, ${acc.id}, ${"360750"}, ${"TIGER 미국S&P500"}, ${"주식"}, ${"미장"}, ${2000}, ${2000}, ${0}) RETURNING id
   `;
   const [c] = await db.sql`
-    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price)
-    VALUES (${id}, ${acc2.id}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${1000}) RETURNING id
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, current_price_dec, shares_dec)
+    VALUES (${id}, ${acc2.id}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${1000}, ${1000}, ${0}) RETURNING id
   `;
   return {
     accountId: String(acc.id),

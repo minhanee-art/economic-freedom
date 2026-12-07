@@ -4,7 +4,6 @@
 // - 평가에 쓴 환율은 portfolio_value_snapshot_fx_rates 에 연결한다(같은 날 다시 쓰면 연결을 바꾼다).
 // - 현재 평가나 비교 스냅샷이 불완전(fx_missing)하면 그 기간 수익률은 계산하지 않는다(excludedReason = "fx_missing").
 import { sql } from "@/lib/db";
-import { dual } from "@/lib/dual-write";
 import { parseDecimal, parseMinorUnit, roundToMinorUnit, toDecimalString, type Dec } from "@/lib/money";
 import { BASE_CURRENCY } from "@/lib/valuation";
 import { loadValuation, type FxResolver } from "@/lib/valuation-data";
@@ -237,25 +236,23 @@ async function upsertPortfolioSnapshot(
   snapshotDate: string,
   current: CurrentTotals
 ): Promise<void> {
-  // 옛 컬럼(total_value·total_cost)은 예전처럼 정수(LEGACY_SCALE)로, 새 컬럼(*_dec)은 기준 통화의 currencies.minor_unit
-  // 자릿수로 money.ts 규칙(ROUND_HALF_UP)에 맞춰 한 번만 반올림한다. 원화(minor_unit 0)는 두 값이 같다.
+  // 새 컬럼(*_dec)만 쓴다 — 기준 통화의 currencies.minor_unit 자릿수로 money.ts 규칙(ROUND_HALF_UP)에 맞춰 한 번만 반올림한다.
+  // 옛 컬럼(total_value·total_cost)은 쓰지 않는다(0006 이 NOT NULL·DEFAULT 를 풀었다 — 0007 에서 지운다).
   const minorUnit = await getBaseMinorUnit();
-  const value = { legacy: dual(current.totalValue).legacy, dec: toDecimalString(roundToMinorUnit(current.totalValue, minorUnit)) };
-  const cost = { legacy: dual(current.totalCost).legacy, dec: toDecimalString(roundToMinorUnit(current.totalCost, minorUnit)) };
+  const value = { dec: toDecimalString(roundToMinorUnit(current.totalValue, minorUnit)) };
+  const cost = { dec: toDecimalString(roundToMinorUnit(current.totalCost, minorUnit)) };
   // 스냅샷 쓰기와 환율 연결 교체를 한 트랜잭션에서, (사용자, 계좌, 날짜) 단위 advisory lock 으로 직렬화한다 —
   // 같은 계좌·날짜의 동시 요청이 서로의 연결을 지우거나 다른 평가의 연결을 남기지 않게.
   const lockKey = `portfolio_value_snapshot:${userId}:${accountId}:${snapshotDate}`;
   await sql.transaction([
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
     sql`
-      INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost,
+      INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date,
                                              total_value_dec, total_cost_dec, currency_code, fx_missing)
-      VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.legacy}, ${cost.legacy}, ${value.dec}, ${cost.dec},
+      VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.dec}, ${cost.dec},
               ${BASE_CURRENCY.code}, ${current.incomplete})
       ON CONFLICT (user_id, account_id, snapshot_date)
-      DO UPDATE SET total_value = EXCLUDED.total_value,
-                    total_cost = EXCLUDED.total_cost,
-                    total_value_dec = EXCLUDED.total_value_dec,
+      DO UPDATE SET total_value_dec = EXCLUDED.total_value_dec,
                     total_cost_dec = EXCLUDED.total_cost_dec,
                     currency_code = EXCLUDED.currency_code,
                     fx_missing = EXCLUDED.fx_missing,

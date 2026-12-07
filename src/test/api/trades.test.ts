@@ -7,6 +7,7 @@ import {
   createSessionState,
   jsonRequest,
   readJson,
+  legacyColumnWrites,
 } from "@/test/api-helpers";
 
 const session = createSessionState("user-1");
@@ -133,25 +134,18 @@ test("POST: 매수는 매수기록·보유 갱신·원가 누적을 한 트랜�
   assert.equal(db.find("UPDATE holdings").length, 1);
 
   const [item] = db.find("INSERT INTO purchase_items");
-  // 수량 3, 단가 1000으로 반올림 저장, 금액은 반올림 전 가격 기준(3 × 1000.4 = 3001.2 → 3001)
-  assert.equal(item.values[4], 3);
-  assert.equal(item.values[5], 1000);
-  assert.equal(item.values[6], 3_001);
+  // 수량 3, 단가 1000으로 반올림 저장, 금액은 반올림 전 가격 기준(3 × 1000.4 = 3001.2 → 3001) — 새 컬럼에만
+  assert.deepEqual(item.values.slice(4), ["3", "1000", "3001"]);
 
   const [transaction] = db.find("<transaction>");
   assert.equal(transaction.values.length, 5);
 
-  // 누적은 새 컬럼으로 하고, 옛 컬럼에는 같은 식의 L(e)를 쓴다(옛 값을 읽지 않는다)
+  // 누적은 새 컬럼으로만 한다 — 옛 컬럼은 읽지도 쓰지도 않는다
   const [update] = db.find("UPDATE holdings");
-  assert.match(
-    update.query,
-    /SET shares = CASE WHEN abs\(ROUND\(shares_dec \+ \?::numeric\)\) <= 2147483647 THEN ROUND\(shares_dec \+ \?::numeric\)::int END, current_price = \?, shares_dec = shares_dec \+ \?::numeric/
-  );
+  assert.match(update.query, /SET shares_dec = shares_dec \+ \?::numeric, current_price_dec = \?/);
   const [cost] = db.find("INSERT INTO cost_basis");
-  assert.match(
-    cost.query,
-    /DO UPDATE SET total_cost = CASE WHEN abs\(ROUND\(cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec\)\) <= 2147483647 THEN ROUND\(cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec\)::int END/
-  );
+  assert.match(cost.query, /DO UPDATE SET total_cost_dec = cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec/);
+  for (const call of [update, cost, item, ...db.find("INSERT INTO purchase_records")]) assert.deepEqual(legacyColumnWrites(call.query), [], call.query);
   assert.doesNotMatch(cost.query, /cost_basis\.total_cost \+|cost_basis\.total_shares \+/);
 });
 
@@ -176,16 +170,13 @@ test("POST: 매도는 수량 검사·매도기록·보유 갱신·원가 차감�
   assert.match(statement.query, /UPDATE cost_basis/);
   assert.match(statement.query, /WHERE ok\.ok/);
   assert.doesNotMatch(statement.query, /GREATEST\(0, h\.shares/, "보유 수량을 0에서 조용히 멈추지 않는다");
-  // 옛 컬럼을 읽지 않는다: 매도 가능 판정·원가 행 필터는 새 컬럼, 옛 컬럼에는 새 값의 L(e)를 쓴다
+  // 옛 컬럼은 읽지도 쓰지도 않는다: 매도 가능 판정·원가 행 필터·차감 모두 새 컬럼
   // 외화 보유는 SQL 자체가 거절한다(통화 조회가 실패해도 원화 매도 SQL 을 통과하지 못한다)
   assert.match(statement.query, /WHERE held\.currency_code = mc_legacy_currency_code\(\) AND held\.shares_dec >= \?::numeric/);
   assert.match(statement.query, /AND cost_basis\.total_shares_dec > 0/);
-  assert.match(
-    statement.query,
-    /SET shares = CASE WHEN abs\(ROUND\(h\.shares_dec - \?::numeric\)\) <= 2147483647 THEN ROUND\(h\.shares_dec - \?::numeric\)::int END/
-  );
-  assert.match(statement.query, /SET total_cost = CASE WHEN abs\(ROUND\(p\.new_cost\)\) <= 2147483647 THEN ROUND\(p\.new_cost\)::int END, total_cost_dec = p\.new_cost/);
-  assert.match(statement.query, /total_shares = CASE WHEN abs\(ROUND\(p\.new_shares\)\) <= 2147483647 THEN ROUND\(p\.new_shares\)::int END, total_shares_dec = p\.new_shares/);
+  assert.match(statement.query, /SET shares_dec = h\.shares_dec - \?::numeric, current_price_dec = \?::numeric/);
+  assert.match(statement.query, /SET total_cost_dec = p\.new_cost, total_shares_dec = p\.new_shares,/);
+  assert.deepEqual(legacyColumnWrites(statement.query), []);
   assert.doesNotMatch(statement.query, /held\.shares >=|total_shares > 0|h\.shares -/);
   assert.equal(
     db.find("SELECT id, code, name FROM holdings").filter((call) => !call.query.includes("WITH held AS")).length,

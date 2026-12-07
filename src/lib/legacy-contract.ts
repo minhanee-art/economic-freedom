@@ -1,27 +1,19 @@
-// 옛 INTEGER 컬럼 정리 PR-1 — 옛 컬럼을 읽지 않고 새 NUMERIC 컬럼(*_dec)만으로 동작하게 하는 두 헬퍼.
+// 옛 INTEGER 컬럼 정리 PR-1 — 옛 컬럼을 읽지 않고 새 NUMERIC 컬럼(*_dec)만으로 응답의 옛 숫자 필드를 만드는 헬퍼.
+// (PR-3b 에서 옛 컬럼 쓰기를 멈췄다 — 옛 컬럼에 L(e) 를 쓰던 legacyInt() 는 지웠다.)
 //
-// 1) legacyNumber(): 응답의 옛 숫자 필드(shares·current_price·total_cost·total_shares·total_spent·quantity·
+// legacyNumber(): 응답의 옛 숫자 필드(shares·current_price·total_cost·total_shares·total_spent·quantity·
 //    price_at_purchase·cost·amount·avg_price 등)를 이미 읽은 *_dec 텍스트에서 만든다. 구버전 앱(v7~v9)과 웹이 읽는 계약이다.
 //    - 외화(기준 통화가 아닌 통화)는 null — 지금 계약 그대로(docs/multi-currency-api.md).
-//    - 원화는 항상 number. ROUND_HALF_UP 정수(dual() 이 옛 컬럼에 저장했을 값)로 만들고 null 을 주지 않는다
+//    - 원화는 항상 number. ROUND_HALF_UP 정수(예전에 옛 컬럼에 저장했을 값)로 만들고 null 을 주지 않는다
 //      (웹 history-client 의 toLocaleString, v9 의 Number(null) = 0 때문).
 //    - 2^53 을 넘으면 정밀도를 잃은 number 를 주고 경고 로그를 남긴다. dec 가 null 이면(NOT NULL 컬럼이라 생기지 않는다)
 //      0 을 주고 오류 로그를 남긴다.
 //    최상위 필드와 중첩 JSON(purchase_items[] 등)에 같은 함수를 쓴다. SQL 의 ::int·ROUND() 로 응답 숫자를 만들지 않는다.
-//
-// 2) legacyInt(): 옛 컬럼에 쓰는 값을 같은 문장에서 새 컬럼에 쓰는 식(e)에서 다시 계산하는 SQL 조각
-//      L(e) = CASE WHEN abs(ROUND(e)) <= 2147483647 THEN ROUND(e)::int END
-//    int4 범위를 넘으면 쓰기를 실패시키지 않고 NULL 을 쓴다(0006 전에는 원화 행 0003 CHECK 에 걸려 지금의 ::int 오버플로와
-//    같이 실패하고, 0006 뒤에는 NULL 로 들어간다). 모든 쓰기 경로가 이 조각 하나를 쓴다 — `::int` 를 직접 붙이지 않는다.
-//    e 는 sql`…` 조각이다(Neon 의 sql 태그는 조각을 다른 sql`…` 안에 넣을 수 있다).
 import { sql } from "@/lib/db";
 import { parseDecimal, roundTo } from "@/lib/money";
 
 /** 옛 컬럼 값이 있는 통화(= mc_legacy_currency_code(), 기준 통화). valuation.ts 의 BASE_CURRENCY 와 같다. */
 export const LEGACY_CURRENCY_CODE = "KRW";
-
-/** int4 상한 — L(e) 의 범위 */
-export const LEGACY_INT_MAX = 2_147_483_647;
 
 type Logger = Pick<Console, "warn" | "error">;
 let logger: Logger = console;
@@ -83,14 +75,6 @@ export const COST_BASIS_LEGACY_FIELDS = ["total_cost", "total_shares"] as const;
 export const CHILD_HOLDING_LEGACY_FIELDS = ["shares", "avg_price", "current_price"] as const;
 /** 매수 항목(purchase_items) 응답의 옛 숫자 필드와 그 값을 만드는 새 필드 */
 export const PURCHASE_ITEM_LEGACY_SOURCES = { quantity: "quantity_dec", price_at_purchase: "price_dec", cost: "amount_dec" } as const;
-
-/** sql`…` 조각(다른 sql`…` 안에 넣는다) */
-export type SqlFragment = ReturnType<typeof sql>;
-
-/** L(e) — 새 컬럼에 쓰는 식 e 에서 옛 INTEGER 컬럼 값을 만든다. 범위 밖이면 NULL. */
-export function legacyInt(e: SqlFragment): SqlFragment {
-  return sql`CASE WHEN abs(ROUND(${e})) <= 2147483647 THEN ROUND(${e})::int END`;
-}
 
 /** 매수 기록 행(최상위 total_spent + 중첩 purchase_items[])의 옛 숫자 필드를 새 필드에서 만든다. */
 export function withLegacyPurchaseRecord<T extends Record<string, unknown>>(record: T): T {

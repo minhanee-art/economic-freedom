@@ -9,8 +9,8 @@
 // 원가(cost_basis): 매도는 평균원가 비율로 원본 통화 원가(total_cost_dec)를 줄이고, 줄인 원가를 매도 행
 // removed_cost_dec 에 남긴다. 실제 원화 결제액 합(total_settled_krw)도 같은 비율로 줄이되, NULL(모름)이면 NULL 로 둔다.
 // 매도 행의 amount_dec 는 체결금액(수량 × 단가)이고 실제 결제액이 아니다 — settled_krw 는 NULL 로 남긴다.
-// 판단·누적은 새 NUMERIC 컬럼(*_dec)으로만 하고, 옛 INTEGER 컬럼에는 같은 문장에서 새 컬럼에 쓰는 식의 결과를
-// L(e)로 쓴다(src/lib/legacy-contract.ts — 옛 컬럼 값은 읽지 않는다). 응답의 옛 숫자 필드도 *_dec 에서 만든다.
+// 판단·누적은 새 NUMERIC 컬럼(*_dec)으로만 하고, 옛 INTEGER 컬럼은 읽지도 쓰지도 않는다(0006 뒤 관리하지 않는 컬럼).
+// 응답의 옛 숫자 필드는 *_dec 에서 legacyNumber 로 만든다(src/lib/legacy-contract.ts).
 //
 // 매수는 shares_dec = shares_dec + q, total_cost_dec = total_cost_dec + cost 처럼 현재 값에 더하는 갱신만 하므로
 // 동시 요청이 와도 서로를 덮어쓰지 않는다 (행 잠금으로 직렬화된다).
@@ -20,8 +20,8 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { checkRecordDate, INT_MAX, isUuid, todayKstDateKey, toPositiveInt } from "@/lib/record-validation";
-import { dual, dualProduct, type DualValue } from "@/lib/dual-write";
-import { legacyInt, legacyNumber, readLegacyHoldingResult } from "@/lib/legacy-contract";
+import { krwInput, krwInputProduct, type KrwInput } from "@/lib/krw-input";
+import { legacyNumber, readLegacyHoldingResult } from "@/lib/legacy-contract";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import {
   currencyEchoMatches,
@@ -103,12 +103,12 @@ export async function POST(request: Request) {
   if (quantity === null || !Number.isFinite(price) || price < 0 || price > INT_MAX) {
     return NextResponse.json({ error: "수량과 가격이 올바르지 않습니다." }, { status: 400 });
   }
-  const totalAmount = dualProduct(quantity, price);
-  if (totalAmount.legacy > INT_MAX) {
+  const totalAmount = krwInputProduct(quantity, price);
+  if (totalAmount.num > INT_MAX) {
     return NextResponse.json({ error: "거래 금액이 너무 큽니다." }, { status: 400 });
   }
-  const qty = dual(quantity);
-  const roundedPrice = dual(price);
+  const qty = krwInput(quantity);
+  const roundedPrice = krwInput(price);
 
   // 날짜는 없으면 오늘(KST), 있으면 YYYY-MM-DD·실제 날짜·오늘(KST) 이하만 허용
   const dateCheck = checkRecordDate(body?.date === undefined || body?.date === "" ? todayKstDateKey() : body.date);
@@ -142,32 +142,24 @@ export async function POST(request: Request) {
     const buildQueries = () => {
       const queries: ReturnType<typeof sql>[] = [];
       queries.push(sql`
-        INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
-        VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, ${totalAmount.legacy}, 0, ${totalAmount.dec})
+        INSERT INTO purchase_records (id, user_id, account_id, date, total_value_after, total_spent_dec)
+        VALUES (${recordId}, ${session.userId}, ${accountId}, ${date}, 0, ${totalAmount.dec})
       `);
       // 실제 원화 결제액(settled_krw)은 입력받지 않는다 → NULL. 원가의 결제액 합도 하나라도 모르면 NULL 이 된다.
       queries.push(sql`
-        INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
-                                    quantity_dec, price_dec, amount_dec)
-        VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, ${qty.legacy}, ${roundedPrice.legacy}, ${totalAmount.legacy},
-                ${qty.dec}, ${roundedPrice.dec}, ${totalAmount.dec})
+        INSERT INTO purchase_items (record_id, holding_id, code, name, quantity_dec, price_dec, amount_dec)
+        VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, ${qty.dec}, ${roundedPrice.dec}, ${totalAmount.dec})
       `);
-      const nextShares = sql`shares_dec + ${qty.dec}::numeric`;
       queries.push(sql`
         UPDATE holdings
-        SET shares = ${legacyInt(nextShares)}, current_price = ${roundedPrice.legacy},
-            shares_dec = ${nextShares}, current_price_dec = ${roundedPrice.dec}
+        SET shares_dec = shares_dec + ${qty.dec}::numeric, current_price_dec = ${roundedPrice.dec}
         WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
       `);
       queries.push(sql`
-        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
-                                total_cost_dec, total_shares_dec, total_settled_krw)
-        VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalAmount.legacy}, ${qty.legacy},
-                ${totalAmount.dec}, ${qty.dec}, NULL)
+        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost_dec, total_shares_dec, total_settled_krw)
+        VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalAmount.dec}, ${qty.dec}, NULL)
         ON CONFLICT (user_id, holding_id)
-        DO UPDATE SET total_cost = ${legacyInt(sql`cost_basis.total_cost_dec + EXCLUDED.total_cost_dec`)},
-                      total_shares = ${legacyInt(sql`cost_basis.total_shares_dec + EXCLUDED.total_shares_dec`)},
-                      total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
+        DO UPDATE SET total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
                       total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
                       total_settled_krw = NULL,
                       account_id = EXCLUDED.account_id
@@ -199,10 +191,10 @@ type SellInput = {
   userId: string;
   accountId: string;
   holdingId: string;
-  quantity: DualValue;
-  price: DualValue;
+  quantity: KrwInput;
+  price: KrwInput;
   /** 체결금액(수량 × 단가) — 실제 결제액이 아니다 */
-  amount: DualValue;
+  amount: KrwInput;
   date: string;
 };
 type SellResult = { ok: true } | { ok: false; response: NextResponse };
@@ -215,7 +207,7 @@ type SellResult = { ok: true } | { ok: false; response: NextResponse };
  *   교착(40P01)이 나면 문장 전체가 되돌려지므로 다시 실행하고, 그래도 안 되면 409 로 다시 시도하라고 알린다.
  * - cb/plan: 원가 행도 FOR UPDATE로 잠그고(최신 값) 새 원가를 한 번 계산한다. 평균원가 비율로 줄이고
  *   (C − C·q/S 를 원본 통화 자릿수로 반올림), 수량이 0이 되면 원가도 0으로 맞춘다. 원화 결제액 합 K 도 같은 비율로
- *   원 단위까지 줄이고, K 가 NULL 이면 NULL 로 둔다. 옛 컬럼·새 컬럼·매도 행의 제거 원가가 모두 이 한 계산에서 나온다.
+ *   원 단위까지 줄이고, K 가 NULL 이면 NULL 로 둔다. 원가 컬럼과 매도 행의 제거 원가가 모두 이 한 계산에서 나온다.
  */
 async function sellAtomically(input: SellInput): Promise<SellResult> {
   const { userId, accountId, holdingId, quantity, price, amount, date } = input;
@@ -250,9 +242,9 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
         FROM cb
       ),
       ins AS (
-        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date,
+        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, date,
                                 quantity_dec, price_dec, amount_dec, settled_krw, removed_cost_dec, removed_cost_krw)
-        SELECT ${userId}, ${accountId}, held.id, held.code, held.name, ${quantity.legacy}::int, ${price.legacy}::int, ${date}::date,
+        SELECT ${userId}, ${accountId}, held.id, held.code, held.name, ${date}::date,
                ${quantity.dec}::numeric, ${price.dec}::numeric, ${amount.dec}::numeric, NULL,
                (SELECT p.c - p.new_cost FROM plan p), (SELECT p.k - p.new_krw FROM plan p)
         FROM held, ok
@@ -261,8 +253,7 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
       ),
       upd_h AS (
         UPDATE holdings h
-        SET shares = ${legacyInt(sql`h.shares_dec - ${quantity.dec}::numeric`)}, current_price = ${price.legacy}::int,
-            shares_dec = h.shares_dec - ${quantity.dec}::numeric, current_price_dec = ${price.dec}::numeric,
+        SET shares_dec = h.shares_dec - ${quantity.dec}::numeric, current_price_dec = ${price.dec}::numeric,
             updated_at = NOW()
         FROM ok
         WHERE ok.ok AND h.id = ${holdingId} AND h.user_id = ${userId} AND h.account_id = ${accountId}
@@ -270,8 +261,7 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
       ),
       upd_cb AS (
         UPDATE cost_basis
-        SET total_cost = ${legacyInt(sql`p.new_cost`)}, total_cost_dec = p.new_cost,
-            total_shares = ${legacyInt(sql`p.new_shares`)}, total_shares_dec = p.new_shares,
+        SET total_cost_dec = p.new_cost, total_shares_dec = p.new_shares,
             total_settled_krw = p.new_krw,
             updated_at = NOW()
         FROM plan p, ok
@@ -311,7 +301,7 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
 //   - currency: 보유 통화(구버전 앱 보호 — 보내지 않으면 409).
 //   - quantity 소수 8자리(0보다 큼), price 소수 6자리(0보다 큼). 체결금액 = 수량 × 단가를 통화 자릿수로 반올림.
 //   - fxRate·settledKrw(매수: 실제 원화 결제액, 매도: 실제 원화 수령액)·fee·fxSource 는 선택. 모르면 NULL.
-//   - 옛 INTEGER 컬럼은 NULL. 원가 규칙은 원화와 같다: 매수는 더하고(결제액을 모르는 매수가 섞이면 결제액 합 NULL),
+//   - 옛 INTEGER 컬럼은 쓰지 않는다(0006 뒤라 NULL). 원가 규칙은 원화와 같다: 매수는 더하고(결제액을 모르는 매수가 섞이면 결제액 합 NULL),
 //     매도는 평균원가 비율로 원본통화 원가·결제액 합을 줄이고 줄인 값을 removed_cost_dec·removed_cost_krw 에 남긴다
 //     (결제액 합이 NULL 이면 NULL 유지).
 type ForeignTradeInput = {
@@ -370,13 +360,13 @@ async function foreignTrade(input: ForeignTradeInput) {
     const valueAfterFx = await resolveValueAfterFx(userId, accountId, [currencyCode]);
     const buildQueries = () => [
       sql`
-        INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec, currency_code)
-        VALUES (${recordId}, ${userId}, ${accountId}, ${date}, NULL, 0, ${amount.dec}, ${currencyCode})
+        INSERT INTO purchase_records (id, user_id, account_id, date, total_value_after, total_spent_dec, currency_code)
+        VALUES (${recordId}, ${userId}, ${accountId}, ${date}, 0, ${amount.dec}, ${currencyCode})
       `,
       sql`
-        INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
+        INSERT INTO purchase_items (record_id, holding_id, code, name,
                                     quantity_dec, price_dec, amount_dec, currency_code, fx_rate, settled_krw, fee, fx_source)
-        VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, NULL, NULL, NULL,
+        VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name},
                 ${quantity.dec}, ${price.dec}, ${amount.dec}, ${currencyCode}, ${fx.fxRate}, ${fx.settledKrw}, ${fx.fee}, ${fx.fxSource})
       `,
       sql`
@@ -387,9 +377,9 @@ async function foreignTrade(input: ForeignTradeInput) {
         WHERE id = ${holdingId} AND user_id = ${userId} AND account_id = ${accountId}
       `,
       sql`
-        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
+        INSERT INTO cost_basis (user_id, account_id, holding_id,
                                 total_cost_dec, total_shares_dec, total_settled_krw, total_cost_at_trade_fx_krw, currency_code)
-        VALUES (${userId}, ${accountId}, ${holdingId}, NULL, NULL, ${amount.dec}, ${quantity.dec}, ${fx.settledKrw},
+        VALUES (${userId}, ${accountId}, ${holdingId}, ${amount.dec}, ${quantity.dec}, ${fx.settledKrw},
                 ${costAtTradeFx(amount.dec, fx)}, ${currencyCode})
         ON CONFLICT (user_id, holding_id)
         DO UPDATE SET total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
@@ -470,10 +460,10 @@ async function sellForeignAtomically(input: {
         FROM cb
       ),
       ins AS (
-        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date,
+        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, date,
                                 quantity_dec, price_dec, amount_dec, settled_krw, removed_cost_dec, removed_cost_krw,
                                 removed_cost_at_trade_fx_krw, currency_code, fx_rate, fee, fx_source)
-        SELECT ${userId}, ${accountId}, held.id, held.code, held.name, NULL, NULL, ${date}::date,
+        SELECT ${userId}, ${accountId}, held.id, held.code, held.name, ${date}::date,
                ${quantity.dec}::numeric, ${price.dec}::numeric, ${amount.dec}::numeric, ${fx.settledKrw}::numeric,
                (SELECT p.c - p.new_cost FROM plan p), (SELECT p.k - p.new_krw FROM plan p),
                (SELECT p.cb_fx - p.new_cb_fx FROM plan p),

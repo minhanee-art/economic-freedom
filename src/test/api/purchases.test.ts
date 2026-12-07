@@ -8,6 +8,7 @@ import {
   createSessionState,
   jsonRequest,
   readJson,
+  legacyColumnWrites,
 } from "@/test/api-helpers";
 
 const session = createSessionState("user-1");
@@ -107,9 +108,12 @@ test("POST: 정상 입력은 201, 종목코드·이름은 서버 보유 종목 �
   assert.equal(db.find("<transaction>").length, 1);
 
   const [record] = db.find("INSERT INTO purchase_records");
-  assert.deepEqual(record.values.slice(3), [today, 30_015, "30015"]); // 옛 total_spent, 새 total_spent_dec
+  assert.deepEqual(record.values.slice(3), [today, "30015"]); // 새 total_spent_dec 만(옛 total_spent 는 쓰지 않는다)
   const [item] = db.find("INSERT INTO purchase_items");
-  assert.deepEqual(item.values.slice(1), [H1, "305050", "ACE 코스피", 3, 10_000, 30_015, "3", "10000", "30015"]);
+  assert.deepEqual(item.values.slice(1), [H1, "305050", "ACE 코스피", "3", "10000", "30015"]);
+  for (const call of [record, item, ...db.find("UPDATE holdings"), ...db.find("INSERT INTO cost_basis")]) {
+    assert.deepEqual(legacyColumnWrites(call.query), [], call.query);
+  }
 });
 
 test("POST: 현재가가 0원인 종목만 기록 단가로 현재가를 채운다(이미 있는 현재가는 유지)", async () => {
@@ -117,17 +121,15 @@ test("POST: 현재가가 0원인 종목만 기록 단가로 현재가를 채운�
   const response = await purchases.POST(jsonRequest("POST", { date: todayKstDateKey(), items: [validItem] }));
   assert.equal(response.status, 201);
   const [update] = db.find("UPDATE holdings");
-  // 판단은 새 컬럼(current_price_dec > 0), 옛 컬럼에는 같은 식의 L(e) — 옛 값은 읽지 않는다
-  const nextPrice = "CASE WHEN current_price_dec > 0 THEN current_price_dec ELSE \\?::numeric END";
-  assert.match(update.query, new RegExp(`current_price = CASE WHEN abs\\(ROUND\\(${nextPrice}\\)\\) <= 2147483647 THEN ROUND\\(${nextPrice}\\)::int END`));
-  assert.match(update.query, new RegExp(`current_price_dec = ${nextPrice}`));
-  assert.match(update.query, /SET shares = CASE WHEN abs\(ROUND\(shares_dec \+ \?::numeric\)\) <= 2147483647 THEN ROUND\(shares_dec \+ \?::numeric\)::int END/);
+  // 판단·누적은 새 컬럼만(current_price_dec > 0) — 옛 컬럼은 읽지도 쓰지도 않는다
+  assert.match(update.query, /SET shares_dec = shares_dec \+ \?::numeric, current_price_dec = CASE WHEN current_price_dec > 0 THEN current_price_dec ELSE \?::numeric END/);
+  assert.deepEqual(legacyColumnWrites(update.query), []);
   assert.doesNotMatch(update.query, /current_price > 0|shares \+ \?,/);
-  // values: [L(수량) ×2, L(현재가) ×2, quantity_dec, price_dec, holdingId, user, account]
-  assert.deepEqual(update.values, ["3", "3", "10000", "10000", "3", "10000", H1, "user-1", "acc-1"]);
+  // values: [quantity_dec, price_dec, holdingId, user, account]
+  assert.deepEqual(update.values, ["3", "10000", H1, "user-1", "acc-1"]);
   const [cost] = db.find("INSERT INTO cost_basis");
-  assert.match(cost.query, /total_cost = CASE WHEN abs\(ROUND\(cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec\)\) <= 2147483647/);
-  assert.match(cost.query, /total_shares = CASE WHEN abs\(ROUND\(cost_basis\.total_shares_dec \+ EXCLUDED\.total_shares_dec\)\) <= 2147483647/);
+  assert.match(cost.query, /DO UPDATE SET total_cost_dec = cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec, total_shares_dec = cost_basis\.total_shares_dec \+ EXCLUDED\.total_shares_dec/);
+  assert.deepEqual(legacyColumnWrites(cost.query), []);
 });
 
 test("POST: 현재 계좌에 없는 종목이 섞이면 400", async () => {
@@ -202,10 +204,11 @@ test("DELETE: 성공하면 200과 갱신된 보유 수량·원가", async () => 
   assert.match(call.query, /UPDATE cost_basis/);
   assert.match(call.query, /DELETE FROM purchase_records/);
   assert.equal(db.calls.filter((c) => c.query !== "<transaction>").length, 1);
-  // 비교·차감은 새 컬럼만, 원화 행의 옛 컬럼에는 새 값의 L(e) — 옛 컬럼은 읽지 않는다
+  // 비교·차감은 새 컬럼만 — 옛 컬럼은 읽지도 쓰지도 않는다
   assert.match(call.query, /h\.shares_dec AS h_shares/);
-  assert.match(call.query, /SET shares = CASE WHEN p\.legacy THEN CASE WHEN abs\(ROUND\(h\.shares_dec - p\.quantity_dec\)\) <= 2147483647 THEN ROUND\(h\.shares_dec - p\.quantity_dec\)::int END ELSE h\.shares END/);
-  assert.match(call.query, /total_cost = CASE WHEN p\.legacy THEN CASE WHEN abs\(ROUND\(p\.new_cost\)\) <= 2147483647 THEN ROUND\(p\.new_cost\)::int END ELSE cb\.total_cost END/);
+  assert.match(call.query, /SET shares_dec = h\.shares_dec - p\.quantity_dec, updated_at = NOW\(\)/);
+  assert.match(call.query, /SET total_shares_dec = p\.new_shares, total_cost_dec = p\.new_cost,/);
+  assert.deepEqual(legacyColumnWrites(call.query), []);
   assert.match(call.query, /WHERE NOT p\.legacy/);
   assert.doesNotMatch(call.query, /SUM\(pi\.quantity\)|SUM\(pi\.cost\)|h\.shares::numeric|cb\.total_cost::numeric|p\.quantity IS NULL|h\.shares - p/);
 });

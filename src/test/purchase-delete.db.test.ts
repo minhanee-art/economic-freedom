@@ -113,8 +113,8 @@ async function remove(recordId: string, accountId?: string) {
 }
 
 async function state(holdingId: string) {
-  const [h] = await db.sql`SELECT shares FROM holdings WHERE id = ${holdingId}`;
-  const [cb] = await db.sql`SELECT total_cost, total_shares FROM cost_basis WHERE holding_id = ${holdingId}`;
+  const [h] = await db.sql`SELECT shares_dec AS shares FROM holdings WHERE id = ${holdingId}`;
+  const [cb] = await db.sql`SELECT total_cost_dec AS total_cost, total_shares_dec AS total_shares FROM cost_basis WHERE holding_id = ${holdingId}`;
   return {
     shares: Number(h.shares),
     totalCost: cb ? Number(cb.total_cost) : null,

@@ -1,4 +1,4 @@
-// legacyNumber(응답의 옛 숫자 필드)·legacyInt(옛 컬럼에 쓰는 L(e) SQL 조각) 단위 테스트
+// legacyNumber(응답의 옛 숫자 필드) 단위 테스트
 import assert from "node:assert/strict";
 import { before, mock, test } from "node:test";
 
@@ -12,7 +12,6 @@ before(async () => {
   contract = await import("@/lib/legacy-contract");
 });
 const legacyNumber: typeof contract.legacyNumber = (...args) => contract.legacyNumber(...args);
-const legacyInt: typeof contract.legacyInt = (...args) => contract.legacyInt(...args);
 const setLegacyContractLogger: typeof contract.setLegacyContractLogger = (...args) => contract.setLegacyContractLogger(...args);
 const withLegacyNumbers: typeof contract.withLegacyNumbers = (...args) => contract.withLegacyNumbers(...args);
 const withLegacyPurchaseRecord: typeof contract.withLegacyPurchaseRecord = (...args) => contract.withLegacyPurchaseRecord(...args);
@@ -116,17 +115,4 @@ test("withLegacyPurchaseRecord: 최상위 total_spent 와 중첩 purchase_items[
   assert.equal(foreign.total_spent, null);
   assert.deepEqual(foreign.purchase_items.map((item) => [item.quantity, item.price_at_purchase, item.cost]), [[null, null, null]]);
   assert.equal(withLegacyPurchaseRecord({ currency: "KRW", total_spent_dec: "1", purchase_items: null }).purchase_items, null);
-});
-
-test("legacyInt: L(e) = CASE WHEN abs(ROUND(e)) <= 2147483647 THEN ROUND(e)::int END — 조각을 펼쳐 넣는다", async () => {
-  fake.reset();
-  // 가짜 sql 조각(운영에서는 Neon 의 sql`…` 조각)
-  const e = fake.sql`shares_dec + ${"3"}::numeric` as unknown as Parameters<typeof legacyInt>[0];
-  await fake.sql`UPDATE holdings SET shares = ${legacyInt(e)}, shares_dec = ${e} WHERE id = ${"h1"}`;
-  assert.equal(fake.calls.length, 1, "조각 자체의 호출 기록은 남지 않는다");
-  assert.equal(
-    fake.calls[0].query,
-    "UPDATE holdings SET shares = CASE WHEN abs(ROUND(shares_dec + ?::numeric)) <= 2147483647 THEN ROUND(shares_dec + ?::numeric)::int END, shares_dec = shares_dec + ?::numeric WHERE id = ?"
-  );
-  assert.deepEqual(fake.calls[0].values, ["3", "3", "3", "h1"]);
 });

@@ -3,15 +3,14 @@
 //     없는(shares 가 NOT NULL 인) DB 면 꺼진 것으로 본다.
 //   - 게이트 G1: 실제 0006 이 적용된 DB 에서 플래그 ON 이면 GET /api/config 가 foreign_writes_enabled: true. 0006 down(0003 제약
 //     있음)에서도 켜짐, 컬럼 없음(0007 흉내)도 켜짐.
-//   - 스키마 두 가지에서 파일 전체를 같은 단언으로 돈다(scripts/verify-snapshot-db.sh 가 두 번 실행한다)
-//       기본                         실행기로 끝까지(0006 뒤)
-//       FOREIGN_WRITE_SCHEMA=pre-0006 실제 0006 down 상태(0003 CHECK 있음 — 운영이 0006 적용 전까지 도는 스키마)
-//     스키마에 따라 기대가 다른 것은 두 가지뿐이다: 원화 행 옛 NULL INSERT(0006 전 CHECK 거절 / 0006 뒤 허용), ⓒ 원복 정의(DEFAULT 0 / 없음)
+//   - 0006 뒤 스키마에서만 돈다. PR-3b(옛 컬럼 쓰기 제거) 코드는 0006 전 스키마를 지원하지 않는다 — 0006 전에는 원화 쓰기가
+//     0003 CHECK 로 실패하고, 외화 행 옛 컬럼에 DEFAULT 0 이 들어간다(migration-0006.db.test.ts 가 실패를 고정한다).
+//     예전의 FOREIGN_WRITE_SCHEMA=pre-0006 실행은 지웠다.
 //   - 기능 플래그 ON: 해외 종목 검색(include=foreign)·확인·등록 → USD 보유 추가 → 소수 매수(환율·결제액 있음/없음) →
 //     부분 매도(원본통화 원가·결제액 합을 평균원가 비율로 줄임) → 매수 삭제 되돌림 → 배당 세전/세후 → 자녀 계좌
 //   - 한 매수 기록 안 통화 혼합 거절, 구버전 앱의 원화 숫자 쓰기(PATCH current_price 등) 거절, /api/prices 의 외화 분리,
 //     서버 외화 시세 저장
-//   - 외화 행의 옛 INTEGER 컬럼은 모두 NULL(지어낸 근사값 없음). 0006 뒤에는 원화 행도 옛 컬럼 NULL 이 들어간다(CHECK 없음)
+//   - 외화 행의 옛 INTEGER 컬럼은 모두 NULL(지어낸 근사값 없음). 앱은 원화·외화 모두 옛 컬럼을 쓰지 않는다(PR-3b)
 // 네이버 응답은 실제로 받은 응답(2026-12-05, AAPL.O·SCHD.K·BRKb)의 필드 모양을 줄여 쓴 고정값이다(외부에 요청하지 않는다).
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
@@ -30,9 +29,6 @@ const ACC = "eeeeeeee-0000-4000-8000-0000000000a1";
 const CHILD = "eeeeeeee-0000-4000-8000-0000000000c1";
 const URL_BASE = "https://pension.test/api";
 const FLAG = "FOREIGN_WRITES_ENABLED";
-/** FOREIGN_WRITE_SCHEMA=pre-0006 이면 실제 0006 down 상태(0006 적용 전 운영 스키마)에서 돈다 */
-const PRE_0006 = process.env.FOREIGN_WRITE_SCHEMA === "pre-0006";
-const SCHEMA_LABEL = PRE_0006 ? "0006 전(0003 CHECK)" : "0006 뒤";
 const silent = () => {};
 const legacyCheckSql = "SELECT COUNT(*)::int AS n FROM pg_constraint WHERE contype = 'c' AND conname LIKE '%\\_legacy\\_values\\_present'";
 
@@ -151,9 +147,8 @@ before(async () => {
   wrappedSql.transaction = realSql.transaction;
   mock.module("@/lib/db", { namedExports: { sql: wrappedSql } });
   await applyTestSchema(db.pool);
-  if (PRE_0006) await withClient((client) => migrateDown(client, "0006", { log: silent }));
   const schema = (await db.pool.query(`SELECT (SELECT max(version) FROM schema_migrations) AS v, (${legacyCheckSql}) AS checks`)).rows[0];
-  assert.deepEqual(schema, PRE_0006 ? { v: "0005", checks: 7 } : { v: "0006", checks: 0 }, `테스트 스키마: ${SCHEMA_LABEL}`);
+  assert.deepEqual(schema, { v: "0006", checks: 0 }, "테스트 스키마: 0006 뒤");
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   configRoute = await import("@/app/api/config/route");
@@ -266,7 +261,7 @@ test("플래그 OFF: 해외 종목이 검색되지 않고, 등록 API 는 404, i
   assert.ok(!("foreign" in prices), "플래그 OFF 면 응답 모양이 예전과 같다");
 });
 
-test(`게이트 G1·구조 판단(${SCHEMA_LABEL} 에서 시작): 실제 0006 이 적용된 DB 와 0006 down(0003 제약) DB 는 켜짐, NOT NULL 이면 꺼짐, 컬럼 없음이면 켜짐`, { skip }, async () => {
+test(`게이트 G1·구조 판단(0006 뒤에서 시작): 실제 0006 이 적용된 DB 와 0006 down(0003 제약) DB 는 켜짐, NOT NULL 이면 꺼짐, 컬럼 없음이면 켜짐`, { skip }, async () => {
   const enabled = async () => (await call("config", configRoute.GET(authRequest("GET", { url: `${URL_BASE}/config` })), 200)).foreign_writes_enabled;
   const q = (text: string) => db.pool.query(text);
   const legacyChecks = async () => (await one(legacyCheckSql)).n;
@@ -283,26 +278,17 @@ test(`게이트 G1·구조 판단(${SCHEMA_LABEL} 에서 시작): 실제 0006 �
   const g1 = () => expectEnabledBy("ⓑ 게이트 G1 — 실제 0006 적용", "0006", 0);
   const pre = () => expectEnabledBy("ⓐ 실제 0006 down(0003 제약 있음 + NULL 허용, 0006 전 운영)", "0005", 7);
 
-  // 지금 스키마를 먼저 보고, 실행기로 다른 쪽으로 바꿔 본 뒤 되돌린다
-  await (PRE_0006 ? pre() : g1());
+  // 지금 스키마(0006 뒤)를 먼저 보고, 실행기로 0006 down 해 본 뒤 되돌린다
+  await g1();
   await withClient(async (client) => {
-    if (PRE_0006) {
+    await migrateDown(client, "0006", { log: silent });
+    try {
+      await pre();
+    } finally {
       await migrateUp(client, { log: silent });
-      try {
-        await g1();
-      } finally {
-        await migrateDown(client, "0006", { log: silent });
-      }
-    } else {
-      await migrateDown(client, "0006", { log: silent });
-      try {
-        await pre();
-      } finally {
-        await migrateUp(client, { log: silent });
-      }
     }
   });
-  assert.equal(await legacyChecks(), PRE_0006 ? 7 : 0, `${SCHEMA_LABEL} 로 되돌림`);
+  assert.equal(await legacyChecks(), 0, "0006 뒤로 되돌림");
 
   // ⓓ NOT NULL(0003 미적용·0003 down 뒤) → 꺼짐. holdings 는 이 시점에 비어 있다(beforeEach 가 users 를 지워 CASCADE).
   await q("ALTER TABLE holdings ALTER COLUMN shares SET NOT NULL");
@@ -323,19 +309,13 @@ test(`게이트 G1·구조 판단(${SCHEMA_LABEL} 에서 시작): 실제 0006 �
     flagOn();
     assert.equal(await enabled(), true, "ⓒ 플래그 ON");
   } finally {
-    // 원래 정의로: 0006 전은 INTEGER DEFAULT 0, 0006 뒤는 DEFAULT 없음(둘 다 NULL 허용)
-    await q(PRE_0006 ? "ALTER TABLE holdings ADD COLUMN shares INTEGER DEFAULT 0" : "ALTER TABLE holdings ADD COLUMN shares INTEGER");
-    // 컬럼을 지우면 그 컬럼을 참조하던 CHECK 도 함께 지워진다 — 0006 전 스키마면 0003 과 같은 식으로 되살린다
-    if (PRE_0006) {
-      await q(
-        "ALTER TABLE holdings ADD CONSTRAINT holdings_legacy_values_present CHECK (currency_code IS DISTINCT FROM mc_legacy_currency_code() OR (shares IS NOT NULL AND current_price IS NOT NULL))"
-      );
-    }
+    // 원래 정의로: 0006 뒤는 INTEGER, DEFAULT 없음, NULL 허용
+    await q("ALTER TABLE holdings ADD COLUMN shares INTEGER");
     delete process.env[FLAG];
   }
-  assert.equal(await legacyChecks(), PRE_0006 ? 7 : 0, `ⓒ 원복 뒤 CHECK: ${SCHEMA_LABEL}`);
+  assert.equal(await legacyChecks(), 0, "ⓒ 원복 뒤 CHECK 0개");
   const col = await one("SELECT column_default, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'holdings' AND column_name = 'shares'");
-  assert.deepEqual(col, { column_default: PRE_0006 ? "0" : null, is_nullable: "YES" }, `shares 원복: ${SCHEMA_LABEL} 정의`);
+  assert.deepEqual(col, { column_default: null, is_nullable: "YES" }, "shares 원복: 0006 뒤 정의");
   assert.equal(await writes.migration0003Ready(), true, "원복 확인");
   flagOn();
   await register("AAPL.O");
@@ -619,7 +599,7 @@ test("플래그 ON: 한 매수 기록 안 통화 혼합은 거절, 원화 매수
   await call("원화 소수 거절", purchasesRoute.POST(post("/purchases", { date: "2026-11-10", items: [{ holdingId: krw, quantity: 1.5, price: 40000, cost: 60000 }] })), 400);
   await call("원화 매수", purchasesRoute.POST(post("/purchases", { date: "2026-11-10", items: [{ holdingId: krw, quantity: 2, price: 40000, cost: 80000 }] })), 201);
   const k = await one("SELECT shares, shares_dec::text, currency_code FROM holdings WHERE id = $1", [krw]);
-  assert.deepEqual(k, { shares: 2, shares_dec: "2.00000000", currency_code: legacyCurrency });
+  assert.deepEqual(k, { shares: null, shares_dec: "2.00000000", currency_code: legacyCurrency }, "원화 행도 옛 컬럼은 쓰지 않는다(PR-3b)");
 });
 
 test("구버전 앱 보호: 외화 보유에 옛 방식 숫자(현재가·수량·평단·매수·매도·배당·가져오기)를 쓰면 거절", { skip }, async () => {
@@ -753,7 +733,7 @@ test("플래그 ON: 배당 세전/세후 — 하나만 있어도 저장, 없는 
   await assertForeignLegacyNull("배당");
 });
 
-test("플래그 ON: 원화 보유 배당 세전/세후 — 옛 amount 도 같은 정수, 옛 방식으로 다시 쓰면 구분을 지운다", { skip }, async () => {
+test("플래그 ON: 원화 보유 배당 세전/세후 — 옛 amount 는 쓰지 않는다, 옛 방식으로 다시 쓰면 구분을 지운다", { skip }, async () => {
   flagOn();
   const krwBody = await call("원화 보유", holdingsRoute.POST(post("/holdings", { code: "069500", name: "KODEX 200", category: "국내주식", shares: 10, avg_price: 40000 })), 201);
   const krw = String(krwBody.id);
@@ -764,7 +744,7 @@ test("플래그 ON: 원화 보유 배당 세전/세후 — 옛 amount 도 같은
   // 구버전 앱이 같은 날 옛 방식으로 덮어쓰면 세전·세후 구분을 알 수 없게 된다
   await call("옛 방식 덮어쓰기", dividendsRoute.POST(post("/dividends", { holdingId: krw, amount: 900, date: "2026-11-15" })), 201);
   const after = await one("SELECT amount, amount_dec::text, amount_basis, gross_amount, net_amount FROM dividends WHERE id = $1", [row.id]);
-  assert.deepEqual(after, { amount: 900, amount_dec: "900.0000", amount_basis: "unknown", gross_amount: null, net_amount: null });
+  assert.deepEqual(after, { amount: null, amount_dec: "900.0000", amount_basis: "unknown", gross_amount: null, net_amount: null });
 });
 
 // ── /api/prices · 서버 시세 저장 · 자녀 계좌 ───────────────────────────
@@ -791,7 +771,7 @@ test("플래그 ON: 서버가 외화 보유·자녀 외화 보유 현재가를 �
   assert.equal((await one("SELECT current_price_dec::text FROM holdings WHERE id = $1", [a])).current_price_dec, "215.257000");
   assert.equal((await one("SELECT current_price_dec::text FROM child_holdings WHERE id = $1", [child.id])).current_price_dec, "215.257000");
   const k = await one("SELECT current_price, current_price_dec::text FROM holdings WHERE id = $1", [krwBody.id]);
-  assert.deepEqual(k, { current_price: 40000, current_price_dec: "40000.000000" }, "원화 보유는 건드리지 않는다");
+  assert.deepEqual(k, { current_price: null, current_price_dec: "40000.000000" }, "원화 보유는 건드리지 않는다(옛 컬럼은 처음부터 쓰지 않았다)");
   await assertForeignLegacyNull("시세 저장");
 });
 
@@ -828,16 +808,11 @@ test("플래그 ON: 자녀 계좌 외화 보유 — 소수 수량, 옛 방식 �
   await assertForeignLegacyNull("자녀 계좌");
 });
 
-test(`${SCHEMA_LABEL}: 원화 행 옛 컬럼 NULL 은 ${PRE_0006 ? "CHECK 로 거절" : "들어간다(CHECK 없음)"}, 외화 행은 옛 컬럼 NULL 허용`, { skip }, async () => {
-  const krwNull = db.pool.query(
+test("0006 뒤: 원화 행·외화 행 모두 옛 컬럼 NULL 이 들어간다(CHECK 없음)", { skip }, async () => {
+  await db.pool.query(
     "INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares, current_price, shares_dec, current_price_dec) VALUES ($1, $2, 'X1', 'x', '주식', '기타', NULL, 0, 0, 0)",
     [U1, ACC]
   );
-  if (PRE_0006) {
-    await assert.rejects(krwNull, (error: { code?: string; constraint?: string }) => error.code === "23514" && error.constraint === "holdings_legacy_values_present");
-  } else {
-    await krwNull;
-  }
   await db.pool.query(
     "INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares, current_price, shares_dec, current_price_dec, currency_code) VALUES ($1, $2, 'X2', 'x', '주식', '기타', NULL, NULL, 0, 0, 'USD')",
     [U1, ACC]

@@ -251,7 +251,7 @@ test("스냅샷: 환율이 없으면 fx_missing=true·연결 없음·기간 수�
   );
   assert.equal(snap.fx_missing, false);
   assert.equal(snap.v, "490813.0000", "원 단위로 반올림해 저장");
-  assert.equal(snap.legacy, "490813");
+  assert.equal(snap.legacy, null, "옛 컬럼은 쓰지 않는다(PR-3b)");
   const links = await q("SELECT fx_rate_id::text AS id FROM portfolio_value_snapshot_fx_rates WHERE snapshot_id = $1", [snap.id]);
   assert.deepEqual(links.map((l) => l.id), [fx.fxRateId]);
 
@@ -285,14 +285,14 @@ test("환율 조회 실패 뒤 유예 시간 동안은 외부 조회 없이 저�
   assert.deepEqual(fx.calls, ["USD", "USD"]);
 });
 
-test("스냅샷 새 컬럼은 currencies.minor_unit 자릿수로, 옛 컬럼은 정수로 쓴다(같은 계좌·날짜 동시 요청도 연결이 하나)", { skip }, async () => {
+test("스냅샷 새 컬럼은 currencies.minor_unit 자릿수로 쓰고 옛 컬럼은 쓰지 않는다(같은 계좌·날짜 동시 요청도 연결이 하나)", { skip }, async () => {
   const today = todayKst();
   await Promise.all([returns.getPortfolioReturnSummary(U1, ACC), returns.getPortfolioReturnSummary(U1, ACC)]);
   const [snap] = await q(
     "SELECT id, total_value::text AS legacy, total_value_dec::text AS v FROM portfolio_value_snapshots WHERE account_id = $1 AND snapshot_date = $2",
     [ACC, today]
   );
-  assert.equal(snap.legacy, "490813");
+  assert.equal(snap.legacy, null, "옛 컬럼은 쓰지 않는다(PR-3b)");
   assert.equal(snap.v, "490813.0000", "원화 minor_unit 0 → money.ts 규칙(ROUND_HALF_UP)으로 원 단위");
   assert.equal((await q("SELECT 1 FROM portfolio_value_snapshot_fx_rates WHERE snapshot_id = $1", [snap.id])).length, 1);
 });

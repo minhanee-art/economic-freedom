@@ -12,7 +12,7 @@ export function createFakeSql(initialHandler: SqlHandler = () => []) {
   const calls: SqlCall[] = [];
   let handler = initialHandler;
 
-  // 실제 Neon sql 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣을 수 있다(src/lib/legacy-contract.ts 의 legacyInt).
+  // 실제 Neon sql 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣을 수 있다(쓰기 경로가 식 조각을 여러 곳에 넣을 때).
   // 조각은 바깥 문장의 query 에 펼쳐 넣고(값 자리는 "?"), 조각 자신의 호출 기록은 지우며 handler 도 부르지 않는다.
   type FakeQuery = Promise<unknown> & { fakeSql?: { text: string; values: unknown[]; call: SqlCall; embedded: boolean } };
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -180,4 +180,37 @@ export function answerSessionVersion(
   if (!query.startsWith("SELECT session_version FROM users WHERE id =")) return undefined;
   const version = versions.get(values[0] as string);
   return version === undefined ? [] : [{ session_version: version }];
+}
+
+/** 옛 INTEGER 컬럼 16개(표별) — PR-3b 뒤 앱은 이 컬럼에 쓰지 않는다(0007 에서 지운다) */
+export const LEGACY_COLUMNS: Record<string, readonly string[]> = {
+  holdings: ["shares", "current_price"],
+  cost_basis: ["total_cost", "total_shares"],
+  purchase_records: ["total_spent"],
+  purchase_items: ["quantity", "price_at_purchase", "cost"],
+  sell_items: ["quantity", "price"],
+  dividends: ["amount"],
+  child_holdings: ["shares", "avg_price", "current_price"],
+  portfolio_value_snapshots: ["total_value", "total_cost"],
+};
+
+/**
+ * 쿼리 하나에서 옛 컬럼에 쓰는 곳을 찾는다(없으면 빈 배열). INSERT INTO 표 (컬럼 목록)과, UPDATE 표 … SET /
+ * ON CONFLICT … DO UPDATE SET 의 "컬럼 =" 를 본다. 별칭(h.shares)·새 컬럼(shares_dec)·다른 표의 같은 이름은 세지 않는다.
+ */
+export function legacyColumnWrites(query: string): string[] {
+  const found: string[] = [];
+  const word = (col: string) => new RegExp(`(?<![\\w.])${col}(?![\\w])`);
+  for (const m of query.matchAll(/INSERT INTO (\w+) \(([^)]*)\)/g)) {
+    const cols = LEGACY_COLUMNS[m[1]] ?? [];
+    for (const col of cols) if (word(col).test(m[2])) found.push(`${m[1]}.${col} (INSERT)`);
+    const conflict = query.slice(m.index).match(/DO UPDATE SET (.*?)(?: WHERE | RETURNING |\)\s*,\s*\w+ AS \(|$)/);
+    if (conflict) for (const col of cols) if (new RegExp(`(?<![\\w.])${col}\\s*=`).test(conflict[1])) found.push(`${m[1]}.${col} (ON CONFLICT)`);
+  }
+  for (const m of query.matchAll(/UPDATE (\w+)(?: \w+)? SET (.*?)(?: FROM | WHERE | RETURNING |$)/g)) {
+    for (const col of LEGACY_COLUMNS[m[1]] ?? []) {
+      if (new RegExp(`(?<![\\w.])${col}\\s*=`).test(m[2])) found.push(`${m[1]}.${col} (UPDATE)`);
+    }
+  }
+  return found;
 }

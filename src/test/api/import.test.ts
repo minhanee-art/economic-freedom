@@ -1,7 +1,7 @@
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 
-import { createAccountsState, createFakeSql, createSessionState, jsonRequest, readJson } from "@/test/api-helpers";
+import { createAccountsState, createFakeSql, createSessionState, jsonRequest, legacyColumnWrites, readJson } from "@/test/api-helpers";
 
 const session = createSessionState("user-1");
 const db = createFakeSql();
@@ -148,13 +148,14 @@ test("import: 날짜별로 매수 기록을 묶고 누적 투입원금을 남긴
   );
   assert.match(groups[0].query, /INSERT INTO purchase_records/);
   assert.match(groups[0].query, /INSERT INTO purchase_items/);
-  // 누적·중복 판정·누적 투입원금은 새 컬럼, 옛 컬럼에는 같은 식의 L(e) — 옛 값은 읽지 않는다
-  assert.match(groups[0].query, /UPDATE holdings SET shares = CASE WHEN abs\(ROUND\(holdings\.shares_dec \+ s\.qd\)\) <= 2147483647 THEN ROUND\(holdings\.shares_dec \+ s\.qd\)::int END, shares_dec = holdings\.shares_dec \+ s\.qd/);
+  // 누적·중복 판정·누적 투입원금은 새 컬럼만 — 옛 컬럼은 읽지도 쓰지도 않는다
+  assert.match(groups[0].query, /UPDATE holdings SET shares_dec = holdings\.shares_dec \+ s\.qd/);
+  assert.deepEqual(legacyColumnWrites(groups[0].query), []);
   assert.match(groups[0].query, /RETURNING holding_id, quantity_dec, amount_dec\s+\)/);
   assert.match(groups[0].query, /AND pi\.quantity_dec = x\.qty_dec AND pi\.price_dec = x\.price_dec/);
-  assert.match(groups[0].query, /CASE WHEN abs\(ROUND\(SUM\(amount_dec\)\)\) <= 2147483647 THEN ROUND\(SUM\(amount_dec\)\)::int END/);
   assert.match(groups[0].query, /SELECT SUM\(total_spent_dec\) FROM purchase_records/);
-  assert.match(groups[0].query, /total_cost = CASE WHEN abs\(ROUND\(cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec\)\) <= 2147483647/);
+  assert.match(groups[0].query, /DO UPDATE SET total_cost_dec = cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec/);
+  assert.doesNotMatch(groups[0].query, /qty int|price int|amount int/, "옛 컬럼용 정수 값을 넘기지 않는다");
   assert.doesNotMatch(groups[0].query, /SUM\(quantity\)|SUM\(cost\)|SUM\(amount\)|SUM\(total_spent\)|pi\.quantity =|cost_basis\.total_cost \+/);
   assert.match(groups[0].query, /INSERT INTO cost_basis/);
   // 누적 투입원금은 앞 그룹에서 실제 만든 기록 id 들을 기준으로 SQL 이 계산한다.
@@ -269,10 +270,11 @@ test("import: 매도는 원가를 SQL에서 차감하고 sell_items에 남긴다
   assert.equal(body.sellCount, 1);
   const [sell] = db.find("INSERT INTO sell_items");
   // 한 문장 안에서 INSERT 가 반영된 경우에만 수량·원가를 줄인다 (GREATEST(0, …) 설계는 그대로)
-  // 옛·새 수량 컬럼을 함께 줄이고, 원가는 잠근 원가 행으로 세운 계획(plan) 값을 옛·새 컬럼·매도 행 제거 원가에 함께 쓴다.
-  assert.match(sell.query, /SET shares = CASE WHEN abs\(ROUND\(GREATEST\(0, shares_dec - \?::numeric\)\)\) <= 2147483647 THEN ROUND\(GREATEST\(0, shares_dec - \?::numeric\)\)::int END,\s+shares_dec = GREATEST\(0, shares_dec - \?::numeric\)\s+WHERE id IN \(SELECT holding_id FROM ins\)/);
+  // 새 수량 컬럼만 줄이고, 원가는 잠근 원가 행으로 세운 계획(plan) 값을 새 컬럼·매도 행 제거 원가에 쓴다(옛 컬럼은 쓰지 않는다).
+  assert.match(sell.query, /SET shares_dec = GREATEST\(0, shares_dec - \?::numeric\)\s+WHERE id IN \(SELECT holding_id FROM ins\)/);
+  assert.deepEqual(legacyColumnWrites(sell.query), []);
   assert.match(sell.query, /AND s\.quantity_dec = \?::numeric AND s\.price_dec = \?::numeric/);
-  assert.match(sell.query, /SET total_cost = CASE WHEN abs\(ROUND\(p\.new_cost\)\) <= 2147483647 THEN ROUND\(p\.new_cost\)::int END, total_cost_dec = p\.new_cost/);
+  assert.match(sell.query, /SET total_cost_dec = p\.new_cost, total_shares_dec = p\.new_shares/);
   assert.match(sell.query, /GREATEST\(0, cb\.s - \?::numeric\) AS new_shares/);
   assert.match(sell.query, /WHERE cost_basis\.holding_id IN \(SELECT id FROM h\) AND cost_basis\.total_shares_dec > 0/);
   assert.match(sell.query, /WHERE cost_basis\.id = p\.id AND EXISTS \(SELECT 1 FROM ins\)/);

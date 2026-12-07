@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
-import { dual } from "@/lib/dual-write";
+import { krwInput } from "@/lib/krw-input";
 import {
   foreignValue,
   foreignWritesEnabled,
@@ -76,17 +76,15 @@ export async function POST(
     }
   }
 
-  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 함께 쓴다(예전처럼 정수로 반올림 — 소수 입력 개방은 뒤 PR).
-  const qty = dual(shares);
-  const avg = dual(avgPrice);
-  const price = dual(currentPrice);
+  // 새 NUMERIC 컬럼(*_dec)에만 쓴다(예전처럼 정수로 반올림 — 소수 입력 개방은 뒤 PR). 옛 INTEGER 컬럼은 쓰지 않는다.
+  const qty = krwInput(shares);
+  const avg = krwInput(avgPrice);
+  const price = krwInput(currentPrice);
   const [row] = await sql`
-    INSERT INTO child_holdings (child_id, user_id, code, name, shares, avg_price, current_price,
-                                shares_dec, avg_price_dec, current_price_dec)
-    VALUES (${childId}, ${session.userId}, ${code}, ${name}, ${qty.legacy}, ${avg.legacy}, ${price.legacy},
-            ${qty.dec}, ${avg.dec}, ${price.dec})
+    INSERT INTO child_holdings (child_id, user_id, code, name, shares_dec, avg_price_dec, current_price_dec)
+    VALUES (${childId}, ${session.userId}, ${code}, ${name}, ${qty.dec}, ${avg.dec}, ${price.dec})
     ON CONFLICT (child_id, code) DO UPDATE SET
-      name = EXCLUDED.name, shares = EXCLUDED.shares, avg_price = EXCLUDED.avg_price, current_price = EXCLUDED.current_price,
+      name = EXCLUDED.name,
       shares_dec = EXCLUDED.shares_dec, avg_price_dec = EXCLUDED.avg_price_dec, current_price_dec = EXCLUDED.current_price_dec
     WHERE child_holdings.currency_code = mc_legacy_currency_code()
     RETURNING id, child_id, code, name,
@@ -102,7 +100,7 @@ export async function POST(
  * 해외 종목 자녀 보유 — POST { instrumentId, shares, avgPrice } (기능 플래그가 켜졌을 때만).
  *   - code(표시 티커)·통화는 종목 마스터에서 온다. shares(소수 8자리)·avgPrice(소수 6자리)는 원본 통화 Decimal 문자열.
  *   - currentPrice 는 받지 않는다 — 서버가 시세 출처에서 받아 원본 통화로 저장하고, 받지 못하면 0(모름).
- *   - 옛 INTEGER 컬럼은 NULL. 같은 자녀·같은 코드가 이미 있으면 같은 통화일 때만 갱신하고, 통화가 다르면 409.
+ *   - 옛 INTEGER 컬럼은 쓰지 않는다. 같은 자녀·같은 코드가 이미 있으면 같은 통화일 때만 갱신하고, 통화가 다르면 409.
  */
 async function postForeignChildHolding(userId: string, childId: string, body: Record<string, unknown>) {
   if (!(await foreignWritesEnabled())) {
@@ -132,9 +130,9 @@ async function postForeignChildHolding(userId: string, childId: string, body: Re
   if (quote && quote.currency === instrument.currency_code) priceDec = toDecimalString(roundTo(quote.price, PRICE_SCALE));
 
   const [row] = await sql`
-    INSERT INTO child_holdings (child_id, user_id, code, name, shares, avg_price, current_price,
+    INSERT INTO child_holdings (child_id, user_id, code, name,
                                 shares_dec, avg_price_dec, current_price_dec, instrument_id, currency_code)
-    VALUES (${childId}, ${userId}, ${instrument.ticker}, ${name}, NULL, NULL, NULL,
+    VALUES (${childId}, ${userId}, ${instrument.ticker}, ${name},
             ${shares.dec}, ${avgPrice.dec}, ${priceDec}, ${instrumentId}, ${instrument.currency_code})
     ON CONFLICT (child_id, code) DO UPDATE SET
       name = EXCLUDED.name, shares_dec = EXCLUDED.shares_dec, avg_price_dec = EXCLUDED.avg_price_dec,

@@ -13,15 +13,15 @@
 //   - shares_short: 현재 보유 수량이 되돌릴 수량보다 적음 (직접 편집·매도로 줄어든 경우)
 //   - cost_basis_mismatch: 원가 기록이 없거나 되돌릴 수량·금액보다 작음
 //
-// 판단과 되돌림은 새 NUMERIC 컬럼(*_dec)으로만 하고, 원화 행의 옛 INTEGER 컬럼에는 같은 식의 결과를 L(e)로 쓴다
-// (src/lib/legacy-contract.ts — 옛 컬럼 값은 읽지 않는다). 되돌릴 양은 이 기록 항목에 저장된 값의 합이다
+// 판단과 되돌림은 새 NUMERIC 컬럼(*_dec)으로만 하고, 옛 INTEGER 컬럼은 읽지도 쓰지도 않는다
+// (0006 뒤 관리하지 않는 컬럼 — 0007 에서 지운다). 되돌릴 양은 이 기록 항목에 저장된 값의 합이다
 // (매수 항목은 만든 뒤 바뀌지 않는다). 원가의 실제 원화 결제액 합(total_settled_krw)은 NULL(모름)이면 NULL 로 두고,
 // 값이 있어도 이 기록 항목 중 결제액을 모르는 것이 있으면 정확히 뺄 수 없으므로 NULL(모름)로 바꾼다 — 값을 지어내지 않는다.
 // 거래 당시 환율 원가 합(total_cost_at_trade_fx_krw)도 같은 규칙이다(항목마다 ROUND(체결금액 × fx_rate)를 뺀다).
 //
-// 외화 기록(다중 통화 PR5): 외화 행은 옛 INTEGER 컬럼이 NULL 이다. 비교는 원화·외화 모두 새 컬럼으로 한다.
+// 외화 기록(다중 통화 PR5): 비교는 원화·외화 모두 새 컬럼으로 한다.
 // 소수 매수로 체결금액이 0 으로 반올림된 외화 기록은, 남는 수량의 평균원가 몫이 통화 자릿수로 0 일 때 남는 원가 0 을 허용한다.
-// 옛 컬럼은 원화 행에서만 다시 쓰고, 외화 행의 옛 컬럼은 건드리지 않는다(근사값을 쓰지 않는다). 원본통화 원가·결제액 합 되돌림 규칙은 원화와 같다(위 설명).
+// 원본통화 원가·결제액 합 되돌림 규칙은 원화와 같다(위 설명).
 // 응답의 옛 숫자 필드(removedQuantity·removedCost·shares·totalCost·totalShares)는 *_dec 에서 legacyNumber 로 만든다(외화는 null).
 //
 // 기록 삭제·보유 수량·원가 갱신은 하나의 SQL 문(데이터 변경 CTE)으로 처리해 원자적이다.
@@ -33,7 +33,7 @@ import { selectRequestAccount } from "@/lib/account-selection";
 import { isUuid } from "@/lib/record-validation";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import { BASE_CURRENCY } from "@/lib/valuation";
-import { legacyInt, legacyNumber } from "@/lib/legacy-contract";
+import { legacyNumber } from "@/lib/legacy-contract";
 
 type Conflict = {
   holdingId: string;
@@ -152,17 +152,14 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       ),
       upd_h AS (
         UPDATE holdings h
-        -- 옛 컬럼은 원화 보유에서만 다시 쓴다(외화 행은 새 컬럼만 — 옛 값은 건드리지 않는다)
-        SET shares = CASE WHEN p.legacy THEN ${legacyInt(sql`h.shares_dec - p.quantity_dec`)} ELSE h.shares END,
-            shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
+        SET shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND h.id = p.holding_id AND h.user_id = ${userId} AND h.account_id = ${accountId}
         RETURNING h.id, h.shares_dec
       ),
       upd_cb AS (
         UPDATE cost_basis cb
-        SET total_shares = CASE WHEN p.legacy THEN ${legacyInt(sql`p.new_shares`)} ELSE cb.total_shares END, total_shares_dec = p.new_shares,
-            total_cost = CASE WHEN p.legacy THEN ${legacyInt(sql`p.new_cost`)} ELSE cb.total_cost END, total_cost_dec = p.new_cost,
+        SET total_shares_dec = p.new_shares, total_cost_dec = p.new_cost,
             total_settled_krw = p.new_krw,
             total_cost_at_trade_fx_krw = p.new_cb_fx,
             updated_at = NOW()
@@ -201,7 +198,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
           JOIN upd_h h ON h.id = p.holding_id
           LEFT JOIN upd_cb cb ON cb.holding_id = p.holding_id
         ), '[]'::json) AS holdings,
-        -- 외화 항목(옛 컬럼 NULL)의 원본 통화 값 — 원화만 있는 기록이면 빈 배열이고 응답에 넣지 않는다
+        -- 외화 항목의 원본 통화 값 — 원화만 있는 기록이면 빈 배열이고 응답에 넣지 않는다
         COALESCE((
           SELECT json_agg(json_build_object(
                    'holdingId', p.holding_id,

@@ -1,8 +1,8 @@
 // 거래내역 일괄 등록 API (매수/매도/배당 + 중복 필터)
 //
-// 이중 기록: 수량·단가·금액은 0 이상의 정수만 받고(소수 입력은 아직 열지 않음 — 아닌 줄은 400 invalidRows 로 알린다),
-// money.ts 로 만든 같은 값을 옛 INTEGER 컬럼과 새 NUMERIC 컬럼(*_dec)에 함께 쓴다. 중복 판정·누적·필터는 새 컬럼으로만 하고,
-// 누적한 옛 컬럼 값은 같은 문장에서 새 컬럼에 쓰는 식의 결과를 L(e)로 쓴다(src/lib/legacy-contract.ts — 옛 값은 읽지 않는다).
+// 수량·단가·금액은 0 이상의 정수만 받고(소수 입력은 아직 열지 않음 — 아닌 줄은 400 invalidRows 로 알린다),
+// money.ts 로 반올림한 값을 새 NUMERIC 컬럼(*_dec)에만 쓴다. 중복 판정·누적·필터도 새 컬럼으로만 한다
+// (옛 INTEGER 컬럼은 읽지도 쓰지도 않는다 — 0006 뒤 관리하지 않는 컬럼).
 // 매도로 줄이는 원가는 trades 와 같은 규칙(평균원가 비율, 원본 통화 자릿수 반올림, 결제액 합 NULL 유지)이다.
 // 실제 원화 결제액(settled_krw)은 내역에 없으므로 NULL 로 둔다.
 // 배당: 마이그레이션 0002 뒤에는 같은 종목·같은 날 여러 건을 받는다. 거래 식별자(externalId)가 있으면 그것으로 중복을
@@ -14,8 +14,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
-import { dual, dualProduct } from "@/lib/dual-write";
-import { legacyInt } from "@/lib/legacy-contract";
+import { krwInput, krwInputProduct } from "@/lib/krw-input";
 import { DIVIDEND_SOURCE, importDividendKey, isValidDividendKey, withDividendSchema } from "@/lib/dividend-write";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 
@@ -92,7 +91,7 @@ export async function POST(request: Request) {
     }));
 
     // 입력 검증 — 빈 종목코드·날짜, 음수·범위 초과, 정수가 아닌 수량·단가·금액(소수 입력은 아직 열지 않았다)은
-    // 해당 줄을 알려 주며 전체를 거절한다(일부만 반영하지 않는다). 통과한 값은 정수라 옛·새 컬럼에 같은 값이 들어간다.
+    // 해당 줄을 알려 주며 전체를 거절한다(일부만 반영하지 않는다).
     const INT_MAX = 2_147_483_647;
     const invalidRows: { row: number; date: unknown; code: unknown; field: string; value: unknown }[] = [];
     normalizedItems.forEach((it, index) => {
@@ -191,13 +190,13 @@ async function runImport(input: {
   function planHolding(item: ImportItem) {
     if (knownCodes.has(item.code)) return;
     knownCodes.add(item.code);
-    const price = dual(item.price || 0);
+    const price = krwInput(item.price || 0);
     queries.push(sql`
       WITH ins AS (
-        INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price, target_pct,
-                              shares, shares_dec, current_price_dec)
-        VALUES (${randomUUID()}, ${userId}, ${accountId}, ${item.code}, ${item.name}, '주식', '기타', ${price.legacy}, 0,
-                0, 0, ${price.dec})
+        INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, target_pct,
+                              shares_dec, current_price_dec)
+        VALUES (${randomUUID()}, ${userId}, ${accountId}, ${item.code}, ${item.name}, '주식', '기타', 0,
+                0, ${price.dec})
         ON CONFLICT DO NOTHING
         RETURNING id
       )
@@ -238,20 +237,17 @@ async function runImport(input: {
     rows.forEach(planHolding);
     const payload = JSON.stringify(
       rows.map((r) => {
-        const qty = dual(r.qty);
-        const price = dual(r.price);
-        const amount = dual(r.amount);
-        return {
-          code: r.code, name: r.name ?? "", qty: qty.legacy, price: price.legacy, amount: amount.legacy,
-          qty_dec: qty.dec, price_dec: price.dec, amount_dec: amount.dec,
-        };
+        const qty = krwInput(r.qty);
+        const price = krwInput(r.price);
+        const amount = krwInput(r.amount);
+        return { code: r.code, name: r.name ?? "", qty_dec: qty.dec, price_dec: price.dec, amount_dec: amount.dec };
       })
     );
     queries.push(sql`
       WITH src AS (
-        SELECT x.code, x.name, x.qty, x.price, x.amount, x.qty_dec, x.price_dec, x.amount_dec
+        SELECT x.code, x.name, x.qty_dec, x.price_dec, x.amount_dec
         FROM jsonb_to_recordset(${payload}::jsonb)
-          AS x(code text, name text, qty int, price int, amount int, qty_dec numeric, price_dec numeric, amount_dec numeric)
+          AS x(code text, name text, qty_dec numeric, price_dec numeric, amount_dec numeric)
         WHERE NOT ${skipDuplicates}::boolean OR NOT EXISTS (
           SELECT 1 FROM purchase_items pi JOIN purchase_records pr ON pr.id = pi.record_id
           WHERE pr.user_id = ${userId} AND pr.account_id = ${accountId} AND pr.date = ${date}::date
@@ -266,8 +262,8 @@ async function runImport(input: {
         FOR UPDATE
       ),
       rec AS (
-        INSERT INTO purchase_records (id, user_id, account_id, date, total_spent, total_value_after, total_spent_dec)
-        SELECT ${recordId}::uuid, ${userId}, ${accountId}, ${date}::date, ${legacyInt(sql`SUM(amount_dec)`)},
+        INSERT INTO purchase_records (id, user_id, account_id, date, total_value_after, total_spent_dec)
+        SELECT ${recordId}::uuid, ${userId}, ${accountId}, ${date}::date,
                ROUND(COALESCE((SELECT SUM(total_spent_dec) FROM purchase_records WHERE id = ANY(${previousRecordIds}::uuid[])), 0)
                      + SUM(amount_dec))::bigint,
                SUM(amount_dec)
@@ -275,32 +271,27 @@ async function runImport(input: {
         RETURNING id
       ),
       ins AS (
-        INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost,
-                                    quantity_dec, price_dec, amount_dec)
-        SELECT rec.id, h.id, src.code, src.name, src.qty, src.price, src.amount, src.qty_dec, src.price_dec, src.amount_dec
+        INSERT INTO purchase_items (record_id, holding_id, code, name, quantity_dec, price_dec, amount_dec)
+        SELECT rec.id, h.id, src.code, src.name, src.qty_dec, src.price_dec, src.amount_dec
         FROM src CROSS JOIN rec
         JOIN locked h ON h.code = src.code
         RETURNING holding_id, quantity_dec, amount_dec
       ),
       bumped AS (
-        UPDATE holdings SET shares = ${legacyInt(sql`holdings.shares_dec + s.qd`)}, shares_dec = holdings.shares_dec + s.qd
+        UPDATE holdings SET shares_dec = holdings.shares_dec + s.qd
         FROM (SELECT holding_id, SUM(quantity_dec) AS qd FROM ins GROUP BY holding_id) s
         WHERE holdings.id = s.holding_id
         RETURNING holdings.id
       ),
       costed AS (
-        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares,
-                                total_cost_dec, total_shares_dec, total_settled_krw)
-        SELECT ${userId}, ${accountId}, holding_id, ${legacyInt(sql`SUM(amount_dec)`)}, ${legacyInt(sql`SUM(quantity_dec)`)},
-               SUM(amount_dec), SUM(quantity_dec), NULL
+        INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost_dec, total_shares_dec, total_settled_krw)
+        SELECT ${userId}, ${accountId}, holding_id, SUM(amount_dec), SUM(quantity_dec), NULL
         FROM ins
         WHERE holding_id IN (SELECT id FROM bumped)
         GROUP BY holding_id
         ORDER BY holding_id
         ON CONFLICT (user_id, holding_id)
-        DO UPDATE SET total_cost = ${legacyInt(sql`cost_basis.total_cost_dec + EXCLUDED.total_cost_dec`)},
-                      total_shares = ${legacyInt(sql`cost_basis.total_shares_dec + EXCLUDED.total_shares_dec`)},
-                      total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
+        DO UPDATE SET total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
                       total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
                       total_settled_krw = NULL
         RETURNING id
@@ -318,9 +309,9 @@ async function runImport(input: {
   // amount_dec 는 체결금액(수량 × 단가, money.ts)이다 — 실제 결제액이 아니므로 settled_krw 는 NULL.
   for (const row of sellItems) {
     planHolding(row);
-    const qty = dual(row.qty);
-    const price = dual(row.price);
-    const sellAmount = dualProduct(qty.dec, price.dec);
+    const qty = krwInput(row.qty);
+    const price = krwInput(row.price);
+    const sellAmount = krwInputProduct(qty.dec, price.dec);
     queries.push(sql`
       WITH h AS (
         SELECT id FROM holdings WHERE user_id = ${userId} AND account_id = ${accountId} AND code = ${row.code}
@@ -344,9 +335,9 @@ async function runImport(input: {
         FROM cb
       ),
       ins AS (
-        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date,
+        INSERT INTO sell_items (user_id, account_id, holding_id, code, name, date,
                                 quantity_dec, price_dec, amount_dec, settled_krw, removed_cost_dec, removed_cost_krw)
-        SELECT ${userId}, ${accountId}, h.id, ${row.code}, ${row.name ?? ""}, ${qty.legacy}::int, ${price.legacy}::int, ${row.date}::date,
+        SELECT ${userId}, ${accountId}, h.id, ${row.code}, ${row.name ?? ""}, ${row.date}::date,
                ${qty.dec}::numeric, ${price.dec}::numeric, ${sellAmount.dec}::numeric, NULL,
                (SELECT p.c - p.new_cost FROM plan p), (SELECT p.k - p.new_krw FROM plan p)
         FROM h
@@ -359,14 +350,12 @@ async function runImport(input: {
       ),
       sold AS (
         UPDATE holdings
-        SET shares = ${legacyInt(sql`GREATEST(0, shares_dec - ${qty.dec}::numeric)`)},
-            shares_dec = GREATEST(0, shares_dec - ${qty.dec}::numeric)
+        SET shares_dec = GREATEST(0, shares_dec - ${qty.dec}::numeric)
         WHERE id IN (SELECT holding_id FROM ins) RETURNING id
       ),
       costed AS (
         UPDATE cost_basis
-        SET total_cost = ${legacyInt(sql`p.new_cost`)}, total_cost_dec = p.new_cost,
-            total_shares = ${legacyInt(sql`p.new_shares`)}, total_shares_dec = p.new_shares,
+        SET total_cost_dec = p.new_cost, total_shares_dec = p.new_shares,
             total_settled_krw = p.new_krw
         FROM plan p
         WHERE cost_basis.id = p.id AND EXISTS (SELECT 1 FROM ins)
@@ -385,13 +374,13 @@ async function runImport(input: {
     //    이미 있을 때 넣지 않고 '확인 필요'(needsReview)로 돌려준다. 조용히 건너뛰지 않는다.
     for (const row of dividendItems) {
       planHolding(row);
-      const amount = dual(row.amount);
+      const amount = krwInput(row.amount);
       const key = importDividendKey(row.externalId ?? null);
       if (key) {
         queries.push(sql`
           WITH ins AS (
-            INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source, source_key)
-            SELECT ${userId}, ${accountId}, h.id, ${amount.legacy}::int, ${amount.dec}::numeric, ${row.date}::date, 'CSV 자동 등록',
+            INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo, source, source_key)
+            SELECT ${userId}, ${accountId}, h.id, ${amount.dec}::numeric, ${row.date}::date, 'CSV 자동 등록',
                    ${DIVIDEND_SOURCE.import}, ${key}
             FROM holdings h WHERE h.user_id = ${userId} AND h.account_id = ${accountId} AND h.code = ${row.code}
             ON CONFLICT (holding_id, source, source_key) WHERE source_key IS NOT NULL DO NOTHING
@@ -415,8 +404,8 @@ async function runImport(input: {
             LIMIT 1
           ),
           ins AS (
-            INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source)
-            SELECT ${userId}, ${accountId}, h.id, ${amount.legacy}::int, ${amount.dec}::numeric, ${row.date}::date, 'CSV 자동 등록',
+            INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo, source)
+            SELECT ${userId}, ${accountId}, h.id, ${amount.dec}::numeric, ${row.date}::date, 'CSV 자동 등록',
                    ${DIVIDEND_SOURCE.import}
             FROM h WHERE NOT EXISTS (SELECT 1 FROM clash)
             RETURNING id
@@ -435,12 +424,12 @@ async function runImport(input: {
       if (seenDiv.has(key)) { dupSkipped++; continue; }
       seenDiv.add(key);
       planHolding(row);
-      const amount = dual(row.amount);
+      const amount = krwInput(row.amount);
       // DO NOTHING: 기존 (종목,날짜) 배당을 조용히 덮어쓰지 않는다(실제 금액 유실 방지).
       queries.push(sql`
         WITH ins AS (
-          INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo)
-          SELECT ${userId}, ${accountId}, h.id, ${amount.legacy}::int, ${amount.dec}::numeric, ${row.date}::date, 'CSV 자동 등록'
+          INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo)
+          SELECT ${userId}, ${accountId}, h.id, ${amount.dec}::numeric, ${row.date}::date, 'CSV 자동 등록'
           FROM holdings h WHERE h.user_id = ${userId} AND h.account_id = ${accountId} AND h.code = ${row.code}
           ON CONFLICT (holding_id, date) DO NOTHING
           RETURNING id

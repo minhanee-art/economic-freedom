@@ -3,8 +3,8 @@
 //   - up 뒤: CHECK *_legacy_values_present 0개, 옛 컬럼 DEFAULT 없음, 스냅샷 옛 컬럼 NULL 허용, 행 전체 체크섬 그대로
 //   - down 뒤: pg_get_constraintdef·컬럼 DEFAULT·NOT NULL 이 0005 까지만 적용한 상태와 같다(두 번 왕복해도), 행 전체 체크섬 그대로
 //   - 게이트 G1: 0006 이 적용된 DB 에서 migration0003Ready() = true, 플래그 ON 이면 GET /api/config 의 foreign_writes_enabled = true
-//   - 0006 전·후 원화 쓰기(PR-1 코드, 계획 §3-3 머리말): 누적 원가 L(e) 가 int4 를 넘으면 0006 전에는 CHECK 로 실패, 0006 뒤에는
-//     옛 컬럼 NULL 로 성공(새 값은 정확)
+//   - 0006 전·후 원화 쓰기(PR-3b 코드 — 옛 컬럼을 쓰지 않는다): 0006 전(실제 0006 down)에는 0003 CHECK 로 실패하고 아무것도
+//     남기지 않는다, 0006 뒤에는 성공하고 옛 컬럼은 NULL(운영 절차 "0006 적용 뒤에만 PR-3b 병합"의 근거)
 //   - down 되채우기: 0006 뒤 원화 옛 값이 NULL·틀린 값이어도 down 뒤 옛 = ROUND(새), 외화 옛 값은 NULL 그대로, updated_at 불변,
 //     값이 같은 행은 건드리지 않는다(xmin 그대로). down 뒤 CHECK 가 다시 원화 행 옛 NULL 을 거절한다
 //     스냅샷 옛 값은 앱(LEGACY_SCALE 0)과 같은 0자리 표기로 되채우고, 수치가 같은 행(410000.0000)은 건드리지 않는다
@@ -20,7 +20,7 @@ import test, { after, before, mock } from "node:test";
 
 import { bootstrapSchema } from "../../scripts/schema/bootstrap.mjs";
 import { migrateDown, migrateUp as migrateUpUntyped } from "../../scripts/migrate.mjs";
-import { dual } from "@/lib/dual-write";
+import { krwInput } from "@/lib/krw-input";
 import { authRequest } from "@/test/api-helpers";
 import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
@@ -85,6 +85,8 @@ let client: Client;
 let writes: typeof import("@/lib/foreign-write");
 let configRoute: typeof import("@/app/api/config/route");
 let purchasesRoute: typeof import("@/app/api/purchases/route");
+let holdingsRoute: typeof import("@/app/api/holdings/route");
+let dividendsRoute: typeof import("@/app/api/dividends/route");
 const silent = () => {};
 
 type Definitions = {
@@ -95,6 +97,8 @@ type Definitions = {
 let baseline: Definitions;
 /** 시드 직후 8개 표 행 전체 체크섬 */
 let seedRows: Record<string, string>;
+
+const CHECKS_SQL = "SELECT conname FROM pg_constraint WHERE contype = 'c' AND conname LIKE '%\\_legacy\\_values\\_present'";
 
 async function q(text: string, values: unknown[] = []) {
   return (await client.query(text, values)).rows as Record<string, unknown>[];
@@ -295,6 +299,8 @@ before(async () => {
   writes = await import("@/lib/foreign-write");
   configRoute = await import("@/app/api/config/route");
   purchasesRoute = await import("@/app/api/purchases/route");
+  holdingsRoute = await import("@/app/api/holdings/route");
+  dividendsRoute = await import("@/app/api/dividends/route");
 });
 
 after(async () => {
@@ -358,40 +364,68 @@ test("게이트 G1: 0006 이 적용된 DB 에서 migration0003Ready() = true, �
   }
 });
 
-test("원화 매수 누적 원가가 int4 를 넘으면(L(e) = NULL) 0006 전에는 CHECK 로 실패, 0006 뒤에는 옛 컬럼 NULL 로 들어간다", { skip }, async () => {
-  // 입력은 건당 INT_MAX 까지라 한 번에는 넘지 않는다 — 같은 보유에 두 번 사서 cost_basis 누적이 int4 를 넘게 한다
-  const big = 2_000_000_000;
+test("PR-3b 코드는 0006 이 적용된 DB 에서만 동작한다: 0006 전(실제 0006 down) 스키마에서는 원화 매수·보유 추가·배당이 CHECK 로 실패하고 아무것도 남기지 않는다, 0006 뒤에는 성공하고 옛 컬럼은 NULL", { skip }, async () => {
+  // 운영 절차의 근거: PR-3b 는 운영 DB 에 0005·0006 을 적용한 뒤에만 병합한다(그 전에 배포되면 원화 저장이 모두 실패한다).
   const [h] = await q(
     `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares, current_price, shares_dec, current_price_dec)
-     VALUES ($1, $2, 'BIG006', 'big', '주식', '국장', 0, 0, 0, 0) RETURNING id`,
+     VALUES ($1, $2, 'PR3B06', 'pr3b', '주식', '국장', 0, 0, 0, 0) RETURNING id`,
     [U1, ACC]
   );
   const buy = (date: string) =>
     purchasesRoute.POST(
-      authRequest("POST", { url: "https://pension.test/api/purchases", body: { date, items: [{ holdingId: h.id, quantity: 1, price: big, cost: big }] } })
+      authRequest("POST", { url: "https://pension.test/api/purchases", body: { date, items: [{ holdingId: h.id, quantity: 2, price: 1500, cost: 3000 }] } })
     );
+  const addHolding = () =>
+    holdingsRoute.POST(
+      authRequest("POST", { url: "https://pension.test/api/holdings", body: { code: "PR3B07", name: "pr3b 추가", category: "주식", shares: 3, avg_price: 1000, current_price: 1100 } })
+    );
+  const addDividend = () =>
+    dividendsRoute.POST(authRequest("POST", { url: "https://pension.test/api/dividends", body: { holdingId: h.id, amount: 500, date: "2026-12-05" } }));
+  const footprint = async () =>
+    (await q(
+      `SELECT (SELECT COUNT(*)::int FROM purchase_items WHERE holding_id = $1) AS items,
+              (SELECT COUNT(*)::int FROM purchase_records WHERE user_id = $2 AND id NOT IN (SELECT record_id FROM purchase_items)) AS empty_records,
+              (SELECT COUNT(*)::int FROM cost_basis WHERE holding_id = $1) AS cost_rows,
+              (SELECT shares_dec::text FROM holdings WHERE id = $1) AS shares_dec,
+              (SELECT COUNT(*)::int FROM holdings WHERE user_id = $2 AND code = 'PR3B07') AS added,
+              (SELECT COUNT(*)::int FROM dividends WHERE holding_id = $1) AS dividends`,
+      [h.id, U1]
+    ))[0];
+  const nothing = { items: 0, empty_records: 0, cost_rows: 0, shares_dec: "0.00000000", added: 0, dividends: 0 };
   session.userId = U1;
   try {
     await migrateDown(client, "0006", { log: silent });
     try {
-      assert.equal((await buy("2026-12-04")).status, 201, "0006 전 첫 매수(누적 2e9 ≤ int4)");
-      const second = await buy("2026-12-05");
-      assert.equal(second.status, 500, `0006 전 두 번째 매수는 CHECK 위반으로 실패: ${await second.clone().text()}`);
-      const cb = (await q("SELECT total_cost, total_cost_dec::text FROM cost_basis WHERE holding_id = $1", [h.id]))[0];
-      assert.deepEqual(cb, { total_cost: big, total_cost_dec: "2000000000.0000" }, "실패한 매수는 아무것도 남기지 않는다");
+      assert.equal((await q(CHECKS_SQL)).length, 7, "0006 전: 0003 CHECK 7개");
+      // 라우트가 500 을 돌려주거나(매수·배당) 오류를 그대로 던진다(보유 추가 — Next 가 500 으로 바꾼다). 둘 다 0003 CHECK 위반이어야 한다.
+      const failure = async (run: () => Promise<Response>) => {
+        try {
+          const response = await run();
+          return { status: response.status, text: await response.text() };
+        } catch (error) {
+          return { status: 500, text: `${(error as Error).message} ${(error as { constraint?: string }).constraint ?? ""}` };
+        }
+      };
+      for (const [label, run] of [["매수", () => buy("2026-12-04")], ["보유 추가", addHolding], ["배당", addDividend]] as const) {
+        const { status, text } = await failure(run);
+        assert.equal(status, 500, `0006 전 ${label}는 실패: ${text}`);
+        assert.match(text, /legacy_values_present/, `${label}: 0003 CHECK 위반`);
+      }
+      assert.deepEqual(await footprint(), nothing, "실패한 쓰기는 아무것도 남기지 않는다(트랜잭션 전체가 되돌려진다)");
     } finally {
       await migrateUp(client, { log: silent });
     }
-    const second = await buy("2026-12-05");
-    assert.equal(second.status, 201, `0006 뒤에는 성공: ${await second.clone().text()}`);
+    assert.equal((await buy("2026-12-04")).status, 201, "0006 뒤 매수 성공");
+    assert.equal((await addHolding()).status, 201, "0006 뒤 보유 추가 성공");
+    assert.equal((await addDividend()).status, 201, "0006 뒤 배당 성공");
     const cb = (await q("SELECT total_cost, total_shares, total_cost_dec::text, total_shares_dec::text FROM cost_basis WHERE holding_id = $1", [h.id]))[0];
-    assert.deepEqual(cb, { total_cost: null, total_shares: 2, total_cost_dec: "4000000000.0000", total_shares_dec: "2.00000000" }, "옛 = L(새): 범위 밖이면 NULL");
+    assert.deepEqual(cb, { total_cost: null, total_shares: null, total_cost_dec: "3000.0000", total_shares_dec: "2.00000000" }, "새 값만 쓰고 옛 컬럼은 NULL");
     const hold = (await q("SELECT shares, shares_dec::text FROM holdings WHERE id = $1", [h.id]))[0];
-    assert.deepEqual(hold, { shares: 2, shares_dec: "2.00000000" });
+    assert.deepEqual(hold, { shares: 0, shares_dec: "2.00000000" }, "기존 행의 옛 값(0)은 다시 맞추지 않는다");
   } finally {
     session.userId = null;
-    await q("DELETE FROM purchase_records WHERE id IN (SELECT record_id FROM purchase_items WHERE holding_id = $1)", [h.id]);
-    await q("DELETE FROM holdings WHERE id = $1", [h.id]);
+    await q("DELETE FROM purchase_records WHERE id IN (SELECT record_id FROM purchase_items WHERE holding_id IN (SELECT id FROM holdings WHERE user_id = $1 AND code IN ('PR3B06', 'PR3B07')))", [U1]);
+    await q("DELETE FROM holdings WHERE user_id = $1 AND code IN ('PR3B06', 'PR3B07')", [U1]);
   }
 });
 
@@ -439,12 +473,12 @@ test("0006 뒤 원화 행 옛 컬럼 NULL·DEFAULT 없음, down 은 옛 = ROUND(
   assert.equal(await foreignLegacyNotNull(), 0, "외화 행 옛 값은 NULL 그대로");
   assert.deepEqual(await updatedAts(), stamps, "updated_at 은 바뀌지 않는다");
   assert.equal(String((await q("SELECT xmin::text AS x FROM holdings WHERE code = 'K0006B'"))[0].x), untouched, "값이 같은 행은 갱신하지 않는다");
-  // 스냅샷 옛 값 표기: 되채운 행은 앱(portfolio-returns.ts — dual(x).legacy, LEGACY_SCALE 0)이 쓰는 표기와 같다
+  // 스냅샷 옛 값 표기: 되채운 행은 PR-1 앱(portfolio-returns.ts 의 dual(x).legacy — 0자리 반올림, 지금 krwInput(x).num 과 같은 값)이 쓰던 표기와 같다
   const snapshots = await q(
     "SELECT snapshot_date::text AS d, total_value::text AS tv, total_cost::text AS tc, total_value_dec::text AS tvd, total_cost_dec::text AS tcd FROM portfolio_value_snapshots ORDER BY 1"
   );
   for (const r of snapshots.filter((x) => x.d !== "2026-12-02")) {
-    assert.deepEqual([r.tv, r.tc], [String(dual(String(r.tvd)).legacy), String(dual(String(r.tcd)).legacy)], `${r.d} 스냅샷 옛 값 0자리 표기`);
+    assert.deepEqual([r.tv, r.tc], [String(krwInput(String(r.tvd)).num), String(krwInput(String(r.tcd)).num)], `${r.d} 스냅샷 옛 값 0자리 표기`);
   }
   assert.deepEqual(snapshots.map((r) => [r.d, r.tv, r.tc]), [
     ["2026-12-01", "400000", "390000"], ["2026-12-02", "410000.0000", "390000"], ["2026-12-03", "420000", "395000"],
@@ -605,7 +639,7 @@ test("down 사전 검사: 원인을 하나씩 — 원화 *_dec 소수(A-3), 스�
     assert.deepEqual(await definitions(), baseline);
     assert.deepEqual(await mismatches(), ZERO);
     const [snap] = await q("SELECT total_value::text AS v FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-02'");
-    assert.equal(snap.v, String(dual("3000000000").legacy), "앱과 같은 0자리 표기(3000000000)");
+    assert.equal(snap.v, String(krwInput("3000000000").num), "앱과 같은 0자리 표기(3000000000)");
     await migrateUp(client, { log: silent });
   } finally {
     await q("UPDATE portfolio_value_snapshots SET total_value_dec = 410000, total_value = 410000 WHERE snapshot_date = '2026-12-02'");

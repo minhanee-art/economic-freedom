@@ -26,7 +26,7 @@ import { LEGACY_AMOUNT_COLUMNS, createPgTestDb, legacyColumnState, type PgTestDb
 // migrate.mjs 는 JSDoc 이 없어 기본값 null 에서 to 의 타입을 null 로 추론한다 — 여기서만 타입을 넓힌다.
 const migrateUp = migrateUpUntyped as (
   client: unknown,
-  options?: { to?: string | null; log?: (message: string) => void }
+  options?: { to?: string | null; lockTimeout?: string; log?: (message: string) => void }
 ) => Promise<void>;
 
 const connectionString = process.env.TEST_DATABASE_URL;

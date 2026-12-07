@@ -122,7 +122,8 @@ BEGIN
       AND t.tgname NOT LIKE 'trg\_mc\_sync\_%'
       AND NOT ((c.relname, t.tgname) IN (('holdings', 'trg_holdings_updated_at'), ('cost_basis', 'trg_cost_basis_updated_at'),
                                          ('child_holdings', 'trg_child_holdings_updated_at'))
-               AND t.tgfoid = to_regprocedure('public.update_updated_at()'));
+               -- 기준 함수가 없으면 to_regprocedure 가 NULL — 비교가 NULL 이 되어 트리거가 조용히 빠지지 않게 false 로 본다
+               AND COALESCE(t.tgfoid = to_regprocedure('public.update_updated_at()'), false));
   IF deps IS NOT NULL THEN
     problems := problems || format('저장소가 모르는 트리거가 있음: %s — 함수 본문이 옛 컬럼을 참조하면 지운 뒤 쓰기가 실패한다', deps);
   END IF;

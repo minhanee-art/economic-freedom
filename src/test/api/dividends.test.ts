@@ -7,6 +7,7 @@ import {
   createSessionState,
   jsonRequest,
   readJson,
+  legacyColumnWrites,
 } from "@/test/api-helpers";
 
 const session = createSessionState("user-1");
@@ -97,9 +98,10 @@ test("POST: 보유 종목이면 등록하고 201을 돌려준다", async () => {
   assert.deepEqual(await readJson(response), row);
 
   // 마이그레이션 0002 전(source_key 컬럼 없음 — 가짜 DB 의 확인 쿼리가 빈 결과): 예전처럼 같은 날 행을 덮어쓴다.
-  // 금액은 옛 컬럼(amount)과 새 컬럼(amount_dec)에 같은 값을 쓴다.
+  // 금액은 새 컬럼(amount_dec)에만 쓴다(옛 amount 는 쓰지 않는다).
   const [insert] = db.find("INSERT INTO dividends");
-  assert.deepEqual(insert.values, ["user-1", "acc-1", H1, 10_000, "10000", "2026-01-15", "1분기"]);
+  assert.deepEqual(insert.values, ["user-1", "acc-1", H1, "10000", "2026-01-15", "1분기"]);
+  assert.deepEqual(legacyColumnWrites(insert.query), []);
   assert.match(insert.query, /ON CONFLICT \(holding_id, date\) DO UPDATE/);
   assert.match(insert.query, /amount_dec = EXCLUDED\.amount_dec/);
 });
@@ -203,7 +205,7 @@ test("POST: 확인 뒤 0002 가 적용돼 예전 방식 ON CONFLICT 가 '대상 
   assert.equal(checks, 2);
 });
 
-test("PATCH: id 로 지정한 행의 보낸 값만 고친다(금액은 옛·새 컬럼 함께)", async () => {
+test("PATCH: id 로 지정한 행의 보낸 값만 고친다(금액은 새 컬럼만)", async () => {
   const D1 = "22222222-2222-4222-8222-222222222222";
   const row = { id: D1, amount: 12_000, date: "2026-01-15", holding_name: "ACE 코스피" };
   db.setHandler((query) => (query.includes("UPDATE dividends") ? [row] : []));
@@ -211,12 +213,10 @@ test("PATCH: id 로 지정한 행의 보낸 값만 고친다(금액은 옛·새 
   assert.equal(response.status, 200);
   assert.deepEqual(await readJson(response), row);
   const [update] = db.find("UPDATE dividends");
-  // 옛 amount 는 원화 행에서만 새 금액의 L(e)로 다시 쓴다(옛 값을 읽지 않는다)
-  assert.match(
-    update.query,
-    /SET amount = CASE WHEN currency_code = mc_legacy_currency_code\(\) THEN CASE WHEN abs\(ROUND\(COALESCE\(\?::numeric, amount_dec\)\)\) <= 2147483647 THEN ROUND\(COALESCE\(\?::numeric, amount_dec\)\)::int END ELSE amount END, amount_dec = COALESCE\(\?::numeric, amount_dec\)/
-  );
-  assert.deepEqual(update.values, ["12000", "12000", "12000", null, false, null, D1, "user-1", "acc-1"]);
+  // 새 금액(amount_dec)만 바꾼다 — 옛 amount 는 읽지도 쓰지도 않는다
+  assert.match(update.query, /SET amount_dec = COALESCE\(\?::numeric, amount_dec\),/);
+  assert.deepEqual(legacyColumnWrites(update.query), []);
+  assert.deepEqual(update.values, ["12000", null, false, null, D1, "user-1", "acc-1"]);
 });
 
 test("PATCH: 잘못된 id 404, 바꿀 값이 없거나 잘못되면 400, 없는 행 404", async () => {
@@ -237,7 +237,7 @@ test("POST: 메모를 생략하면 NULL로 저장한다", async () => {
 
   await dividends.POST(jsonRequest("POST", { holdingId: H1, amount: 1_000, date: "2026-02-01" }));
   const [insert] = db.find("INSERT INTO dividends");
-  assert.equal(insert.values[6], null);
+  assert.equal(insert.values[5], null);
 });
 
 test("POST: 배당금이 0·음수·소수·범위 초과·숫자가 아니면 400", async () => {
@@ -265,7 +265,7 @@ test("POST: 오늘(KST) 날짜와 숫자 문자열 금액은 허용한다", asyn
   const { todayKstDateKey } = await import("@/lib/record-validation");
   const response = await dividends.POST(jsonRequest("POST", { holdingId: H1, amount: "1500", date: todayKstDateKey() }));
   assert.equal(response.status, 201);
-  assert.equal(db.find("INSERT INTO dividends")[0].values[3], 1500);
+  assert.equal(db.find("INSERT INTO dividends")[0].values[3], "1500");
 });
 
 test("POST: 메모가 너무 길면 400", async () => {

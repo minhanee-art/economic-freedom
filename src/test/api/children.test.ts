@@ -1,7 +1,7 @@
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 
-import { createFakeSql, createSessionState, jsonRequest, readJson } from "@/test/api-helpers";
+import { createFakeSql, createSessionState, jsonRequest, legacyColumnWrites, readJson } from "@/test/api-helpers";
 
 const session = createSessionState("user-1");
 const db = createFakeSql();
@@ -146,8 +146,9 @@ test("holdings POST: 정상 입력은 반올림해 저장하고 201", async () =
   assert.equal(response.status, 201);
 
   const insert = db.find("INSERT INTO child_holdings")[0];
-  // 옛 정수 컬럼 값 뒤에 새 NUMERIC 컬럼(shares_dec, avg_price_dec, current_price_dec) 값이 같은 값의 Decimal 문자열로 온다
-  assert.deepEqual(insert.values, ["c1", "user-1", "305050", "KODEX 200", 11, 50000, 57001, "11", "50000", "57001"]);
+  // 새 NUMERIC 컬럼(shares_dec, avg_price_dec, current_price_dec)에만 정수로 반올림한 Decimal 문자열을 쓴다(옛 컬럼은 쓰지 않는다)
+  assert.deepEqual(insert.values, ["c1", "user-1", "305050", "KODEX 200", "11", "50000", "57001"]);
+  assert.deepEqual(legacyColumnWrites(insert.query), []);
 });
 
 const HID = "33333333-3333-4333-8333-333333333333";
@@ -169,13 +170,11 @@ test("holdings[hid] PATCH: 검증 400, 없는 종목 404, 정상 수정", async 
   assert.equal(ok.status, 200);
 
   const update = db.find("UPDATE child_holdings").at(-1);
-  // 새 컬럼은 COALESCE(보낸 값, 지금 새 값), 옛 컬럼은 같은 식의 L(e) — 옛 값은 읽지 않는다(지정하지 않은 값은 null → 유지)
-  assert.match(
-    update!.query,
-    /SET shares = CASE WHEN abs\(ROUND\(COALESCE\(\?::numeric, shares_dec\)\)\) <= 2147483647 THEN ROUND\(COALESCE\(\?::numeric, shares_dec\)\)::int END/
-  );
+  // 새 컬럼만 COALESCE(보낸 값, 지금 새 값)으로 바꾼다(지정하지 않은 값은 null → 유지). 옛 컬럼은 읽지도 쓰지도 않는다
+  assert.match(update!.query, /SET shares_dec = COALESCE\(\?::numeric, shares_dec\), avg_price_dec = COALESCE\(\?::numeric, avg_price_dec\)/);
+  assert.deepEqual(legacyColumnWrites(update!.query), []);
   assert.doesNotMatch(update!.query, /COALESCE\(\?, (shares|avg_price|current_price)\)/);
-  assert.deepEqual(update?.values.slice(0, 9), ["3", "3", null, null, "58000", "58000", "3", null, "58000"]);
+  assert.deepEqual(update?.values.slice(0, 3), ["3", null, "58000"]);
   assert.deepEqual(update?.values.slice(-3), [HID, "c1", "user-1"]);
 });
 

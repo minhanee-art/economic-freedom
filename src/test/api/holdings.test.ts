@@ -8,6 +8,7 @@ import {
   jsonRequest,
   readJson,
   rawRequest,
+  legacyColumnWrites,
 } from "@/test/api-helpers";
 
 const session = createSessionState("user-1");
@@ -99,6 +100,17 @@ test("POST: 현재가가 음수면 400", async () => {
   assert.match((await readJson<{ error: string }>(response)).error, /현재가/);
 });
 
+test("POST: 수량 × 평균단가가 int4 를 넘으면 400(옛 INTEGER 컬럼 오버플로 500 대신 — D12 상한 유지), 아무것도 쓰지 않는다", async () => {
+  const response = await route.POST(jsonRequest("POST", { ...validBody, shares: 100_000, avg_price: 30_000 }));
+  assert.equal(response.status, 400);
+  assert.match((await readJson<{ error: string }>(response)).error, /수량 × 평균단가/);
+  assert.equal(db.find("INSERT INTO").length, 0);
+  // 경계: 정확히 int4 상한(2,147,483,647 = 1 × 2,147,483,647)은 받는다
+  db.setHandler((query) => (query.includes("FROM holdings") ? [{ id: "h-new" }] : []));
+  const edge = await route.POST(jsonRequest("POST", { ...validBody, shares: 1, avg_price: 2_147_483_647 }));
+  assert.equal(edge.status, 201);
+});
+
 test("POST: 목표 비중이 100을 넘으면 400", async () => {
   const response = await route.POST(jsonRequest("POST", { ...validBody, target_pct: 101 }));
   assert.equal(response.status, 400);
@@ -140,15 +152,20 @@ test("POST: 수량이 있으면 원가와 매수기록을 함께 만든다", asy
 
   const costBasis = db.find("INSERT INTO cost_basis");
   assert.equal(costBasis.length, 1);
-  // 수량 10 × 반올림 평균단가 1235 = 12,350 / values: [user, account, holdingId, cost, shares, cost_dec, shares_dec]
-  // 옛 정수 컬럼과 새 NUMERIC 컬럼에 같은 값을 쓰고, 실제 원화 결제액 합은 NULL(모름)이다.
+  // 수량 10 × 반올림 평균단가 1235 = 12,350 / values: [user, account, holdingId, cost_dec, shares_dec]
+  // 새 NUMERIC 컬럼에만 쓰고(옛 정수 컬럼은 쓰지 않는다), 실제 원화 결제액 합은 NULL(모름)이다.
   assert.match(String(costBasis[0].values[2]), /^[0-9a-f-]{36}$/);
-  assert.deepEqual(costBasis[0].values.slice(3), [12_350, 10, "12350", "10"]);
+  assert.deepEqual(costBasis[0].values.slice(3), ["12350", "10"]);
+  assert.deepEqual(legacyColumnWrites(costBasis[0].query), []);
   assert.match(costBasis[0].query.replace(/\s+/g, " "), /total_settled_krw\) VALUES \(.*NULL\)/);
 
   const purchaseItems = db.find("INSERT INTO purchase_items");
   assert.equal(purchaseItems.length, 1);
-  assert.deepEqual(purchaseItems[0].values.slice(-6), [10, 1235, 12_350, "10", "1235", "12350"]);
+  assert.deepEqual(purchaseItems[0].values.slice(-3), ["10", "1235", "12350"]);
+  assert.deepEqual(legacyColumnWrites(purchaseItems[0].query), []);
+  for (const call of [...db.find("INSERT INTO holdings"), ...db.find("INSERT INTO purchase_records")]) {
+    assert.deepEqual(legacyColumnWrites(call.query), []);
+  }
 });
 
 test("POST: 분류를 생략하면 종목명으로 추론한다", async () => {
@@ -184,10 +201,11 @@ test("POST: 종목명과 종목코드만 보내도(모바일 종목 추가) 분�
   const response = await route.POST(jsonRequest("POST", { code: "069500", name: "KODEX 200" }));
   assert.equal(response.status, 201);
   const [insert] = db.find("INSERT INTO holdings");
-  // values: [id, user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct]
+  // values: [id, user_id, account_id, code, name, category, sub_category, target_pct, current_price_dec, shares_dec]
   assert.deepEqual(insert.values.slice(3, 5), ["069500", "KODEX 200"]);
   assert.ok(insert.values[5], "자산군가 비어 있으면 안 된다");
-  assert.deepEqual(insert.values.slice(7), [0, 0, 0, "0", "0"]);
+  assert.deepEqual(insert.values.slice(7), [0, "0", "0"]);
+  assert.deepEqual(legacyColumnWrites(insert.query), []);
   assert.equal(db.find("INSERT INTO purchase_records").length, 0);
 });
 
@@ -243,6 +261,13 @@ test("PATCH: id가 없으면 400", async () => {
   assert.match((await readJson<{ error: string }>(response)).error, /id/);
 });
 
+test("PATCH: current_price 가 int4 를 넘으면 400(옛 INTEGER 컬럼 오버플로 500 대신 — D12 상한 유지), 아무것도 쓰지 않는다", async () => {
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, current_price: 2_147_483_648 }));
+  assert.equal(response.status, 400);
+  assert.match((await readJson<{ error: string }>(response)).error, /current_price/);
+  assert.equal(db.find("UPDATE holdings").length, 0);
+});
+
 test("PATCH: 목표 비중 범위를 벗어나면 400", async () => {
   const response = await route.PATCH(jsonRequest("PATCH", { id: H1, target_pct: 101 }));
   assert.equal(response.status, 400);
@@ -290,12 +315,13 @@ test("PATCH: 평균단가만 보내면 수량을 읽어 되쓰지 않고 한 문
   assert.equal(db.find("UPDATE holdings SET shares").length, 0, "shares 를 다시 쓰지 않는다");
   const [stmt] = db.find("WITH h AS");
   assert.match(stmt.query, /FOR UPDATE/);
-  // 잠근 최신 수량 × 평단을 원본 통화 자릿수로 반올림한 한 값을 옛·새 원가 컬럼에 함께 쓴다
+  // 잠근 최신 수량 × 평단을 원본 통화 자릿수로 반올림한 한 값을 새 원가 컬럼에 쓴다
   assert.match(stmt.query, /ROUND\(holdings\.shares_dec \* \?::numeric, cur\.minor_unit\) AS cost/);
   assert.match(stmt.query, /FOR UPDATE OF holdings/);
   assert.equal(stmt.values[0], "1200");
-  // 옛 수량은 읽지 않는다: 조건·삭제는 shares_dec, 옛 원가 컬럼에는 새 값의 L(e)
-  assert.match(stmt.query, /CASE WHEN abs\(ROUND\(h\.cost\)\) <= 2147483647 THEN ROUND\(h\.cost\)::int END, CASE WHEN abs\(ROUND\(h\.shares_dec\)\) <= 2147483647 THEN ROUND\(h\.shares_dec\)::int END, h\.cost, h\.shares_dec/);
+  // 옛 컬럼은 읽지도 쓰지도 않는다: 조건·삭제는 shares_dec, 원가는 새 컬럼에만
+  assert.match(stmt.query, /SELECT \?, \?, h\.id, h\.cost, h\.shares_dec, NULL FROM h/);
+  assert.deepEqual(legacyColumnWrites(stmt.query), []);
   assert.match(stmt.query, /FROM h WHERE h\.shares_dec > 0 AND \?::numeric > 0/);
   assert.match(stmt.query, /WHERE shares_dec = 0/);
   assert.doesNotMatch(stmt.query, /holdings\.shares,|h\.shares >|WHERE shares = 0/);

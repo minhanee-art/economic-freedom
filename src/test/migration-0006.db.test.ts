@@ -174,10 +174,6 @@ async function lastVersion() {
   return String((await q("SELECT max(version) AS v FROM schema_migrations"))[0].v);
 }
 
-async function checkCount() {
-  return Number((await q("SELECT COUNT(*)::int AS n FROM pg_constraint WHERE contype = 'c' AND conname LIKE '%\\_legacy\\_values\\_present'"))[0].n);
-}
-
 /** 0006 이 적용된 상태인지(제약·DEFAULT·NOT NULL 해제) */
 async function assertUnmaintained(label: string) {
   const defs = await definitions();

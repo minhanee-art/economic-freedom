@@ -50,6 +50,7 @@ let pricesRoute: typeof import("@/app/api/prices/route");
 let childHoldingsRoute: typeof import("@/app/api/children/[id]/holdings/route");
 let childHoldingRoute: typeof import("@/app/api/children/[id]/holdings/[hid]/route");
 let legacyCurrency = "";
+const failCurrencyLookup = { on: false };
 
 // ── 네이버 응답 고정값 ────────────────────────────────────────────────
 type BasicFixture = { reutersCode: string; symbolCode: string; stockName: string; stockEndType: string; nationType: string; currency: string; exchange: string };
@@ -119,7 +120,14 @@ function stubFetch(input: RequestInfo | URL): Response {
 before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
-  mock.module("@/lib/db", { namedExports: { sql: db.sql } });
+  // 통화 조회(trades 라우트의 lookupCurrency) 실패를 흉내 내기 위한 가로채기 — failCurrencyLookup 이 켜져 있을 때만 그 조회가 거절된다.
+  const realSql = db.sql;
+  const wrappedSql = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+    failCurrencyLookup.on && strings.join("?").includes("AS legacy, cur.minor_unit")
+      ? Promise.reject(new Error("통화 조회 실패(테스트)"))
+      : realSql(strings, ...values)) as typeof realSql;
+  wrappedSql.transaction = realSql.transaction;
+  mock.module("@/lib/db", { namedExports: { sql: wrappedSql } });
   await applyTestSchema(db.pool);
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
@@ -601,6 +609,26 @@ test("구버전 앱 보호: 외화 보유에 옛 방식 숫자(현재가·수량
   delete process.env[FLAG];
   await call("플래그 OFF 매수", tradesRoute.POST(post("/trades", { holdingId: a, action: "buy", quantity: "1", price: "200", currency: "USD" })), 409);
   await call("플래그 OFF PATCH current_price", holdingsRoute.PATCH(patch("/holdings", { id: a, current_price: 1 })), 409);
+});
+
+test("구버전 앱 보호: 통화 조회가 실패(빈 결과)해도 통화 없는 원화 매도 요청은 외화 보유에서 409 — 보유·원가·매도 행 그대로", { skip }, async () => {
+  flagOn();
+  const { id: a } = await createForeignHolding("AAPL.O", { shares: "1.5", avg_price: "200.25" });
+  const snap = async () => ({
+    h: await one("SELECT shares, shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [a]),
+    c: await cb(a),
+  });
+  const before = await snap();
+  failCurrencyLookup.on = true;
+  try {
+    const res = await call("조회 실패 + 통화 없는 매도", tradesRoute.POST(post("/trades", { holdingId: a, action: "sell", quantity: 1, price: 250000 })), 409);
+    assert.equal(res.shares, 0, "외화 보유 수량은 옛 계약대로 0");
+    assert.equal(res.code, undefined, "사전 조회가 아니라 매도 SQL 이 거절했다");
+  } finally {
+    failCurrencyLookup.on = false;
+  }
+  assert.deepEqual(await snap(), before, "보유·원가 그대로");
+  assert.equal((await one("SELECT COUNT(*)::int AS n FROM sell_items")).n, 0);
 });
 
 test("구버전 앱 보호: 하이픈 없는·중괄호 UUID 같은 비표준 id 는 400 — 외화 보유 현재가 보호를 우회하지 못한다(플래그 OFF·ON)", { skip }, async () => {

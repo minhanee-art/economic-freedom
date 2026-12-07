@@ -122,6 +122,9 @@ const LEGACY_PAIRS: Record<string, [string, string][]> = {
   portfolio_value_snapshots: [["total_value", "total_value_dec"], ["total_cost", "total_cost_dec"]],
 };
 const L = (dec: string) => `(CASE WHEN abs(ROUND(${dec})) <= 2147483647 THEN ROUND(${dec})::int END)`;
+// 스냅샷 옛 컬럼(total_value·total_cost)은 INTEGER 가 아니라 NUMERIC 이라 int4 범위 제한이 없다 — 기대값은 새 값 그대로.
+// 나머지 14개 INTEGER 컬럼만 L(e).
+const expected = (table: string, dec: string) => (table === "portfolio_value_snapshots" ? `(${dec})` : L(dec));
 
 async function rowsOf(text: string, values: unknown[] = []) {
   return (await db.pool.query(text, values)).rows as Record<string, unknown>[];
@@ -182,13 +185,13 @@ async function createHolding(code: string, shares: number, avgPrice: number, cur
 
 /**
  * 조건에 맞는 행이 있고, 그 행들의 옛 컬럼이 모두 L(새 값)인지. cols 를 주면 그 옛 컬럼만 본다.
- * 표가 portfolio_value_snapshots 면 옛 컬럼이 NUMERIC 이라도 같은 식(정수로 반올림한 값)으로 비교한다.
+ * 표가 portfolio_value_snapshots 면 옛 컬럼이 NUMERIC 이라 int4 범위 제한 없이 새 값 그대로 비교한다(expected).
  */
 async function assertSynced(label: string, table: string, where: string, values: unknown[] = [], cols?: string[]) {
   const pairs = LEGACY_PAIRS[table].filter(([legacy]) => !cols || cols.includes(legacy));
   const matched = await one(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${where}`, values);
   assert.ok(Number(matched.n) > 0, `${label}: ${table} 에서 확인할 행이 없다(${where})`);
-  const cond = pairs.map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${L(dec)}`).join(" OR ");
+  const cond = pairs.map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${expected(table, dec)}`).join(" OR ");
   const bad = await rowsOf(
     `SELECT ${pairs.map(([legacy, dec]) => `${legacy}::text AS ${legacy}, ${dec}::text AS ${dec}`).join(", ")} FROM ${table} WHERE (${where}) AND (${cond})`,
     values
@@ -233,9 +236,11 @@ async function seed(): Promise<Ids> {
   // 지난 스냅샷(수익률 계산이 읽는다) — 옛·새 컬럼이 같은 값
   await db.pool.query(
     `INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost, total_value_dec, total_cost_dec, currency_code, fx_missing)
-     VALUES ($1, $2, CURRENT_DATE - 10, 100000, 90000, 100000, 90000, 'KRW', false)`,
+     VALUES ($1, $2, CURRENT_DATE - 10, 3000000000, 2500000000, 3000000000, 2500000000, 'KRW', false)`,
     [U1, ACC]
   );
+  // 스냅샷 옛 컬럼은 NUMERIC 이라 int4(21억)를 넘는 값도 그대로가 기대값이다 — L(e)를 쓰면 NULL 을 기대해 여기서 실패한다
+  await assertSynced("시드 스냅샷(int4 초과)", "portfolio_value_snapshots", "user_id = $1 AND total_value_dec > 2147483647", [U1]);
   return { a, b, z, c, recordC: String(recC.recordId), recordB: String(recB.recordId), k1: String(k1.id), d };
 }
 
@@ -263,13 +268,13 @@ async function withUserTriggersOff(run: () => Promise<void>) {
 async function contaminate(mode: "wrong" | "null", label = "오염") {
   await withUserTriggersOff(async () => {
     for (const [table, pairs] of Object.entries(LEGACY_PAIRS)) {
-      const set = pairs.map(([legacy, dec]) => (mode === "null" ? `${legacy} = NULL` : `${legacy} = COALESCE(${L(dec)}, 0) * 7 + 13`)).join(", ");
+      const set = pairs.map(([legacy, dec]) => (mode === "null" ? `${legacy} = NULL` : `${legacy} = COALESCE(${expected(table, dec)}, 0) * 7 + 13`)).join(", ");
       await db.pool.query(`UPDATE ${table} SET ${set} WHERE currency_code = mc_legacy_currency_code()`);
     }
   });
   // 정말 오염됐는지(원화 행의 옛 컬럼이 하나도 빠짐없이 ≠ L(새))
   for (const [table, pairs] of Object.entries(LEGACY_PAIRS)) {
-    const cond = pairs.map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${L(dec)}`).join(" AND ");
+    const cond = pairs.map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${expected(table, dec)}`).join(" AND ");
     const { total, dirty } = await one(
       `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${cond})::int AS dirty FROM ${table} WHERE currency_code = mc_legacy_currency_code()`
     );
@@ -291,7 +296,7 @@ async function recontaminate(mode: Mode, label: string, targets: Target[]) {
   if (mode === "clean") return;
   await contaminate(mode, `${label} 직전 재오염`);
   for (const [table, where, values] of targets) {
-    const cond = LEGACY_PAIRS[table].map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${L(dec)}`).join(" AND ");
+    const cond = LEGACY_PAIRS[table].map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${expected(table, dec)}`).join(" AND ");
     const { total, dirty } = await one(
       `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${cond})::int AS dirty FROM ${table} WHERE (${where}) AND currency_code = mc_legacy_currency_code()`,
       values

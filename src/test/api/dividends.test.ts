@@ -33,11 +33,12 @@ test("GET: 현재 계좌 배당 내역을 조회한다 — 기존 필드는 그�
   const legacy = { id: "d1", amount: 10_000, date: "2026-01-15", holding_name: "ACE 코스피" };
   const rows = [
     {
-      ...legacy, currency_code: "KRW", amount_dec: "10000", amount_basis: "unknown", gross_amount: null, withholding_tax: null,
+      // SQL 은 옛 amount 자리에 amount_dec 텍스트를 읽는다(옛 컬럼은 읽지 않는다) — 응답은 legacyNumber 로 만든 정수
+      ...legacy, amount: "10000.0000", currency_code: "KRW", amount_dec: "10000", amount_basis: "unknown", gross_amount: null, withholding_tax: null,
       net_amount: null, pay_fx_rate: null, received_krw: null, source: null,
     },
     {
-      id: "d2", amount: null, date: "2026-01-10", holding_name: "SCHD", currency_code: "USD", amount_dec: "8.5", amount_basis: "net",
+      id: "d2", amount: "8.5000", date: "2026-01-10", holding_name: "SCHD", currency_code: "USD", amount_dec: "8.5", amount_basis: "net",
       gross_amount: "10", withholding_tax: "1.5", net_amount: "8.5", pay_fx_rate: "1400", received_krw: "11800", source: "manual",
     },
   ];
@@ -52,6 +53,10 @@ test("GET: 현재 계좌 배당 내역을 조회한다 — 기존 필드는 그�
   });
   // 외화: 실제 원화 입금액이 있으면 그 값(환율 조회 없음), 세전·원천징수·세후는 원본 그대로
   assert.equal(body[1].currency, "USD");
+  assert.equal(body[1].amount, null, "외화 행의 옛 amount 는 null");
+  const [listQuery] = db.find("FROM dividends d");
+  assert.match(listQuery.query, /d\.amount_dec::text AS amount/);
+  assert.doesNotMatch(listQuery.query, /d\.amount[^_]/);
   assert.equal(body[1].amount_krw, 11_800);
   assert.equal(body[1].amount_krw_basis, "received");
   assert.equal(body[1].gross_amount, "10");
@@ -206,7 +211,12 @@ test("PATCH: id 로 지정한 행의 보낸 값만 고친다(금액은 옛·새 
   assert.equal(response.status, 200);
   assert.deepEqual(await readJson(response), row);
   const [update] = db.find("UPDATE dividends");
-  assert.deepEqual(update.values, [12_000, "12000", null, false, null, D1, "user-1", "acc-1"]);
+  // 옛 amount 는 원화 행에서만 새 금액의 L(e)로 다시 쓴다(옛 값을 읽지 않는다)
+  assert.match(
+    update.query,
+    /SET amount = CASE WHEN currency_code = mc_legacy_currency_code\(\) THEN CASE WHEN abs\(ROUND\(COALESCE\(\?::numeric, amount_dec\)\)\) <= 2147483647 THEN ROUND\(COALESCE\(\?::numeric, amount_dec\)\)::int END ELSE amount END, amount_dec = COALESCE\(\?::numeric, amount_dec\)/
+  );
+  assert.deepEqual(update.values, ["12000", "12000", "12000", null, false, null, D1, "user-1", "acc-1"]);
 });
 
 test("PATCH: 잘못된 id 404, 바꿀 값이 없거나 잘못되면 400, 없는 행 404", async () => {

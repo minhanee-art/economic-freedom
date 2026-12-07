@@ -9,9 +9,10 @@
 // 원가(cost_basis): 매도는 평균원가 비율로 원본 통화 원가(total_cost_dec)를 줄이고, 줄인 원가를 매도 행
 // removed_cost_dec 에 남긴다. 실제 원화 결제액 합(total_settled_krw)도 같은 비율로 줄이되, NULL(모름)이면 NULL 로 둔다.
 // 매도 행의 amount_dec 는 체결금액(수량 × 단가)이고 실제 결제액이 아니다 — settled_krw 는 NULL 로 남긴다.
-// 옛 INTEGER 컬럼과 새 NUMERIC 컬럼에는 같은 값을 직접 함께 쓴다(src/lib/dual-write.ts).
+// 판단·누적은 새 NUMERIC 컬럼(*_dec)으로만 하고, 옛 INTEGER 컬럼에는 같은 문장에서 새 컬럼에 쓰는 식의 결과를
+// L(e)로 쓴다(src/lib/legacy-contract.ts — 옛 컬럼 값은 읽지 않는다). 응답의 옛 숫자 필드도 *_dec 에서 만든다.
 //
-// 매수는 shares = shares + q, total_cost = total_cost + cost 처럼 현재 값에 더하는 갱신만 하므로
+// 매수는 shares_dec = shares_dec + q, total_cost_dec = total_cost_dec + cost 처럼 현재 값에 더하는 갱신만 하므로
 // 동시 요청이 와도 서로를 덮어쓰지 않는다 (행 잠금으로 직렬화된다).
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
@@ -20,6 +21,7 @@ import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { checkRecordDate, INT_MAX, isUuid, todayKstDateKey, toPositiveInt } from "@/lib/record-validation";
 import { dual, dualProduct, type DualValue } from "@/lib/dual-write";
+import { legacyInt, legacyNumber, readLegacyHoldingResult } from "@/lib/legacy-contract";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import {
   currencyEchoMatches,
@@ -123,7 +125,7 @@ export async function POST(request: Request) {
     if (!sold.ok) return sold.response;
   } else {
     const [holding] = await sql`
-      SELECT id, code, name, shares
+      SELECT id, code, name
       FROM holdings
       WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
     `.catch(() => []);
@@ -150,10 +152,11 @@ export async function POST(request: Request) {
         VALUES (${recordId}, ${holdingId}, ${holding.code}, ${holding.name}, ${qty.legacy}, ${roundedPrice.legacy}, ${totalAmount.legacy},
                 ${qty.dec}, ${roundedPrice.dec}, ${totalAmount.dec})
       `);
+      const nextShares = sql`shares_dec + ${qty.dec}::numeric`;
       queries.push(sql`
         UPDATE holdings
-        SET shares = shares + ${qty.legacy}, current_price = ${roundedPrice.legacy},
-            shares_dec = shares_dec + ${qty.dec}::numeric, current_price_dec = ${roundedPrice.dec}
+        SET shares = ${legacyInt(nextShares)}, current_price = ${roundedPrice.legacy},
+            shares_dec = ${nextShares}, current_price_dec = ${roundedPrice.dec}
         WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
       `);
       queries.push(sql`
@@ -162,8 +165,8 @@ export async function POST(request: Request) {
         VALUES (${session.userId}, ${accountId}, ${holdingId}, ${totalAmount.legacy}, ${qty.legacy},
                 ${totalAmount.dec}, ${qty.dec}, NULL)
         ON CONFLICT (user_id, holding_id)
-        DO UPDATE SET total_cost = cost_basis.total_cost + EXCLUDED.total_cost,
-                      total_shares = cost_basis.total_shares + EXCLUDED.total_shares,
+        DO UPDATE SET total_cost = ${legacyInt(sql`cost_basis.total_cost_dec + EXCLUDED.total_cost_dec`)},
+                      total_shares = ${legacyInt(sql`cost_basis.total_shares_dec + EXCLUDED.total_shares_dec`)},
                       total_cost_dec = cost_basis.total_cost_dec + EXCLUDED.total_cost_dec,
                       total_shares_dec = cost_basis.total_shares_dec + EXCLUDED.total_shares_dec,
                       total_settled_krw = NULL,
@@ -182,19 +185,7 @@ export async function POST(request: Request) {
     }
   }
 
-  const [updatedHolding] = await sql`
-    SELECT id, user_id, account_id, code, name, category, sub_category,
-           current_price, shares,
-           target_pct::float, expense_ratio::float,
-           created_at::text, updated_at::text
-    FROM holdings
-    WHERE id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
-  `;
-  const [updatedCostBasis] = await sql`
-    SELECT id, user_id, account_id, holding_id, total_cost, total_shares, updated_at::text
-    FROM cost_basis
-    WHERE holding_id = ${holdingId} AND user_id = ${session.userId} AND account_id = ${accountId}
-  `;
+  const { holding: updatedHolding, costBasis: updatedCostBasis } = await readLegacyHoldingResult(session.userId, accountId, holdingId);
 
   return NextResponse.json({
     ok: true,
@@ -232,20 +223,20 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
   try {
     [result] = await withDeadlockRetry(() => sql`
       WITH held AS (
-        SELECT id, code, name, shares
+        SELECT id, code, name, shares_dec, currency_code
         FROM holdings
         WHERE id = ${holdingId} AND user_id = ${userId} AND account_id = ${accountId}
         FOR UPDATE
       ),
       ok AS (
-        SELECT EXISTS (SELECT 1 FROM held WHERE held.shares >= ${quantity.legacy}::int) AS ok
+        SELECT EXISTS (SELECT 1 FROM held WHERE held.shares_dec >= ${quantity.dec}::numeric) AS ok
       ),
       cb AS (
         SELECT cost_basis.id, cost_basis.total_cost_dec AS c, cost_basis.total_shares_dec AS s,
                cost_basis.total_settled_krw AS k, cur.minor_unit
         FROM cost_basis JOIN currencies cur ON cur.code = cost_basis.currency_code
         WHERE cost_basis.holding_id IN (SELECT id FROM held) AND cost_basis.user_id = ${userId}
-          AND cost_basis.total_shares > 0
+          AND cost_basis.total_shares_dec > 0
         FOR UPDATE OF cost_basis
       ),
       plan AS (
@@ -270,17 +261,17 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
       ),
       upd_h AS (
         UPDATE holdings h
-        SET shares = h.shares - ${quantity.legacy}::int, current_price = ${price.legacy}::int,
+        SET shares = ${legacyInt(sql`h.shares_dec - ${quantity.dec}::numeric`)}, current_price = ${price.legacy}::int,
             shares_dec = h.shares_dec - ${quantity.dec}::numeric, current_price_dec = ${price.dec}::numeric,
             updated_at = NOW()
         FROM ok
         WHERE ok.ok AND h.id = ${holdingId} AND h.user_id = ${userId} AND h.account_id = ${accountId}
-        RETURNING h.id, h.shares
+        RETURNING h.id
       ),
       upd_cb AS (
         UPDATE cost_basis
-        SET total_cost = p.new_cost, total_cost_dec = p.new_cost,
-            total_shares = p.new_shares, total_shares_dec = p.new_shares,
+        SET total_cost = ${legacyInt(sql`p.new_cost`)}, total_cost_dec = p.new_cost,
+            total_shares = ${legacyInt(sql`p.new_shares`)}, total_shares_dec = p.new_shares,
             total_settled_krw = p.new_krw,
             updated_at = NOW()
         FROM plan p, ok
@@ -289,7 +280,8 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
       )
       SELECT
         (SELECT COUNT(*) FROM held)::int AS found,
-        (SELECT shares FROM held) AS shares,
+        (SELECT shares_dec::text FROM held) AS shares,
+        (SELECT currency_code FROM held) AS currency_code,
         (SELECT COUNT(*) FROM ins)::int AS sold,
         (SELECT COUNT(*) FROM upd_h)::int AS updated
     `);
@@ -305,7 +297,7 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "보유 수량보다 많이 매도할 수 없습니다.", shares: Number(result.shares ?? 0) },
+        { error: "보유 수량보다 많이 매도할 수 없습니다.", shares: legacyNumber(result.shares, result.currency_code as string, "shares") ?? 0 },
         { status: 409 }
       ),
     };
@@ -418,19 +410,7 @@ async function foreignTrade(input: ForeignTradeInput) {
     }
   }
 
-  const [updatedHolding] = await sql`
-    SELECT id, user_id, account_id, code, name, category, sub_category,
-           current_price, shares,
-           target_pct::float, expense_ratio::float,
-           created_at::text, updated_at::text
-    FROM holdings
-    WHERE id = ${holdingId} AND user_id = ${userId} AND account_id = ${accountId}
-  `;
-  const [updatedCostBasis] = await sql`
-    SELECT id, user_id, account_id, holding_id, total_cost, total_shares, updated_at::text
-    FROM cost_basis
-    WHERE holding_id = ${holdingId} AND user_id = ${userId} AND account_id = ${accountId}
-  `;
+  const { holding: updatedHolding, costBasis: updatedCostBasis } = await readLegacyHoldingResult(userId, accountId, holdingId);
   const [foreign] = await sql`
     SELECT h.currency_code, h.shares_dec::text AS shares, h.current_price_dec::text AS current_price,
            cb.total_cost_dec::text AS total_cost, cb.total_shares_dec::text AS total_shares,

@@ -101,8 +101,6 @@ type HoldingRow = {
   name: string;
   category: string;
   sub_category: string;
-  current_price: number;
-  shares: number;
   target_pct: number;
   expense_ratio: number;
   created_at: string;
@@ -117,8 +115,6 @@ type CostBasisRow = {
   user_id: string;
   account_id: string;
   holding_id: string;
-  total_cost: number;
-  total_shares: number;
   updated_at: string;
   currency_code: string;
   total_cost_dec: string | null;
@@ -132,7 +128,6 @@ type DividendRow = {
   user_id: string;
   account_id: string;
   holding_id: string;
-  amount: number;
   memo: string | null;
   date: string;
   created_at: string;
@@ -146,13 +141,11 @@ type DividendRow = {
 async function readHoldingRows(userId: string, accountId: string | null): Promise<HoldingRow[]> {
   const rows = await sql`
     SELECT id, user_id, account_id, code, name, category, sub_category,
-           current_price, shares,
            target_pct::float, expense_ratio::float,
            created_at::text, updated_at::text,
            currency_code,
-           COALESCE(shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN shares END)::text AS shares_dec,
-           COALESCE(current_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN current_price END)::text
-             AS current_price_dec
+           shares_dec::text AS shares_dec,
+           current_price_dec::text AS current_price_dec
     FROM holdings
     WHERE user_id = ${userId} AND (${accountId}::uuid IS NULL OR account_id = ${accountId}::uuid)
     ORDER BY target_pct DESC
@@ -162,13 +155,11 @@ async function readHoldingRows(userId: string, accountId: string | null): Promis
 
 async function readCostBasisRows(userId: string, accountId: string | null): Promise<CostBasisRow[]> {
   const rows = await sql`
-    SELECT id, user_id, account_id, holding_id, total_cost, total_shares,
+    SELECT id, user_id, account_id, holding_id,
            updated_at::text,
            currency_code,
-           COALESCE(total_cost_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN total_cost END)::text
-             AS total_cost_dec,
-           COALESCE(total_shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN total_shares END)::text
-             AS total_shares_dec,
+           total_cost_dec::text AS total_cost_dec,
+           total_shares_dec::text AS total_shares_dec,
            total_settled_krw::text AS total_settled_krw,
            total_cost_at_trade_fx_krw::text AS total_cost_at_trade_fx_krw
     FROM cost_basis
@@ -180,10 +171,10 @@ async function readCostBasisRows(userId: string, accountId: string | null): Prom
 /** sinceLastYear: 연금 계산과 같은 최근 1년(DB 기준 CURRENT_DATE − 1년 초과) 배당만 */
 async function readDividendRows(userId: string, accountId: string | null, sinceLastYear = false): Promise<DividendRow[]> {
   const rows = await sql`
-    SELECT id, user_id, account_id, holding_id, amount, memo,
+    SELECT id, user_id, account_id, holding_id, memo,
            date::text, created_at::text,
            currency_code,
-           COALESCE(amount_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN amount END)::text AS amount_dec,
+           amount_dec::text AS amount_dec,
            received_krw::text AS received_krw,
            pay_fx_rate::text AS pay_fx_rate
     FROM dividends
@@ -418,8 +409,8 @@ export function updateTotalValueAfter(recordId: string, userId: string, accountI
       SELECT COALESCE(ROUND(SUM(v.qty * v.price * v.rate) FILTER (WHERE v.rate IS NOT NULL), ${BASE_CURRENCY.minorUnit}::int), 0),
              COALESCE(bool_or(v.rate IS NULL OR v.qty IS NULL OR v.price IS NULL), false)
       FROM (
-        SELECT COALESCE(h.shares_dec, CASE WHEN h.currency_code = mc_legacy_currency_code() THEN h.shares END) AS qty,
-               COALESCE(h.current_price_dec, CASE WHEN h.currency_code = mc_legacy_currency_code() THEN h.current_price END) AS price,
+        SELECT h.shares_dec AS qty,
+               h.current_price_dec AS price,
                CASE WHEN h.currency_code = ${BASE_CURRENCY.code} THEN 1::numeric ELSE fx.rate END AS rate
         FROM holdings h
         LEFT JOIN unnest(${codes}::text[], ${rates}::numeric[]) AS fx(code, rate) ON fx.code = h.currency_code

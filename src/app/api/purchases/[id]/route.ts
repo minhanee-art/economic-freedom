@@ -13,15 +13,16 @@
 //   - shares_short: 현재 보유 수량이 되돌릴 수량보다 적음 (직접 편집·매도로 줄어든 경우)
 //   - cost_basis_mismatch: 원가 기록이 없거나 되돌릴 수량·금액보다 작음
 //
-// 옛 INTEGER 컬럼과 새 NUMERIC 컬럼(*_dec)을 같은 값으로 함께 되돌린다. 되돌릴 양은 이 기록 항목에 저장된 값의 합이다
+// 판단과 되돌림은 새 NUMERIC 컬럼(*_dec)으로만 하고, 원화 행의 옛 INTEGER 컬럼에는 같은 식의 결과를 L(e)로 쓴다
+// (src/lib/legacy-contract.ts — 옛 컬럼 값은 읽지 않는다). 되돌릴 양은 이 기록 항목에 저장된 값의 합이다
 // (매수 항목은 만든 뒤 바뀌지 않는다). 원가의 실제 원화 결제액 합(total_settled_krw)은 NULL(모름)이면 NULL 로 두고,
 // 값이 있어도 이 기록 항목 중 결제액을 모르는 것이 있으면 정확히 뺄 수 없으므로 NULL(모름)로 바꾼다 — 값을 지어내지 않는다.
 // 거래 당시 환율 원가 합(total_cost_at_trade_fx_krw)도 같은 규칙이다(항목마다 ROUND(체결금액 × fx_rate)를 뺀다).
 //
-// 외화 기록(다중 통화 PR5): 외화 행은 옛 INTEGER 컬럼이 NULL 이다. 비교 컬럼은 보유 통화로 고른다 — 원화 행은 옛 컬럼
-// (예전과 같은 값), 외화 행은 새 컬럼. COALESCE(옛, 새) 는 0001 시절 옛 컬럼 0 으로 들어간 외화 행에서 0 을 골라 틀린다.
+// 외화 기록(다중 통화 PR5): 외화 행은 옛 INTEGER 컬럼이 NULL 이다. 비교는 원화·외화 모두 새 컬럼으로 한다.
 // 소수 매수로 체결금액이 0 으로 반올림된 외화 기록은, 남는 수량의 평균원가 몫이 통화 자릿수로 0 일 때 남는 원가 0 을 허용한다.
-// 차감도 같다 — 옛 컬럼은 원화 행에서만 빼고, 외화 행의 옛 컬럼은 건드리지 않는다(근사값을 쓰지 않는다). 원본통화 원가·결제액 합 되돌림 규칙은 원화와 같다(위 설명).
+// 옛 컬럼은 원화 행에서만 다시 쓰고, 외화 행의 옛 컬럼은 건드리지 않는다(근사값을 쓰지 않는다). 원본통화 원가·결제액 합 되돌림 규칙은 원화와 같다(위 설명).
+// 응답의 옛 숫자 필드(removedQuantity·removedCost·shares·totalCost·totalShares)는 *_dec 에서 legacyNumber 로 만든다(외화는 null).
 //
 // 기록 삭제·보유 수량·원가 갱신은 하나의 SQL 문(데이터 변경 CTE)으로 처리해 원자적이다.
 // Neon HTTP 트랜잭션은 앞 쿼리 결과로 분기할 수 없으므로, 검사와 변경을 한 문장에 넣고 행을 FOR UPDATE로 잠근다.
@@ -32,6 +33,7 @@ import { selectRequestAccount } from "@/lib/account-selection";
 import { isUuid } from "@/lib/record-validation";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import { BASE_CURRENCY } from "@/lib/valuation";
+import { legacyInt, legacyNumber } from "@/lib/legacy-contract";
 
 type Conflict = {
   holdingId: string;
@@ -71,8 +73,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         SELECT pi.holding_id,
                MAX(pi.code) AS code,
                MAX(pi.name) AS name,
-               SUM(pi.quantity)::bigint AS quantity,
-               SUM(pi.cost)::bigint AS cost,
                SUM(pi.quantity_dec) AS quantity_dec,
                SUM(pi.amount_dec) AS cost_dec,
                CASE WHEN COUNT(*) = COUNT(pi.settled_krw) THEN SUM(pi.settled_krw) END AS settled_krw,
@@ -84,7 +84,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         GROUP BY pi.holding_id
       ),
       locked_h AS (
-        SELECT h.id, h.shares, h.shares_dec,
+        SELECT h.id, h.shares_dec, h.currency_code,
                (h.currency_code = mc_legacy_currency_code()) AS legacy,
                (SELECT cur.minor_unit FROM currencies cur WHERE cur.code = h.currency_code) AS minor_unit
         FROM holdings h
@@ -93,7 +93,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         FOR UPDATE
       ),
       locked_cb AS (
-        SELECT cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw,
+        SELECT cb.holding_id, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw,
                cb.total_cost_at_trade_fx_krw
         FROM cost_basis cb
         -- locked_h 를 참조해 보유 → 원가 순서로 잠근다(다른 쓰기 경로와 같은 순서 — 교착 방지)
@@ -101,15 +101,14 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         ORDER BY cb.holding_id
         FOR UPDATE
       ),
-      -- 비교에 쓸 값: 원화(기준 통화) 보유는 옛 INTEGER 컬럼(예전과 같은 값), 외화 보유는 새 NUMERIC 컬럼.
-      -- COALESCE(옛, 새) 는 0001 시절에 옛 컬럼 0 으로 들어간 외화 행에서 옛 값 0 을 골라 버리므로 쓰지 않는다.
+      -- 비교에 쓸 값: 원화·외화 모두 새 NUMERIC 컬럼(옛 INTEGER 컬럼은 읽지 않는다).
       cmp AS (
         SELECT i.holding_id,
-               CASE WHEN h.legacy THEN h.shares::numeric ELSE h.shares_dec END AS h_shares,
-               CASE WHEN h.legacy THEN i.quantity::numeric ELSE i.quantity_dec END AS i_qty,
-               CASE WHEN h.legacy THEN i.cost::numeric ELSE i.cost_dec END AS i_cost,
-               CASE WHEN h.legacy THEN cb.total_shares::numeric ELSE cb.total_shares_dec END AS cb_shares,
-               CASE WHEN h.legacy THEN cb.total_cost::numeric ELSE cb.total_cost_dec END AS cb_cost,
+               h.shares_dec AS h_shares,
+               i.quantity_dec AS i_qty,
+               i.cost_dec AS i_cost,
+               cb.total_shares_dec AS cb_shares,
+               cb.total_cost_dec AS cb_cost,
                -- 외화 보유에서 남는 수량의 평균원가 몫이 통화 자릿수로 0 이면, 남는 원가 0 은 소수 매수 반올림으로 생긴 정상 값이다
                -- (예: 0.00000001주 × 1달러 = 0.00). 원화 보유는 예전 규칙 그대로.
                (h.legacy IS FALSE AND cb.total_shares_dec > 0
@@ -119,7 +118,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
         LEFT JOIN locked_cb cb ON cb.holding_id = i.holding_id
       ),
       plan AS (
-        SELECT i.holding_id, h.legacy, i.code, i.name, i.quantity, i.cost, i.quantity_dec, i.cost_dec,
+        SELECT i.holding_id, h.legacy, h.currency_code, i.code, i.name, i.quantity_dec, i.cost_dec,
                cb.total_shares_dec - i.quantity_dec AS new_shares,
                CASE WHEN cb.total_shares_dec - i.quantity_dec = 0 THEN 0 ELSE cb.total_cost_dec - i.cost_dec END AS new_cost,
                CASE WHEN cb.total_settled_krw IS NULL OR i.settled_krw IS NULL THEN NULL
@@ -153,22 +152,23 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       ),
       upd_h AS (
         UPDATE holdings h
-        -- 옛 컬럼은 원화 보유에서만 뺀다(외화 행은 새 컬럼만 — 옛 값은 건드리지 않는다)
-        SET shares = CASE WHEN p.legacy THEN h.shares - p.quantity ELSE h.shares END, shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
+        -- 옛 컬럼은 원화 보유에서만 다시 쓴다(외화 행은 새 컬럼만 — 옛 값은 건드리지 않는다)
+        SET shares = CASE WHEN p.legacy THEN ${legacyInt(sql`h.shares_dec - p.quantity_dec`)} ELSE h.shares END,
+            shares_dec = h.shares_dec - p.quantity_dec, updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND h.id = p.holding_id AND h.user_id = ${userId} AND h.account_id = ${accountId}
-        RETURNING h.id, h.shares, h.shares_dec
+        RETURNING h.id, h.shares_dec
       ),
       upd_cb AS (
         UPDATE cost_basis cb
-        SET total_shares = CASE WHEN p.legacy THEN p.new_shares ELSE cb.total_shares END, total_shares_dec = p.new_shares,
-            total_cost = CASE WHEN p.legacy THEN p.new_cost ELSE cb.total_cost END, total_cost_dec = p.new_cost,
+        SET total_shares = CASE WHEN p.legacy THEN ${legacyInt(sql`p.new_shares`)} ELSE cb.total_shares END, total_shares_dec = p.new_shares,
+            total_cost = CASE WHEN p.legacy THEN ${legacyInt(sql`p.new_cost`)} ELSE cb.total_cost END, total_cost_dec = p.new_cost,
             total_settled_krw = p.new_krw,
             total_cost_at_trade_fx_krw = p.new_cb_fx,
             updated_at = NOW()
         FROM plan p, ok
         WHERE ok.ok AND cb.holding_id = p.holding_id AND cb.user_id = ${userId}
-        RETURNING cb.holding_id, cb.total_cost, cb.total_shares, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw,
+        RETURNING cb.holding_id, cb.total_cost_dec, cb.total_shares_dec, cb.total_settled_krw,
                   cb.total_cost_at_trade_fx_krw
       ),
       del AS (
@@ -185,15 +185,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
           FROM plan p WHERE p.conflict IS NOT NULL
         ), '[]'::json) AS conflicts,
         COALESCE((
+          -- 옛 숫자 필드는 *_dec 텍스트로 읽고 아래 JS 에서 legacyNumber 로 바꾼다(currency 는 그 뒤 뺀다)
           SELECT json_agg(json_build_object(
                    'holdingId', p.holding_id,
                    'code', p.code,
                    'name', p.name,
-                   'removedQuantity', p.quantity,
-                   'removedCost', p.cost,
-                   'shares', h.shares,
-                   'totalCost', cb.total_cost,
-                   'totalShares', cb.total_shares
+                   'removedQuantity', p.quantity_dec::text,
+                   'removedCost', p.cost_dec::text,
+                   'shares', h.shares_dec::text,
+                   'totalCost', cb.total_cost_dec::text,
+                   'totalShares', cb.total_shares_dec::text,
+                   'currency', p.currency_code
                  ) ORDER BY p.code)
           FROM plan p
           JOIN upd_h h ON h.id = p.holding_id
@@ -214,7 +216,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
           FROM plan p
           JOIN upd_h h ON h.id = p.holding_id
           LEFT JOIN upd_cb cb ON cb.holding_id = p.holding_id
-          WHERE p.quantity IS NULL
+          WHERE NOT p.legacy
         ), '[]'::json) AS foreign_holdings
     `);
   } catch (err) {
@@ -240,9 +242,26 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     );
   }
 
+  const holdings = ((result.holdings ?? []) as Record<string, unknown>[]).map(legacyHoldingResult);
   const foreignHoldings = (result.foreign_holdings ?? []) as unknown[];
   if (foreignHoldings.length > 0) {
-    return NextResponse.json({ ok: true, recordId: id, holdings: result.holdings ?? [], foreignHoldings });
+    return NextResponse.json({ ok: true, recordId: id, holdings, foreignHoldings });
   }
-  return NextResponse.json({ ok: true, recordId: id, holdings: result.holdings ?? [] });
+  return NextResponse.json({ ok: true, recordId: id, holdings });
+}
+
+/** 되돌린 보유 한 건의 응답 — 옛 숫자 필드를 *_dec 텍스트에서 만든다(구버전 앱 계약, 외화는 null). */
+function legacyHoldingResult(row: Record<string, unknown>) {
+  const currency = row.currency as string | null | undefined;
+  return {
+    holdingId: row.holdingId,
+    code: row.code,
+    name: row.name,
+    removedQuantity: legacyNumber(row.removedQuantity, currency, "removedQuantity"),
+    removedCost: legacyNumber(row.removedCost, currency, "removedCost"),
+    shares: legacyNumber(row.shares, currency, "shares"),
+    // 원가 행이 없으면(LEFT JOIN) 예전처럼 null
+    totalCost: row.totalCost === null || row.totalCost === undefined ? null : legacyNumber(row.totalCost, currency, "totalCost"),
+    totalShares: row.totalShares === null || row.totalShares === undefined ? null : legacyNumber(row.totalShares, currency, "totalShares"),
+  };
 }

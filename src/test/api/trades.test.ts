@@ -94,7 +94,7 @@ test("POST: 날짜 검증 — 미래·형식 오류·없는 날짜는 400, 생�
   }
   assert.equal(db.calls.length, 0);
 
-  db.setHandler((query) => (query.includes("SELECT id, code, name, shares") ? [holding] : []));
+  db.setHandler((query) => (query.includes("SELECT id, code, name FROM holdings") ? [holding] : []));
   const response = await trades.POST(jsonRequest("POST", { holdingId: H1, action: "buy", quantity: 1, price: 1000 }));
   assert.equal(response.status, 200);
   const [record] = db.find("INSERT INTO purchase_records");
@@ -112,7 +112,7 @@ test("POST: 수량 × 가격이 INTEGER 범위를 넘으면 400", async () => {
 
 test("POST: 매수는 매수기록·보유 갱신·원가 누적을 한 트랜잭션으로 처리한다", async () => {
   db.setHandler((query) => {
-    if (query.includes("SELECT id, code, name, shares")) return [holding];
+    if (query.includes("SELECT id, code, name FROM holdings")) return [holding];
     if (query.includes("FROM holdings") && query.includes("target_pct")) return [{ id: H1, shares: 13 }];
     if (query.includes("FROM cost_basis")) return [{ id: "cb1", total_cost: 13_000, total_shares: 13 }];
     return [];
@@ -140,6 +140,19 @@ test("POST: 매수는 매수기록·보유 갱신·원가 누적을 한 트랜�
 
   const [transaction] = db.find("<transaction>");
   assert.equal(transaction.values.length, 5);
+
+  // 누적은 새 컬럼으로 하고, 옛 컬럼에는 같은 식의 L(e)를 쓴다(옛 값을 읽지 않는다)
+  const [update] = db.find("UPDATE holdings");
+  assert.match(
+    update.query,
+    /SET shares = CASE WHEN abs\(ROUND\(shares_dec \+ \?::numeric\)\) <= 2147483647 THEN ROUND\(shares_dec \+ \?::numeric\)::int END, current_price = \?, shares_dec = shares_dec \+ \?::numeric/
+  );
+  const [cost] = db.find("INSERT INTO cost_basis");
+  assert.match(
+    cost.query,
+    /DO UPDATE SET total_cost = CASE WHEN abs\(ROUND\(cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec\)\) <= 2147483647 THEN ROUND\(cost_basis\.total_cost_dec \+ EXCLUDED\.total_cost_dec\)::int END/
+  );
+  assert.doesNotMatch(cost.query, /cost_basis\.total_cost \+|cost_basis\.total_shares \+/);
 });
 
 test("POST: 매도는 수량 검사·매도기록·보유 갱신·원가 차감을 한 SQL 문으로 처리한다", async () => {
@@ -163,8 +176,18 @@ test("POST: 매도는 수량 검사·매도기록·보유 갱신·원가 차감�
   assert.match(statement.query, /UPDATE cost_basis/);
   assert.match(statement.query, /WHERE ok\.ok/);
   assert.doesNotMatch(statement.query, /GREATEST\(0, h\.shares/, "보유 수량을 0에서 조용히 멈추지 않는다");
+  // 옛 컬럼을 읽지 않는다: 매도 가능 판정·원가 행 필터는 새 컬럼, 옛 컬럼에는 새 값의 L(e)를 쓴다
+  assert.match(statement.query, /WHERE held\.shares_dec >= \?::numeric/);
+  assert.match(statement.query, /AND cost_basis\.total_shares_dec > 0/);
+  assert.match(
+    statement.query,
+    /SET shares = CASE WHEN abs\(ROUND\(h\.shares_dec - \?::numeric\)\) <= 2147483647 THEN ROUND\(h\.shares_dec - \?::numeric\)::int END/
+  );
+  assert.match(statement.query, /SET total_cost = CASE WHEN abs\(ROUND\(p\.new_cost\)\) <= 2147483647 THEN ROUND\(p\.new_cost\)::int END, total_cost_dec = p\.new_cost/);
+  assert.match(statement.query, /total_shares = CASE WHEN abs\(ROUND\(p\.new_shares\)\) <= 2147483647 THEN ROUND\(p\.new_shares\)::int END, total_shares_dec = p\.new_shares/);
+  assert.doesNotMatch(statement.query, /held\.shares >=|total_shares > 0|h\.shares -/);
   assert.equal(
-    db.find("SELECT id, code, name, shares").filter((call) => !call.query.includes("WITH held AS")).length,
+    db.find("SELECT id, code, name FROM holdings").filter((call) => !call.query.includes("WITH held AS")).length,
     0,
     "트랜잭션 밖 사전 조회 없음"
   );
@@ -174,7 +197,7 @@ test("POST: 매도는 수량 검사·매도기록·보유 갱신·원가 차감�
 
 test("POST: 트랜잭션이 실패하면 500과 메시지를 돌려준다", async () => {
   db.setHandler((query) => {
-    if (query.includes("SELECT id, code, name, shares")) return [holding];
+    if (query.includes("SELECT id, code, name FROM holdings")) return [holding];
     return [];
   });
   (db.sql as unknown as { transaction: () => Promise<unknown> }).transaction = async () => {

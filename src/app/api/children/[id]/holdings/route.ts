@@ -18,6 +18,7 @@ import { fetchNaverWorldQuotes } from "@/lib/naver-world-price";
 import { isUuid } from "@/lib/record-validation";
 import { roundTo, toDecimalString } from "@/lib/money";
 import { withChildValuation, type ChildHoldingRow } from "@/lib/read-contract";
+import { CHILD_HOLDING_LEGACY_FIELDS, LEGACY_CURRENCY_KEY, withLegacyNumbers } from "@/lib/legacy-contract";
 
 const INT_MAX = 2_147_483_647;
 
@@ -28,17 +29,21 @@ export async function GET(
   const session = await getRequestSession(request);
   if (!session) return NextResponse.json({ error: "인증 필요" }, { status: 401 });
   const { id } = await params;
-  // 기존 필드는 그대로(외화 보유의 옛 숫자 필드는 null), 다중 통화 필드를 더한다(docs/multi-currency-api.md):
+  // 기존 필드는 그대로(외화 보유의 옛 숫자 필드는 null — *_dec 에서 legacyNumber 로 만든다, src/lib/legacy-contract.ts),
+  // 다중 통화 필드를 더한다(docs/multi-currency-api.md):
   // currency, instrument_id, shares_dec·avg_price_dec·current_price_dec(원본 통화), valuation(원화 평가·손익 분리·환율 기준 시각)
   const rows = await sql`
-    SELECT id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text,
+    SELECT id, child_id, code, name,
+           shares_dec::text AS shares, avg_price_dec::text AS avg_price, current_price_dec::text AS current_price,
+           created_at::text, updated_at::text,
            currency_code AS currency, instrument_id,
-           trim_scale(COALESCE(shares_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN shares END))::text AS shares_dec,
-           trim_scale(COALESCE(avg_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN avg_price END))::text AS avg_price_dec,
-           trim_scale(COALESCE(current_price_dec, CASE WHEN currency_code = mc_legacy_currency_code() THEN current_price END))::text AS current_price_dec
+           trim_scale(shares_dec)::text AS shares_dec,
+           trim_scale(avg_price_dec)::text AS avg_price_dec,
+           trim_scale(current_price_dec)::text AS current_price_dec
     FROM child_holdings WHERE child_id = ${id} AND user_id = ${session.userId} ORDER BY created_at ASC
   `;
-  return NextResponse.json(await withChildValuation(rows as ChildHoldingRow[]));
+  const legacyRows = rows.map((row) => withLegacyNumbers(row, CHILD_HOLDING_LEGACY_FIELDS, "currency"));
+  return NextResponse.json(await withChildValuation(legacyRows as ChildHoldingRow[]));
 }
 
 export async function POST(
@@ -84,11 +89,13 @@ export async function POST(
       name = EXCLUDED.name, shares = EXCLUDED.shares, avg_price = EXCLUDED.avg_price, current_price = EXCLUDED.current_price,
       shares_dec = EXCLUDED.shares_dec, avg_price_dec = EXCLUDED.avg_price_dec, current_price_dec = EXCLUDED.current_price_dec
     WHERE child_holdings.currency_code = mc_legacy_currency_code()
-    RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text
+    RETURNING id, child_id, code, name,
+              shares_dec::text AS shares, avg_price_dec::text AS avg_price, current_price_dec::text AS current_price,
+              created_at::text, updated_at::text, currency_code AS legacy_currency
   `;
   // 같은 코드의 외화(해외 종목) 보유가 있으면 원화 숫자로 덮어쓰지 않는다(구버전 앱 보호)
   if (!row) return NextResponse.json({ error: LEGACY_CLIENT_FOREIGN_MESSAGE, code: "foreign_holding_legacy_field" }, { status: 409 });
-  return NextResponse.json(row, { status: 201 });
+  return NextResponse.json(withLegacyNumbers(row, CHILD_HOLDING_LEGACY_FIELDS, LEGACY_CURRENCY_KEY, true), { status: 201 });
 }
 
 /**
@@ -133,10 +140,12 @@ async function postForeignChildHolding(userId: string, childId: string, body: Re
       name = EXCLUDED.name, shares_dec = EXCLUDED.shares_dec, avg_price_dec = EXCLUDED.avg_price_dec,
       current_price_dec = EXCLUDED.current_price_dec, instrument_id = EXCLUDED.instrument_id
     WHERE child_holdings.currency_code = EXCLUDED.currency_code
-    RETURNING id, child_id, code, name, shares, avg_price, current_price, created_at::text, updated_at::text,
+    RETURNING id, child_id, code, name,
+              shares_dec::text AS shares, avg_price_dec::text AS avg_price, current_price_dec::text AS current_price,
+              created_at::text, updated_at::text,
               currency_code, instrument_id, shares_dec::text AS shares_dec, avg_price_dec::text AS avg_price_dec,
               current_price_dec::text AS current_price_dec
   `;
   if (!row) return NextResponse.json({ error: "같은 코드의 다른 통화 종목이 이미 있습니다." }, { status: 409 });
-  return NextResponse.json(row, { status: 201 });
+  return NextResponse.json(withLegacyNumbers(row, CHILD_HOLDING_LEGACY_FIELDS, "currency_code"), { status: 201 });
 }

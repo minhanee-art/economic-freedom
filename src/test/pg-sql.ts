@@ -19,6 +19,31 @@ export type PgTestDb = {
   pool: PgTestPool;
 };
 
+/** sql`…` 호출 하나의 원래 조각(중첩 조각을 펼치기 전) */
+export type SqlParts = { strings: readonly string[]; values: unknown[] };
+
+/** 중첩된 sql`…` 조각을 펼쳐 $1, $2 … 자리표시자 SQL 과 값 목록을 만든다. */
+export function flattenSql(parts: SqlParts): { text: string; values: unknown[]; rawValues: unknown[] } {
+  const acc = { text: "", values: [] as unknown[] };
+  const walk = (p: SqlParts) => {
+    p.strings.forEach((chunk, index) => {
+      acc.text += chunk;
+      if (index < p.values.length) {
+        const value = p.values[index];
+        const nested = (value as { sqlParts?: SqlParts } | null)?.sqlParts;
+        if (nested) {
+          walk(nested);
+        } else {
+          acc.values.push(value);
+          acc.text += `$${acc.values.length}`;
+        }
+      }
+    });
+  };
+  walk(parts);
+  return { ...acc, rawValues: parts.values };
+}
+
 /** `pg`는 통합 테스트에서만 쓰므로 동적 import 한다 (일반 테스트 실행에서는 이 경로를 타지 않음). */
 export async function createPgTestDb(connectionString: string): Promise<PgTestDb> {
   const { Pool } = await import("pg");
@@ -30,18 +55,20 @@ export async function createPgTestDb(connectionString: string): Promise<PgTestDb
     catch: Promise<Rows>["catch"];
     finally: Promise<Rows>["finally"];
     runOn: (client: QueryClient) => Promise<Rows>;
+    sqlParts: SqlParts;
   };
 
   // Neon의 sql``처럼 await(then) 될 때 실행되는 지연 쿼리 — transaction([...])이 같은 연결에서 순서대로,
   // BEGIN/COMMIT 안에서 실행할 수 있게 한다 (즉시 실행하면 풀의 다른 연결에서 병렬로 돌아 원자성이 깨진다).
+  // Neon 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣으면 그 자리에 조각의 SQL 을 이어 붙인다(src/lib/legacy-contract.ts).
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {
-    const text = strings.reduce(
-      (acc, chunk, index) => `${acc}${chunk}${index < values.length ? `$${index + 1}` : ""}`,
-      ""
-    );
+    const flat = flattenSql({ strings, values });
+    const text = flat.text;
+    values = flat.values;
     let started: Promise<Rows> | null = null;
     const run = () => (started ??= pool.query(text, values).then((result) => result.rows));
     const query: LazyQuery = {
+      sqlParts: { strings, values: flat.rawValues },
       runOn: (client) => client.query(text, values).then((result) => result.rows),
       then: (onFulfilled, onRejected) => run().then(onFulfilled, onRejected),
       catch: (onRejected) => run().catch(onRejected),

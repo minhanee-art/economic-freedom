@@ -8,8 +8,11 @@
 //   - up 사전 검사: 저장소가 모르는 트리거(함수 본문의 옛 컬럼 참조는 pg_depend 에 안 잡힌다)가 있으면 멈추고, 아는 updated_at 트리거는 통과
 //   - down 사전 검사: 같은 이름의 컬럼이 다른 타입으로 있으면 멈춘다
 //   - public 한정: search_path 앞쪽 스키마에 같은 이름의 표가 있어도 up·down 은 public 표만 보고 바꾼다
-//   - 잠금: up·down 은 사전 검사 전에 대상 8개 표를 잠근다 — 다른 연결로 잠금을 쥔 채 기다리게 하고, 그 사이 쓴 외화 옛 값·인덱스·
-//     다른 타입 컬럼을 사전 검사가 보는지 확인한다. lock_timeout 안에 못 잡으면 종료 코드 3, 아무것도 바뀌지 않는다
+//   - 잠금: up·down 은 사전 검사 전에 대상 8개 표를 ACCESS EXCLUSIVE NOWAIT 로 잠근다 — 앱 쓰기 트랜잭션(매수: purchase_records →
+//     purchase_items → holdings → cost_basis)이 표를 쥐고 있으면 기다리지 않고 바로 종료 코드 3, 아무것도 바뀌지 않고, 앱 트랜잭션은
+//     막힘 없이 끝난다(교착 없음). 잠금은 사전 검사 전에 있고 커밋까지 다른 연결의 쓰기·DDL 을 막는다
+//   - 기준 함수 public.update_updated_at() 가 없으면 아는 이름의 트리거도 모르는 트리거로 본다(NULL 비교로 빠지지 않는다)
+//   - public 한정: search_path 앞쪽 스키마의 같은 이름 mc_legacy_currency_code() 를 쓰지 않는다
 //   - 오염 뒤 되돌리기(계획 §5-3 을 DB 안에서): 0007 적용 → 이 PR 코드(API 라우트·스냅샷)로 값을 바꾸는 쓰기 → 0007 down → 0006 down →
 //     0005 down 뒤 원화 옛 = ROUND(새) 불일치 0, 외화 옛 값 NULL, 스냅샷 옛 값은 0자리 표기, CHECK 7·트리거 8·함수 8, 옛 컬럼
 //     DEFAULT·NOT NULL·타입·CHECK 식이 0004 정의와 같고(물리적 컬럼 순서만 다르다), down 동안 updated_at 이 바뀌지 않는다
@@ -367,6 +370,7 @@ async function expectUpStops(label: string, pattern: RegExp) {
   assert.equal(await lastVersion(), "0006", `${label}: 이력 그대로`);
   assert.equal(await legacyColumnState(client), "present", `${label}: 옛 컬럼 그대로`);
   assert.deepEqual(await decChecksums(), decs, `${label}: 행 그대로`);
+  return message;
 }
 
 test("up 사전 검사: 동기화 트리거가 남아 있으면 멈춘다(그 원인만), 다른 스키마의 같은 이름 트리거는 무시한다", { skip }, async () => {
@@ -465,6 +469,23 @@ test("up 사전 검사: 저장소가 모르는 트리거(함수 본문이 옛 �
     await q("CREATE TRIGGER trg_cost_basis_updated_at BEFORE UPDATE ON public.cost_basis FOR EACH ROW EXECUTE FUNCTION public.update_updated_at()");
     await q("DROP FUNCTION public.t0007_audit()");
   }
+  // 기준 함수 public.update_updated_at() 가 없으면(to_regprocedure → NULL) 아는 이름의 트리거도 모르는 트리거다 — NULL 비교로
+  // 조건이 NULL 이 되어 목록에서 조용히 빠지지 않는다. 이름은 같고 함수 본문이 옛 컬럼을 참조하는 경우가 지나가면 안 된다.
+  await q("CREATE FUNCTION public.t0007_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM NEW.shares; RETURN NEW; END $$");
+  await q("ALTER FUNCTION public.update_updated_at() RENAME TO update_updated_at_t0007");
+  await q("DROP TRIGGER trg_holdings_updated_at ON public.holdings");
+  await q("CREATE TRIGGER trg_holdings_updated_at BEFORE UPDATE ON public.holdings FOR EACH ROW EXECUTE FUNCTION public.t0007_audit()");
+  try {
+    assert.equal((await one("SELECT to_regprocedure('public.update_updated_at()') IS NULL AS missing")).missing, true, "기준 함수 없음");
+    const message = await expectUpStops("기준 함수 없음", /저장소가 모르는 트리거가 있음: /);
+    assert.match(message, /holdings\.trg_holdings_updated_at\(t0007_audit\(\)\)/);
+    assert.match(message, /cost_basis\.trg_cost_basis_updated_at\(update_updated_at_t0007\(\)\)/);
+  } finally {
+    await q("DROP TRIGGER trg_holdings_updated_at ON public.holdings");
+    await q("ALTER FUNCTION public.update_updated_at_t0007() RENAME TO update_updated_at");
+    await q("CREATE TRIGGER trg_holdings_updated_at BEFORE UPDATE ON public.holdings FOR EACH ROW EXECUTE FUNCTION public.update_updated_at()");
+    await q("DROP FUNCTION public.t0007_audit()");
+  }
   // 저장소가 아는 updated_at 트리거 3개만 있으면 지나간다(트리거는 그대로 남는다)
   const known = await q(
     `SELECT c.relname || '.' || t.tgname AS t FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
@@ -492,9 +513,15 @@ test("public 한정: search_path 앞쪽 스키마에 같은 이름의 표가 있
   const shadowCols = async () =>
     (await q("SELECT column_name FROM information_schema.columns WHERE table_schema = 'shadow0007' AND table_name = 'holdings' AND column_name IN ('shares', 'current_price') ORDER BY 1"))
       .map((r) => r.column_name);
+  // 앞쪽 스키마의 같은 이름 통화 함수는 'USD' 를 돌려준다 — 사전 검사가 이 함수를 쓰면 public 의 원화 행(옛 값 있음)을 외화로 보고
+  // D15 로 멈춘다(통화 함수 한정만 되돌리는 회귀를 잡는다)
+  await q("CREATE FUNCTION shadow0007.mc_legacy_currency_code() RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$ SELECT 'USD'::text $$");
+  await q("UPDATE public.holdings SET shares = 5 WHERE id = $1", [ids.k]);
+  assert.equal(String((await one("SELECT currency_code AS c FROM public.holdings WHERE id = $1", [ids.k])).c), "KRW");
   await q("SET search_path = shadow0007, public");
   try {
     assert.equal(String((await one("SELECT relnamespace::regnamespace::text AS r FROM pg_class WHERE oid = to_regclass('holdings')")).r), "shadow0007", "이름만 쓰면 앞쪽 표를 가리킨다");
+    assert.equal(String((await one("SELECT mc_legacy_currency_code() AS c")).c), "USD", "이름만 쓰면 앞쪽 함수를 부른다");
     await migrateUp(client, { log: silent });
     assert.equal(await lastVersion(), "0007");
     assert.equal(await legacyColumnState(client), "dropped", "public 옛 컬럼 16개 없음");
@@ -510,93 +537,111 @@ test("public 한정: search_path 앞쪽 스키마에 같은 이름의 표가 있
   assert.deepEqual(await definitions(), def0006);
 });
 
-/** 다른 연결의 트랜잭션을 열어 두고, client 의 실행기가 잠금을 기다리는 동안 그 연결에서 run 을 한 뒤 커밋한다. */
-async function whileMigrationWaits(start: () => Promise<void>, prepare: string, run: (other: Client) => Promise<void>) {
+/**
+ * 앱 매수 경로(src/app/api/purchases/route.ts)처럼 다른 연결이 한 트랜잭션에서 purchase_records 에 먼저 쓴 상태에서 migrate 를 부른다.
+ * migrate 는 기다리지 않고 바로 종료 코드 3 으로 멈춰야 하고, 그 뒤 앱 트랜잭션은 나머지 표(purchase_items → holdings → cost_basis)를
+ * 막힘 없이(lock_timeout 1s) 쓸 수 있어야 한다 — 0007 이 일부 표를 잡은 채 기다리면 여기서 교착하거나 lock_timeout 으로 실패한다.
+ * 앱 트랜잭션은 끝에 되돌린다(픽스처를 바꾸지 않게).
+ */
+async function againstAppPurchaseTx(migrate: () => Promise<void>) {
   const other = await db.pool.connect();
-  const pid = Number((await one("SELECT pg_backend_pid() AS pid")).pid);
+  const recordId = "a7a7a7a7-0000-4000-8000-0000000000e1";
   try {
     await other.query("BEGIN");
-    await other.query(prepare);
-    const pending = start().then(() => null, (error: Error) => error);
-    // client 가 대상 표 잠금을 기다릴 때까지(사전 검사 전에 막혀 있어야 한다)
-    let waiting = false;
-    for (let i = 0; i < 100 && !waiting; i++) {
-      const { rows } = await other.query("SELECT COUNT(*)::int AS n FROM pg_locks WHERE pid = $1 AND NOT granted", [pid]);
-      waiting = Number(rows[0].n) > 0;
-      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    assert.ok(waiting, "실행기가 대상 표 잠금을 기다려야 한다");
-    await run(other);
-    await other.query("COMMIT");
-    return await pending;
-  } catch (error) {
-    await other.query("ROLLBACK").catch(() => {});
-    throw error;
+    await other.query("SET LOCAL lock_timeout = '1s'");
+    await other.query(
+      "INSERT INTO public.purchase_records (id, user_id, account_id, date, total_value_after, total_spent_dec) VALUES ($1, $2, $3, '2026-12-01', 0, 10)",
+      [recordId, U1, ACC]
+    );
+    const started = Date.now();
+    let error: (Error & { exitCode?: number }) | null = null;
+    await migrate().catch((e: Error & { exitCode?: number }) => {
+      error = e;
+    });
+    const elapsed = Date.now() - started;
+    assert.ok(error, "앱 트랜잭션이 표를 쥐고 있으면 멈춰야 한다");
+    const e = error as unknown as Error & { exitCode?: number };
+    assert.equal(e.exitCode, 3, "종료 코드 3(다시 실행)");
+    assert.match(e.message, /기다리지 않고 바로 전부 되돌렸습니다\(아무것도 바뀌지 않음\)\. 잠시 뒤 다시 실행하세요/);
+    assert.ok(elapsed < 3000, `기다리지 않는다(lock_timeout 10s 인데 ${elapsed}ms)`);
+    const held = await one("SELECT COUNT(*)::int AS n FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation' AND relation::regclass::text LIKE 'public.%'");
+    assert.equal(held.n, 0, "실행기 연결은 대상 표 잠금을 남기지 않는다");
+    // 앱 트랜잭션의 다음 문장들이 막힘 없이 끝난다
+    const holding = await one("SELECT code, name FROM public.holdings WHERE id = $1", [ids.k]);
+    await other.query(
+      "INSERT INTO public.purchase_items (record_id, holding_id, code, name, quantity_dec, price_dec, amount_dec) VALUES ($1, $2, $3, $4, 1, 10, 10)",
+      [recordId, ids.k, holding.code, holding.name]
+    );
+    await other.query("UPDATE public.holdings SET shares_dec = shares_dec + 1 WHERE id = $1", [ids.k]);
+    await other.query("UPDATE public.cost_basis SET total_cost_dec = total_cost_dec + 10 WHERE holding_id = $1", [ids.k]);
   } finally {
+    await other.query("ROLLBACK").catch(() => {});
     other.release();
   }
 }
 
-test("잠금: up 은 사전 검사 전에 대상 표를 잠근다 — 기다리는 동안 다른 연결이 쓴 외화 옛 값·인덱스를 사전 검사가 본다", { skip }, async () => {
+test("잠금: up 은 대상 표를 기다리지 않고 잠근다 — 앱 매수 트랜잭션이 purchase_records 를 쥐고 있으면 바로 종료 코드 3, 아무것도 바뀌지 않고 앱은 교착 없이 끝난다", { skip }, async () => {
   assert.equal(await lastVersion(), "0006");
-  // 앱의 쓰기 트랜잭션처럼 holdings 에 ROW EXCLUSIVE 를 쥔 연결이 있다. 실행기는 잠금에서 기다리고, 그동안 그 연결이 외화 행 옛 값을
-  // 쓰고 커밋한다. 잠금이 사전 검사 뒤라면 검사가 먼저 지나가고 DROP 이 그 값을 조용히 버린다.
-  const error = await whileMigrationWaits(
-    () => migrateUp(client, { lockTimeout: "10s", log: silent }),
-    "LOCK TABLE public.holdings IN ROW EXCLUSIVE MODE",
-    async (other) => {
-      await other.query("UPDATE public.holdings SET shares = 1 WHERE id = $1", [ids.u]);
-    }
-  );
-  assert.ok(error, "멈춰야 한다");
-  assert.match(error!.message, /옛 값이 남은 외화 행: holdings 1행/);
+  const decs = await decChecksums();
+  await againstAppPurchaseTx(() => migrateUp(client, { lockTimeout: "10s", log: silent }));
   assert.equal(await lastVersion(), "0006");
-  assert.equal(Number((await one("SELECT shares FROM public.holdings WHERE id = $1", [ids.u])).shares), 1, "값은 그대로 남는다");
-  await q("UPDATE public.holdings SET shares = NULL WHERE id = $1", [ids.u]);
-
-  // 마지막 표(스냅샷)에서 기다리는 동안 다른 연결이 그 표에 옛 컬럼 인덱스를 만든다 → 의존 객체 검사가 본다(조용히 지우지 않는다).
-  // (앞 7개 표는 실행기가 이미 잠갔으므로 다른 연결은 자기가 쥔 스냅샷 표만 바꿀 수 있다)
-  const error2 = await whileMigrationWaits(
-    () => migrateUp(client, { lockTimeout: "10s", log: silent }),
-    "LOCK TABLE public.portfolio_value_snapshots IN ROW EXCLUSIVE MODE",
-    async (other) => {
-      await other.query("CREATE INDEX idx_t0007_late ON public.portfolio_value_snapshots (total_value)");
-    }
-  );
-  assert.ok(error2, "멈춰야 한다");
-  assert.match(error2!.message, /옛 컬럼에 기대는 객체가 있음: index idx_t0007_late\(portfolio_value_snapshots\.total_value\)/);
-  assert.equal(await lastVersion(), "0006");
-  await q("DROP INDEX public.idx_t0007_late");
-
-  // 잠금을 lock_timeout 안에 못 잡으면 아무것도 바꾸지 않고 종료 코드 3
+  assert.equal(await legacyColumnState(client), "present");
+  assert.deepEqual(await decChecksums(), decs);
+  // 읽기만 하는 연결(ACCESS SHARE)이 있어도 바로 멈춘다
   const other = await db.pool.connect();
   try {
     await other.query("BEGIN");
     await other.query("LOCK TABLE public.dividends IN ACCESS SHARE MODE");
-    await assert.rejects(migrateUp(client, { lockTimeout: "300ms", log: silent }), (e: Error & { exitCode?: number }) => e.exitCode === 3);
+    await assert.rejects(migrateUp(client, { lockTimeout: "10s", log: silent }), (e: Error & { exitCode?: number }) => e.exitCode === 3);
     await other.query("ROLLBACK");
   } finally {
     other.release();
   }
   assert.equal(await lastVersion(), "0006");
-  assert.equal(await legacyColumnState(client), "present");
-});
-
-test("잠금: down 은 사전 검사 전에 대상 표를 잠근다 — 기다리는 동안 다른 연결이 만든 다른 타입의 같은 이름 컬럼을 사전 검사가 본다", { skip }, async () => {
+  // 다시 실행하면 지나간다
   await migrateUp(client, { log: silent });
-  const error = await whileMigrationWaits(
-    () => migrateDown(client, "0007", { lockTimeout: "10s", log: silent }),
-    "LOCK TABLE public.portfolio_value_snapshots IN ROW EXCLUSIVE MODE",
-    async (other) => {
-      await other.query("ALTER TABLE public.portfolio_value_snapshots ADD COLUMN total_cost TEXT");
-    }
-  );
-  assert.ok(error, "멈춰야 한다");
-  assert.match(error!.message, /0007 down 을 멈춤: portfolio_value_snapshots\.total_cost 가 text 로 이미 있음\(numeric 여야 함\)/);
-  assert.equal(await lastVersion(), "0007");
-  await q("ALTER TABLE public.portfolio_value_snapshots DROP COLUMN total_cost");
+  assert.equal(await legacyColumnState(client), "dropped");
   await migrateDown(client, "0007", { log: silent });
   assert.deepEqual(await definitions(), def0006);
+});
+
+test("잠금: down 도 기다리지 않는다 — 앱 매수 트랜잭션이 쥐고 있으면 바로 종료 코드 3, 아무것도 바뀌지 않는다", { skip }, async () => {
+  await migrateUp(client, { log: silent });
+  await againstAppPurchaseTx(() => migrateDown(client, "0007", { lockTimeout: "10s", log: silent }));
+  assert.equal(await lastVersion(), "0007");
+  assert.equal(await legacyColumnState(client), "dropped");
+  await migrateDown(client, "0007", { log: silent });
+  assert.deepEqual(await definitions(), def0006);
+});
+
+test("잠금: up·down 의 대상 표 잠금은 사전 검사보다 앞에 있고, 커밋까지 다른 연결의 쓰기·DDL 을 막는다(검사와 DROP 사이에 끼어들 수 없다)", { skip }, async () => {
+  const LOCK_RE = /^LOCK TABLE public\.holdings, public\.cost_basis, public\.purchase_records, public\.purchase_items, public\.sell_items, public\.dividends,\s+public\.child_holdings, public\.portfolio_value_snapshots IN ACCESS EXCLUSIVE MODE NOWAIT;/m;
+  for (const [label, body, firstCheck] of [["up", UP, "-- >>> precheck"], ["down", DOWN, "problems TEXT[]"]] as const) {
+    const lock = body.search(LOCK_RE);
+    assert.ok(lock >= 0, `${label}: 8개 표를 NOWAIT 로 잠근다`);
+    assert.ok(lock < body.indexOf(firstCheck), `${label}: 잠금이 사전 검사보다 앞`);
+    assert.ok(lock < body.search(/^ALTER TABLE/m), `${label}: 잠금이 ALTER 보다 앞`);
+  }
+  // 본문을 실행한 트랜잭션이 열려 있는 동안 다른 연결은 대상 표에 쓰거나 인덱스를 만들 수 없다
+  const other = await db.pool.connect();
+  try {
+    await other.query("SET lock_timeout = '200ms'");
+    for (const [label, body, write] of [
+      ["up", UP, "UPDATE public.holdings SET name = name WHERE id = $1"],
+      ["down", DOWN, "UPDATE public.holdings SET name = name WHERE id = $1"],
+    ] as const) {
+      await inRolledBackTx(async () => {
+        if (label === "down") await client.query(UP);
+        await client.query(body);
+        await assert.rejects(other.query(write, [ids.k]), /lock timeout/, `${label}: 쓰기는 기다린다`);
+        await assert.rejects(other.query("CREATE INDEX idx_t0007_late ON public.portfolio_value_snapshots (total_value_dec)"), /lock timeout/, `${label}: DDL 도 기다린다`);
+      });
+    }
+  } finally {
+    other.release();
+  }
+  assert.equal(await lastVersion(), "0006");
+  assert.equal(await legacyColumnState(client), "present");
 });
 
 test("down 사전 검사: 같은 이름의 컬럼이 다른 타입으로 있으면 멈추고 아무것도 바꾸지 않는다", { skip }, async () => {

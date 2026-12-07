@@ -22,8 +22,14 @@
 --         조용히 함께 지우므로, 저장소 스키마에 없는 것이 운영에 있으면 사람이 먼저 보고 정한다.
 --      d. 옛 값이 NULL 이 아닌 외화 행이 0건(계획 D15). 외화 행의 옛 값은 *_dec 에서 다시 만들 수 없어(0006 down 은 원화 행만
 --         채운다) 지우면 되살릴 수 없다. 걸리면 사람이 확인·승인한 뒤 NULL 로 정리하고 다시 실행한다:
---           UPDATE <표> SET <옛 컬럼들> = NULL WHERE currency_code <> mc_legacy_currency_code();
+--           UPDATE public.<표> SET <옛 컬럼들> = NULL WHERE currency_code <> public.mc_legacy_currency_code();
 --         스냅샷은 통화로 거르지 않는다 — 0006 down 이 모든 스냅샷 행을 ROUND(total_*_dec)로 다시 채우므로 잃는 값이 없다.
+--      e. 대상 8개 표에 저장소가 아는 트리거(trg_{holdings,cost_basis,child_holdings}_updated_at → public.update_updated_at())
+--         밖의 사용자 트리거가 없다. 트리거 함수 본문(PL/pgSQL 문자열)이 NEW.shares 처럼 옛 컬럼을 참조해도 pg_depend 에는
+--         남지 않아 c 가 잡지 못하고, 컬럼을 지운 뒤 그 표의 쓰기가 모두 실패한다. 걸리면 그 트리거를 사람이 보고 정한다.
+--   0) 사전 검사 전에 대상 8개 표를 고정된 순서로 ACCESS EXCLUSIVE 로 잠근다. 검사 뒤 DROP 전에 다른 연결이 인덱스·트리거를
+--      만들거나 외화 행 옛 값을 쓰지 못하게 한다. DROP COLUMN 이 어차피 같은 잠금을 잡으므로 더 막는 것은 없고, 약한 잠금을
+--      잡았다가 올리면 생길 수 있는 교착(읽은 뒤 쓰려는 앱 트랜잭션과)을 피한다. 잠금 동안에는 읽기도 기다린다(운영 규모 1초 안).
 --   2) 원화 행에서 옛 값 ≠ ROUND(새) 인 행 수(부록 A-2 정의 — PR-3b 이후 행은 옛 값이 NULL 이라 늘어난다)를 NOTICE 로 남긴다.
 --      멈추지 않는다 — 원화 옛 값은 0006 down 이 *_dec 에서 다시 만든다.
 --   3) DROP COLUMN IF EXISTS 16개.
@@ -32,11 +38,24 @@
 --   - *_dec 컬럼·행 값은 그대로다. 보관 표는 두지 않는다(계획 D5 — pg_dump·Neon 브랜치만).
 --
 -- 적용 뒤 롤백 하한(계획 §3-4): PR-3b. PR-1 로 돌아가려면 0007 down → 부록 A-3·A-4 = 0 확인 → PR-1 재배포 → 0006 down 순서.
--- 실행: scripts/migrate.mjs 가 이 파일 전체를 한 트랜잭션으로 실행한다(lock_timeout 기본 3s). 모든 문장은 여러 번 실행해도 안전하다
---   (이미 지운 컬럼은 사전 검사 c·d 와 2)에서 건너뛴다).
+-- 대상: 표·함수는 모두 public 으로 한정한다(search_path 에 같은 이름의 표가 먼저 있어도 public 표만 보고 바꾼다).
+-- 실행: scripts/migrate.mjs 가 이 파일 전체를 한 트랜잭션으로 실행한다(lock_timeout 기본 3s — 시간 안에 잠금을 못 잡으면 아무것도
+--   바꾸지 않고 종료 코드 3). 직접 실행하면 lock_timeout 이 없을 때 3s 를 걸고, statement_timeout 30s 를 건다(SET LOCAL —
+--   반드시 한 트랜잭션으로, psql -1). 모든 문장은 여러 번 실행해도 안전하다(이미 지운 컬럼은 사전 검사 c·d 와 2)에서 건너뛴다).
 -- 되돌리기: 0007_drop_legacy_amount_columns.down.sql (빈 컬럼만 만든다 — 값은 0006 down 이 채운다)
 
--- ── 0. 출발 스키마 사전 검사 ───────────────────────────────────────────
+-- ── 0. 잠금(사전 검사부터 DROP 까지 대상 표를 바꾸지 못하게) ──────────────────
+SET LOCAL statement_timeout = '30s';
+DO $$
+BEGIN
+  IF current_setting('lock_timeout') = '0' THEN
+    PERFORM set_config('lock_timeout', '3s', true);
+  END IF;
+END $$;
+LOCK TABLE public.holdings, public.cost_basis, public.purchase_records, public.purchase_items, public.sell_items, public.dividends,
+  public.child_holdings, public.portfolio_value_snapshots IN ACCESS EXCLUSIVE MODE;
+
+-- ── 1. 출발 스키마 사전 검사 ───────────────────────────────────────────
 -- >>> precheck
 DO $$
 DECLARE
@@ -92,6 +111,21 @@ BEGIN
   IF deps IS NOT NULL THEN
     problems := problems || format('옛 컬럼에 기대는 객체가 있음: %s', deps);
   END IF;
+  -- e. 대상 8개 표의 사용자 트리거 가운데 저장소가 아는 것(updated_at)·a 가 따로 세는 trg_mc_sync_* 밖의 것
+  SELECT string_agg(format('%s.%s(%s)', c.relname, t.tgname, t.tgfoid::regprocedure), ', ' ORDER BY c.relname, t.tgname) INTO deps
+    FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+    WHERE NOT t.tgisinternal
+      AND t.tgrelid IN (
+        SELECT to_regclass(format('public.%I', x)) FROM unnest(ARRAY['holdings', 'cost_basis', 'purchase_records', 'purchase_items',
+          'sell_items', 'dividends', 'child_holdings', 'portfolio_value_snapshots']) AS x
+      )
+      AND t.tgname NOT LIKE 'trg\_mc\_sync\_%'
+      AND NOT ((c.relname, t.tgname) IN (('holdings', 'trg_holdings_updated_at'), ('cost_basis', 'trg_cost_basis_updated_at'),
+                                         ('child_holdings', 'trg_child_holdings_updated_at'))
+               AND t.tgfoid = to_regprocedure('public.update_updated_at()'));
+  IF deps IS NOT NULL THEN
+    problems := problems || format('저장소가 모르는 트리거가 있음: %s — 함수 본문이 옛 컬럼을 참조하면 지운 뒤 쓰기가 실패한다', deps);
+  END IF;
   -- d. 옛 값이 남은 외화 행(D15). 표마다 남은 옛 컬럼만 본다.
   foreign_rows := NULL;
   FOR r IN
@@ -109,14 +143,14 @@ BEGIN
     GROUP BY v.tbl
     ORDER BY min(v.ord)
   LOOP
-    EXECUTE format('SELECT COUNT(*) FROM %I WHERE currency_code IS DISTINCT FROM mc_legacy_currency_code() AND (%s)', r.tbl, r.cond) INTO n;
+    EXECUTE format('SELECT COUNT(*) FROM public.%I WHERE currency_code IS DISTINCT FROM public.mc_legacy_currency_code() AND (%s)', r.tbl, r.cond) INTO n;
     IF n > 0 THEN
       foreign_rows := concat_ws(', ', foreign_rows, format('%s %s행', r.tbl, n));
     END IF;
   END LOOP;
   IF foreign_rows IS NOT NULL THEN
     problems := problems || format('옛 값이 남은 외화 행: %s — 지우면 되살릴 수 없다(D15). 사람이 확인·승인한 뒤 '
-      'UPDATE <표> SET <옛 컬럼들> = NULL WHERE currency_code <> mc_legacy_currency_code() 로 정리하고 다시 실행한다', foreign_rows);
+      'UPDATE public.<표> SET <옛 컬럼들> = NULL WHERE currency_code <> public.mc_legacy_currency_code() 로 정리하고 다시 실행한다', foreign_rows);
   END IF;
   IF cardinality(problems) > 0 THEN
     RAISE EXCEPTION '0007 사전 검사 실패: %', array_to_string(problems, '; ')
@@ -125,7 +159,7 @@ BEGIN
 END $$;
 -- <<< precheck
 
--- ── 1. 원화 행 옛 ≠ ROUND(새) 행 수 — 기록만 남긴다(멈추지 않는다) ───────────────────
+-- ── 2. 원화 행 옛 ≠ ROUND(새) 행 수 — 기록만 남긴다(멈추지 않는다) ───────────────────
 DO $$
 DECLARE
   r RECORD;
@@ -152,8 +186,8 @@ BEGIN
     GROUP BY v.tbl, v.ord_t
     ORDER BY v.ord_t
   LOOP
-    EXECUTE format('SELECT COUNT(*) FROM %I WHERE %s(%s)', r.tbl,
-      CASE WHEN r.by_currency THEN 'currency_code = mc_legacy_currency_code() AND ' ELSE '' END, r.cond) INTO n;
+    EXECUTE format('SELECT COUNT(*) FROM public.%I WHERE %s(%s)', r.tbl,
+      CASE WHEN r.by_currency THEN 'currency_code = public.mc_legacy_currency_code() AND ' ELSE '' END, r.cond) INTO n;
     summary := concat_ws(', ', summary, format('%s %s행', r.tbl, n));
   END LOOP;
   IF summary IS NOT NULL THEN
@@ -161,14 +195,14 @@ BEGIN
   END IF;
 END $$;
 
--- ── 2. 옛 컬럼 16개 ─────────────────────────────────────────────────────
-ALTER TABLE holdings DROP COLUMN IF EXISTS shares, DROP COLUMN IF EXISTS current_price;
-ALTER TABLE cost_basis DROP COLUMN IF EXISTS total_cost, DROP COLUMN IF EXISTS total_shares;
-ALTER TABLE purchase_records DROP COLUMN IF EXISTS total_spent;
-ALTER TABLE purchase_items
+-- ── 3. 옛 컬럼 16개 ─────────────────────────────────────────────────────
+ALTER TABLE public.holdings DROP COLUMN IF EXISTS shares, DROP COLUMN IF EXISTS current_price;
+ALTER TABLE public.cost_basis DROP COLUMN IF EXISTS total_cost, DROP COLUMN IF EXISTS total_shares;
+ALTER TABLE public.purchase_records DROP COLUMN IF EXISTS total_spent;
+ALTER TABLE public.purchase_items
   DROP COLUMN IF EXISTS quantity, DROP COLUMN IF EXISTS price_at_purchase, DROP COLUMN IF EXISTS cost;
-ALTER TABLE sell_items DROP COLUMN IF EXISTS quantity, DROP COLUMN IF EXISTS price;
-ALTER TABLE dividends DROP COLUMN IF EXISTS amount;
-ALTER TABLE child_holdings
+ALTER TABLE public.sell_items DROP COLUMN IF EXISTS quantity, DROP COLUMN IF EXISTS price;
+ALTER TABLE public.dividends DROP COLUMN IF EXISTS amount;
+ALTER TABLE public.child_holdings
   DROP COLUMN IF EXISTS shares, DROP COLUMN IF EXISTS avg_price, DROP COLUMN IF EXISTS current_price;
-ALTER TABLE portfolio_value_snapshots DROP COLUMN IF EXISTS total_value, DROP COLUMN IF EXISTS total_cost;
+ALTER TABLE public.portfolio_value_snapshots DROP COLUMN IF EXISTS total_value, DROP COLUMN IF EXISTS total_cost;

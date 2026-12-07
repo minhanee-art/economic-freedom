@@ -10,6 +10,20 @@
 -- 사전 검사: 같은 이름의 컬럼이 이미 있으면 타입이 맞아야 한다(INTEGER 14개, 스냅샷 NUMERIC 2개). 다르면 아무것도 바꾸지
 -- 않고 멈춘다 — ADD COLUMN IF NOT EXISTS 가 다른 타입의 컬럼을 그대로 두고 지나가지 않게 한다.
 -- 여러 번 실행해도 안전하다(있는 컬럼은 다시 만들지 않는다).
+-- 대상 표는 모두 public 으로 한정한다(search_path 에 같은 이름의 표가 먼저 있어도 public 표만 보고 바꾼다).
+-- 사전 검사부터 ADD COLUMN 까지 다른 연결이 같은 이름의 컬럼을 끼워 넣지 못하게 대상 8개 표를 0007 up 과 같은 순서로
+-- ACCESS EXCLUSIVE 로 먼저 잠근다(ADD COLUMN 이 어차피 같은 잠금을 잡는다). 실행기는 lock_timeout(기본 3s)을 걸고, 직접 실행하면
+-- lock_timeout 이 없을 때 3s·statement_timeout 30s 를 건다(SET LOCAL — 반드시 한 트랜잭션으로, psql -1).
+
+SET LOCAL statement_timeout = '30s';
+DO $$
+BEGIN
+  IF current_setting('lock_timeout') = '0' THEN
+    PERFORM set_config('lock_timeout', '3s', true);
+  END IF;
+END $$;
+LOCK TABLE public.holdings, public.cost_basis, public.purchase_records, public.purchase_items, public.sell_items, public.dividends,
+  public.child_holdings, public.portfolio_value_snapshots IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 DECLARE
@@ -41,13 +55,13 @@ BEGIN
 END $$;
 
 -- 0001 전 정의의 타입(INTEGER, 스냅샷 NUMERIC). 0006 뒤 상태와 같이 NULL 허용·DEFAULT 없음.
-ALTER TABLE holdings ADD COLUMN IF NOT EXISTS shares INTEGER, ADD COLUMN IF NOT EXISTS current_price INTEGER;
-ALTER TABLE cost_basis ADD COLUMN IF NOT EXISTS total_cost INTEGER, ADD COLUMN IF NOT EXISTS total_shares INTEGER;
-ALTER TABLE purchase_records ADD COLUMN IF NOT EXISTS total_spent INTEGER;
-ALTER TABLE purchase_items
+ALTER TABLE public.holdings ADD COLUMN IF NOT EXISTS shares INTEGER, ADD COLUMN IF NOT EXISTS current_price INTEGER;
+ALTER TABLE public.cost_basis ADD COLUMN IF NOT EXISTS total_cost INTEGER, ADD COLUMN IF NOT EXISTS total_shares INTEGER;
+ALTER TABLE public.purchase_records ADD COLUMN IF NOT EXISTS total_spent INTEGER;
+ALTER TABLE public.purchase_items
   ADD COLUMN IF NOT EXISTS quantity INTEGER, ADD COLUMN IF NOT EXISTS price_at_purchase INTEGER, ADD COLUMN IF NOT EXISTS cost INTEGER;
-ALTER TABLE sell_items ADD COLUMN IF NOT EXISTS quantity INTEGER, ADD COLUMN IF NOT EXISTS price INTEGER;
-ALTER TABLE dividends ADD COLUMN IF NOT EXISTS amount INTEGER;
-ALTER TABLE child_holdings
+ALTER TABLE public.sell_items ADD COLUMN IF NOT EXISTS quantity INTEGER, ADD COLUMN IF NOT EXISTS price INTEGER;
+ALTER TABLE public.dividends ADD COLUMN IF NOT EXISTS amount INTEGER;
+ALTER TABLE public.child_holdings
   ADD COLUMN IF NOT EXISTS shares INTEGER, ADD COLUMN IF NOT EXISTS avg_price INTEGER, ADD COLUMN IF NOT EXISTS current_price INTEGER;
-ALTER TABLE portfolio_value_snapshots ADD COLUMN IF NOT EXISTS total_value NUMERIC, ADD COLUMN IF NOT EXISTS total_cost NUMERIC;
+ALTER TABLE public.portfolio_value_snapshots ADD COLUMN IF NOT EXISTS total_value NUMERIC, ADD COLUMN IF NOT EXISTS total_cost NUMERIC;

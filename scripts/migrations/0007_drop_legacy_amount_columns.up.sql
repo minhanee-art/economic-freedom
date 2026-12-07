@@ -84,7 +84,11 @@ BEGIN
     ) AS v(tbl, col)
     JOIN pg_attribute a ON a.attrelid = to_regclass(format('public.%I', v.tbl)) AND a.attname = v.col AND a.attnum > 0 AND NOT a.attisdropped
     JOIN pg_depend d ON d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid AND d.refobjsubid = a.attnum
-    WHERE d.deptype IN ('n', 'a');
+    WHERE d.deptype IN ('n', 'a')
+      -- b 가 따로 보고하는 0003 CHECK 는 빼고 센다(원인마다 한 번만 보고한다)
+      AND NOT (d.classid = 'pg_constraint'::regclass AND EXISTS (
+        SELECT 1 FROM pg_constraint c WHERE c.oid = d.objid AND c.contype = 'c' AND c.conname LIKE '%\_legacy\_values\_present'
+      ));
   IF deps IS NOT NULL THEN
     problems := problems || format('옛 컬럼에 기대는 객체가 있음: %s', deps);
   END IF;

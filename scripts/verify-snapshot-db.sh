@@ -21,6 +21,7 @@
 #   - src/test/legacy-contamination.db.test.ts (옛 INTEGER 컬럼 기준 L(새)·ⓐ L(새)*7+13·ⓑ NULL(모두 실제 0006), 쓰기 경로마다 직전 재오염 — 조회·쓰기 결과 불변, 옛 컬럼은 다시 맞추지 않음, v9 기대값)
 #   - src/test/migration-0005.db.test.ts  (0005 동기화 트리거·함수 삭제 — up 뒤 0개, up→down→up→down 뒤 정의가 0001 과 같음, down 사전 검사 실패 경로)
 #   - src/test/migration-0006.db.test.ts  (0006 옛 컬럼 제약·DEFAULT·스냅샷 NOT NULL 해제 — up→down→up→down 뒤 정의가 0005 와 같음, 게이트 G1, down 되채우기·사전 검사 실패 경로, 0006 전에는 PR-3b 원화 쓰기 실패)
+#   - src/test/migration-0007.db.test.ts  (0007 옛 컬럼 16개 삭제 — up 뒤 컬럼 없음, down 뒤 정의가 0006 과 같음, 사전 검사 실패 경로(원인별), 0007 → 쓰기 → 0007·0006·0005 down 뒤 정의가 0004 와 같고 원화 옛 = ROUND(새)·updated_at 불변)
 # 테스트마다 스키마를 비운 뒤 테스트가 applyTestSchema(scripts/schema/base.sql + scripts/migrate.mjs up)로 스키마를 만든다.
 # 먼저 `npm run schema:snapshot -- --check`(일회용 postgres:17 컨테이너를 따로 띄운다)로 생성물이 최신인지 본다.
 #   CONTAINER=… PORT=… PG_IMAGE=… ./scripts/verify-snapshot-db.sh   (기본 pension-verify-snapshot, 55439, postgres:17 — 생성물과 같은 판)
@@ -75,7 +76,7 @@ run_db_test() {
     node --import tsx --test --experimental-test-module-mocks "$test_file"
 }
 
-for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/write-paths.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts src/test/legacy-contamination.db.test.ts src/test/migration-0005.db.test.ts src/test/migration-0006.db.test.ts; do
+for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/write-paths.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts src/test/legacy-contamination.db.test.ts src/test/migration-0005.db.test.ts src/test/migration-0006.db.test.ts src/test/migration-0007.db.test.ts; do
   run_db_test "$test_file"
 done
 

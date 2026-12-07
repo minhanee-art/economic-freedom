@@ -229,7 +229,7 @@ async function sellAtomically(input: SellInput): Promise<SellResult> {
         FOR UPDATE
       ),
       ok AS (
-        SELECT EXISTS (SELECT 1 FROM held WHERE held.shares_dec >= ${quantity.dec}::numeric) AS ok
+        SELECT EXISTS (SELECT 1 FROM held WHERE held.currency_code = mc_legacy_currency_code() AND held.shares_dec >= ${quantity.dec}::numeric) AS ok
       ),
       cb AS (
         SELECT cost_basis.id, cost_basis.total_cost_dec AS c, cost_basis.total_shares_dec AS s,

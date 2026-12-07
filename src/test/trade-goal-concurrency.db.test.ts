@@ -68,8 +68,8 @@ beforeEach(async () => {
     INSERT INTO portfolio_accounts (user_id, name, display_order) VALUES (${U1}, ${"내 계좌"}, ${0}) RETURNING id
   `;
   const [h] = await db.sql`
-    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price)
-    VALUES (${U1}, ${acc.id}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${1000}) RETURNING id
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, current_price_dec, shares_dec)
+    VALUES (${U1}, ${acc.id}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${1000}, ${1000}, ${0}) RETURNING id
   `;
   holdingId = String(h.id);
   session.userId = U1;

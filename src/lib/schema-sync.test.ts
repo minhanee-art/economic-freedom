@@ -60,9 +60,10 @@ test("neon-schema.sql 에 기준 데이터(currencies KRW·USD)가 들어 있다
   }
 });
 
-for (const up of ups) {
-  test(`${up} 는 트랜잭션 문장을 직접 쓰지 않는다(실행기가 파일마다 트랜잭션을 연다)`, () => {
-    const sql = readFileSync(`${MIGRATIONS_DIR}/${up}`, "utf8").replace(/--.*$/gm, "");
+// down 도 실행기가 한 트랜잭션으로 돌린다(SET LOCAL·LOCK TABLE 이 트랜잭션 끝까지 유지돼야 한다).
+for (const file of files.filter((f) => /\.(up|down)\.sql$/.test(f))) {
+  test(`${file} 는 트랜잭션 문장을 직접 쓰지 않는다(실행기가 파일마다 트랜잭션을 연다)`, () => {
+    const sql = readFileSync(`${MIGRATIONS_DIR}/${file}`, "utf8").replace(/--.*$/gm, "");
     assert.doesNotMatch(sql, /^\s*(BEGIN|COMMIT|ROLLBACK)\s*;/im);
   });
 }

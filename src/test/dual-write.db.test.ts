@@ -2,13 +2,10 @@
 //   - 모든 쓰기 경로가 옛 INTEGER 컬럼과 새 NUMERIC 컬럼에 같은 값을 쓰는지(경로마다 "옛 컬럼 = 새 컬럼")
 //   - 매도·매수 삭제 뒤 원가(원본 통화 원가·제거 원가·원화 결제액 합)가 money.ts 로 계산한 값과 같은지
 //   - 같은 종목·같은 날 배당 여러 건, 자동 조회 재입력·가져오기 재실행 중복 방지, 0002 전(예전 방식) 동작
-//   - 새 코드가 새 컬럼을 함께 지정하면 동기화 트리거가 덮어쓰지 않는지
 //   - 응답 JSON 키가 그대로인지
 //   - 동시 실행(즉시 매도·가져오기 매도·일괄 매수 역순·평단 수정)에서 교착·500 이 없는지
-// 이 파일은 0001 동기화 트리거(trg_mc_sync_*)를 끈 채로 돌린다 — 트리거가 새 컬럼을 대신 채워 "직접 쓰지 않은 경로"를
-// 숨기지 못하게 하기 위해서다(새 컬럼은 NOT NULL 이라 빠뜨리면 바로 실패하고, 값이 다르면 옛=새 검사에서 걸린다).
-// 라우트는 풀의 다른 연결에서 실행되므로 테스트 트랜잭션 안의 DISABLE 은 라우트에 보이지 않고 그 연결을 잠근다 — 그래서
-// 일회용 테스트 DB 에서 커밋된 상태로 끄고, 끝나면(after) 다시 켠다. 트리거 동작 자체를 보는 테스트만 잠깐 켠다.
+// 0001 동기화 트리거(trg_mc_sync_*)와 함수는 0005 가 지웠다 — 그래서 모든 쓰기 경로가 두 컬럼을 직접 채우는지 그대로 드러난다
+// (새 컬럼은 NOT NULL 이라 빠뜨리면 바로 실패하고, 값이 다르면 옛=새 검사에서 걸린다). 첫 테스트가 트리거·함수가 없음을 확인한다.
 // 를 확인한다. TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -70,7 +67,6 @@ before(async () => {
   dangerPurchasesRoute = await import("@/app/api/danger/purchases/route");
   childHoldingsRoute = await import("@/app/api/children/[id]/holdings/route");
   childHoldingRoute = await import("@/app/api/children/[id]/holdings/[hid]/route");
-  await setSyncTriggers(false);
 });
 
 /**
@@ -103,27 +99,17 @@ function hookedSql(base: PgTestDb["sql"]): PgTestDb["sql"] {
   return wrapped;
 }
 
-const SYNC_TRIGGERS: [string, string][] = [
-  ["holdings", "trg_mc_sync_holdings"], ["cost_basis", "trg_mc_sync_cost_basis"],
-  ["purchase_records", "trg_mc_sync_purchase_records"], ["purchase_items", "trg_mc_sync_purchase_items"],
-  ["sell_items", "trg_mc_sync_sell_items"], ["dividends", "trg_mc_sync_dividends"],
-  ["child_holdings", "trg_mc_sync_child_holdings"], ["portfolio_value_snapshots", "trg_mc_sync_portfolio_value_snapshots"],
-];
-async function setSyncTriggers(enabled: boolean) {
-  for (const [table, trigger] of SYNC_TRIGGERS) {
-    await db.pool.query(`ALTER TABLE ${table} ${enabled ? "ENABLE" : "DISABLE"} TRIGGER ${trigger}`);
-  }
-}
-
 after(async () => {
   if (!db) return;
-  await setSyncTriggers(true);
   await db.pool.end();
 });
 
-test("동기화 트리거 8개가 모두 꺼져 있다(직접 쓰기만 검사)", { skip }, async () => {
-  const { n } = await one("SELECT COUNT(*)::int AS n FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%' AND tgenabled = 'D'");
-  assert.equal(n, 8);
+test("동기화 트리거·함수가 없다(0005 — 직접 쓰기만 검사)", { skip }, async () => {
+  const { triggers, functions } = await one(
+    `SELECT (SELECT COUNT(*)::int FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%') AS triggers,
+            (SELECT COUNT(*)::int FROM pg_proc WHERE proname LIKE 'mc_sync_%_legacy') AS functions`
+  );
+  assert.deepEqual({ triggers, functions }, { triggers: 0, functions: 0 });
 });
 
 beforeEach(async () => {
@@ -748,30 +734,6 @@ test("매수 기록 전체 초기화(danger)·자녀 보유·스냅샷 — 옛 �
   const snap = await one("SELECT total_value::text, total_value_dec::text, total_cost::text, total_cost_dec::text FROM portfolio_value_snapshots WHERE account_id = $1", [ACC]);
   assert.deepEqual(snap, { total_value: "3999", total_value_dec: "3999.0000", total_cost: "3000", total_cost_dec: "3000.0000" });
   await assertLegacyEqualsDecimal("자녀·스냅샷");
-});
-
-test("트리거: 새 코드가 새 컬럼을 함께 지정하면 덮어쓰지 않는다(값이 다를 때), 같은 값이면 옛 값으로 맞춘다(한계 고정)", { skip }, async () => {
-  const holdingId = await createHolding("TRG01", 4, 1000, 1000);
-  await setSyncTriggers(true);
-  try {
-  // 라우트처럼 옛·새 컬럼을 함께 바꾸면 새 컬럼 값이 남는다(트리거가 옛 값으로 덮지 않는다)
-  await db.pool.query("UPDATE cost_basis SET total_cost = 3000, total_cost_dec = 2999.5 WHERE holding_id = $1", [holdingId]);
-  assert.equal((await costBasis(holdingId)).total_cost_dec, "2999.5000");
-  await db.pool.query(
-    "INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date, quantity_dec, price_dec) VALUES ($1, $2, $3, 'TRG01', 'x', 1, 10, '2026-11-01', 0.5, 9.75)",
-    [U1, ACC, holdingId]
-  );
-  assert.deepEqual(
-    await one("SELECT quantity_dec::text, price_dec::text FROM sell_items WHERE holding_id = $1", [holdingId]),
-    { quantity_dec: "0.50000000", price_dec: "9.750000" }
-  );
-  // 한계(0001 주석): 새 컬럼을 이전과 같은 값으로 SET 하면서 옛 컬럼을 바꾸면 "지정 안 함"으로 보고 옛 값으로 맞춘다.
-  // 이 PR 의 쓰기 경로는 항상 두 컬럼을 같은 값으로 바꾸므로 이 경우가 생기지 않는다.
-  await db.pool.query("UPDATE cost_basis SET total_cost = 4000, total_cost_dec = 2999.5 WHERE holding_id = $1", [holdingId]);
-  assert.equal((await costBasis(holdingId)).total_cost_dec, "4000.0000");
-  } finally {
-    await setSyncTriggers(false);
-  }
 });
 
 test("동시 실행: 즉시 매도·가져오기 매도·일괄 매수(종목 순서 반대)·평단 수정이 섞여도 교착·500 없이 끝나고 옛=새", { skip }, async () => {

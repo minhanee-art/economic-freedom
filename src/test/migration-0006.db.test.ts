@@ -1,5 +1,6 @@
 // 마이그레이션 0006(옛 컬럼 제약·DEFAULT·스냅샷 NOT NULL 해제) 왕복 통합 테스트 — 실제 Postgres 에 base.sql + 실행기로 0005 까지
-// 적용해 기준 정의를 잡은 뒤 실행기(scripts/migrate.mjs)로 up → down → up → down 을 돌린다.
+// 적용해 기준 정의를 잡은 뒤 실행기(scripts/migrate.mjs)로 up → down → up → down 을 돌린다(up 은 to 0006 — 0007 은
+// migration-0007.db.test.ts 가 본다).
 //   - up 뒤: CHECK *_legacy_values_present 0개, 옛 컬럼 DEFAULT 없음, 스냅샷 옛 컬럼 NULL 허용, 행 전체 체크섬 그대로
 //   - down 뒤: pg_get_constraintdef·컬럼 DEFAULT·NOT NULL 이 0005 까지만 적용한 상태와 같다(두 번 왕복해도), 행 전체 체크섬 그대로
 //   - 게이트 G1: 0006 이 적용된 DB 에서 migration0003Ready() = true, 플래그 ON 이면 GET /api/config 의 foreign_writes_enabled = true
@@ -330,7 +331,7 @@ test("기준: 0005 까지만 적용한 상태에 CHECK 7개(0003 식), DEFAULT 0
 
 test("up → down → up → down: up 뒤 제약·DEFAULT·NOT NULL 해제, down 뒤 정의가 0005 와 같고, 행은 그대로", { skip }, async () => {
   for (const round of [1, 2]) {
-    await migrateUp(client, { log: silent });
+    await migrateUp(client, { to: "0006", log: silent });
     assert.equal(await lastVersion(), "0006", `${round}회차 up 이력`);
     await assertUnmaintained(`${round}회차 up 뒤`);
     assert.deepEqual(await rowChecksums(), seedRows, `${round}회차 up 뒤 행 값(옛·새·updated_at) 그대로`);
@@ -340,7 +341,7 @@ test("up → down → up → down: up 뒤 제약·DEFAULT·NOT NULL 해제, down
     assert.deepEqual(await definitions(), baseline, `${round}회차 down 뒤 pg_get_constraintdef·DEFAULT·NOT NULL = 0005`);
     assert.deepEqual(await rowChecksums(), seedRows, `${round}회차 down 뒤 행 값 그대로(옛 = 새 라 되채울 행 없음)`);
   }
-  await migrateUp(client, { log: silent });
+  await migrateUp(client, { to: "0006", log: silent });
   await assertUnmaintained("마지막 up 뒤");
 });
 
@@ -413,7 +414,7 @@ test("PR-3b 코드는 0006 이 적용된 DB 에서만 동작한다: 0006 전(실
       }
       assert.deepEqual(await footprint(), nothing, "실패한 쓰기는 아무것도 남기지 않는다(트랜잭션 전체가 되돌려진다)");
     } finally {
-      await migrateUp(client, { log: silent });
+      await migrateUp(client, { to: "0006", log: silent });
     }
     assert.equal((await buy("2026-12-04")).status, 201, "0006 뒤 매수 성공");
     assert.equal((await addHolding()).status, 201, "0006 뒤 보유 추가 성공");
@@ -522,7 +523,7 @@ test("0006 뒤 원화 행 옛 컬럼 NULL·DEFAULT 없음, down 은 옛 = ROUND(
   await q("DELETE FROM holdings WHERE code IN ('X2', 'K0006N')");
   await q("DELETE FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-03'");
   await q("UPDATE portfolio_value_snapshots SET total_value = 410000 WHERE snapshot_date = '2026-12-02'");
-  await migrateUp(client, { log: silent });
+  await migrateUp(client, { to: "0006", log: silent });
 });
 
 test("down 은 트리거 실행 모드를 보존한다 — 켜진 트리거(O·R·A)는 되채우는 동안 끄고 원래 모드로 켜며, 꺼져 있던(D) 트리거는 그대로 둔다", { skip }, async () => {
@@ -572,7 +573,7 @@ test("down 은 트리거 실행 모드를 보존한다 — 켜진 트리거(O·R
     for (const [table, name] of created) await q(`DROP TRIGGER IF EXISTS ${name} ON ${table}`);
     await q("DROP FUNCTION IF EXISTS m0006_fail()");
   }
-  if ((await lastVersion()) === "0005") await migrateUp(client, { log: silent });
+  if ((await lastVersion()) === "0005") await migrateUp(client, { to: "0006", log: silent });
   assert.equal(await lastVersion(), "0006");
 });
 
@@ -640,7 +641,7 @@ test("down 사전 검사: 원인을 하나씩 — 원화 *_dec 소수(A-3), 스�
     assert.deepEqual(await mismatches(), ZERO);
     const [snap] = await q("SELECT total_value::text AS v FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-02'");
     assert.equal(snap.v, String(krwInput("3000000000").num), "앱과 같은 0자리 표기(3000000000)");
-    await migrateUp(client, { log: silent });
+    await migrateUp(client, { to: "0006", log: silent });
   } finally {
     await q("UPDATE portfolio_value_snapshots SET total_value_dec = 410000, total_value = 410000 WHERE snapshot_date = '2026-12-02'");
   }
@@ -675,7 +676,7 @@ test("up 사전 검사: 동기화 트리거·함수가 남아 있으면(실제 0
     assert.equal(await lastVersion(), "0004");
     assert.deepEqual(await definitions(), baseline);
   } finally {
-    await migrateUp(client, { log: silent });
+    await migrateUp(client, { to: "0006", log: silent });
   }
   assert.equal(await lastVersion(), "0006");
   // 트리거 검사는 public 의 대상 8개 표만 본다 — 다른 스키마에 같은 이름의 트리거가 남아 있어도 막지 않는다

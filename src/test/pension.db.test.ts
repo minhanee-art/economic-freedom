@@ -175,12 +175,12 @@ test("배우자 총급여 구간: 코드의 ALTER로 컬럼이 생기고, 보낸
 
 test("계좌 스냅샷: 평가액과 최근 1년 배당만 합산한다", { skip }, async () => {
   const [holding] = await db.sql`
-    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, current_price_dec, shares_dec)
-    VALUES (${USER}, ${LEGACY_ACCOUNT}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${40000}, ${100000}, ${40000}, ${100000})
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price_dec, shares_dec)
+    VALUES (${USER}, ${LEGACY_ACCOUNT}, ${"069500"}, ${"KODEX 200"}, ${"주식"}, ${"국장"}, ${40000}, ${100000})
     RETURNING id
   `;
-  await db.sql`INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date) VALUES (${USER}, ${LEGACY_ACCOUNT}, ${holding.id}, ${70000}, ${70000}, CURRENT_DATE - 30)`;
-  await db.sql`INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date) VALUES (${USER}, ${LEGACY_ACCOUNT}, ${holding.id}, ${99999}, ${99999}, CURRENT_DATE - 400)`;
+  await db.sql`INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date) VALUES (${USER}, ${LEGACY_ACCOUNT}, ${holding.id}, ${70000}, CURRENT_DATE - 30)`;
+  await db.sql`INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date) VALUES (${USER}, ${LEGACY_ACCOUNT}, ${holding.id}, ${99999}, CURRENT_DATE - 400)`;
 
   const snapshots = await data.getAccountSnapshots(USER);
   const legacy = snapshots.find((s) => s.id === LEGACY_ACCOUNT)!;

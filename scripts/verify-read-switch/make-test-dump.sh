@@ -28,7 +28,8 @@ sleep 2
 # base.sql = 마이그레이션 전 스키마(예전 neon-schema.sql 18절 앞까지를 고정한 것)
 docker exec -i -e PGOPTIONS="-c client_min_messages=warning" "$CONTAINER" psql -q -v ON_ERROR_STOP=1 -U postgres -d seed <"$ROOT/scripts/schema/base.sql" >/dev/null
 export SEED_DB_URL="postgres://postgres:${PASS}@127.0.0.1:${PORT}/seed"
-node "$ROOT/scripts/migrate.mjs" up --database-url-env SEED_DB_URL | tail -2
+# 기준 코드(BASE_REF, PR-1 시절)는 옛 INTEGER 컬럼을 읽고 쓴다 — 0007(옛 컬럼 삭제) 전 0006 까지만 올린다(MIGRATE_TO 로 바꿀 수 있다).
+node "$ROOT/scripts/migrate.mjs" up --to "${MIGRATE_TO:-0006}" --database-url-env SEED_DB_URL | tail -2
 docker exec -i "$CONTAINER" psql -q -v ON_ERROR_STOP=1 -U postgres -d seed <"$DIR/test-data.sql" >/dev/null
 docker exec "$CONTAINER" psql -U postgres -d seed -Atc \
   "SELECT 'users=' || (SELECT count(*) FROM users) || ' holdings=' || (SELECT count(*) FROM holdings)

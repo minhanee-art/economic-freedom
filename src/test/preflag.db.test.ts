@@ -248,7 +248,7 @@ test("(a) 외화 보유가 있으면 현재 환율로 환산해 더하고(평가
 
   // 조회 경로가 fx_missing 을 돌려줘 부분 합계를 구분할 수 있다(기존 필드는 그대로, 필드 추가만)
   await db.pool.query(
-    "INSERT INTO purchase_records (user_id, account_id, date, total_spent, total_value_after, total_spent_dec) VALUES ($1, $2, '2026-01-02', 1000, 1000, 1000)",
+    "INSERT INTO purchase_records (user_id, account_id, date, total_value_after, total_spent_dec) VALUES ($1, $2, '2026-01-02', 1000, 1000)",
     [U1, ACC]
   );
   const listed = await call("매수 기록 조회", purchasesRoute.GET(authRequest("GET", { url: `${URL_BASE}/purchases?limit=10` })), 200);

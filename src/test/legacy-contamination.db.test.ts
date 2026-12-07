@@ -15,13 +15,21 @@
 //      DB *_dec 에서 계산한 값(원화 ROUND_HALF_UP 정수, 외화 Number(null) = 0)과 같고 0·null·NaN 으로 조용히 바뀐 값이 없다.
 //      ⓑ 에서는 그 행들의 옛 컬럼이 실제로 NULL 인지도 본다. DELETE /api/purchases/:id 의 200·404·409 의미도 기준 실행과 같다.
 // 0001 동기화 트리거(trg_mc_sync_*, 옛→새 방향)는 0005 가 지웠다 — 남아 있으면 옛 값 오염이 새 값으로 복사된다.
-// 첫 테스트가 트리거·함수가 없고 0006 이 적용돼 있음을 확인한다.
+// 첫 테스트가 트리거·함수가 없고 0006 이 적용돼 있음을 확인한다(이 파일은 TEST_SCHEMA_TO 와 상관없이 0006 에 고정한다).
+// 마지막 테스트는 실제 0007 을 올려, 옛 컬럼을 지워도 조회·v9 기대값이 그대로인지 본 뒤 0007 을 되돌린다.
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
 import test, { after, before, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { migrateDown, migrateUp as migrateUpUntyped } from "../../scripts/migrate.mjs";
+import { applyTestSchema, createPgTestDb, legacyColumnState, type PgTestDb } from "@/test/pg-sql";
+
+// migrate.mjs 는 JSDoc 이 없어 기본값 null 에서 to 의 타입을 null 로 추론한다 — 여기서만 타입을 넓힌다.
+const migrateUp = migrateUpUntyped as (
+  client: unknown,
+  options?: { to?: string | null; log?: (message: string) => void }
+) => Promise<void>;
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString ? false : "TEST_DATABASE_URL이 없어 건너뜀 (scripts/verify-snapshot-db.sh로 실행)";
@@ -71,7 +79,8 @@ before(async () => {
   process.env.FOREIGN_WRITES_ENABLED = "1";
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
-  await applyTestSchema(db.pool);
+  // 옛 컬럼 값(오염)이 앱 동작에 영향을 주지 않는지 보는 테스트라 옛 컬럼이 있는 0006 뒤 스키마에 고정한다(0007 은 마지막 테스트가 올린다).
+  await applyTestSchema(db.pool, { to: "0006" });
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   returns = await import("@/lib/portfolio-returns");
@@ -630,7 +639,10 @@ async function assertV9Contract(label: string) {
   const krwIds = new Set((await rowsOf("SELECT id::text AS id FROM purchase_records WHERE user_id = $1 AND currency_code = mc_legacy_currency_code()", [U1])).map((r) => r.id));
   assert.ok(got.filter((r) => krwIds.has(r.id)).every((r) => Number.isFinite(r.totalSpent) && r.totalSpent > 0), `${label}: 원화 매수 합계가 0·NaN`);
   assert.ok(gotDiv.every((d) => Number.isFinite(d.amount) && d.amount > 0), `${label}: 0·NaN 배당`);
-  // 옛 컬럼이 NULL 인 원화 행(PR-3b 뒤 새로 생기는 행과 같은 상태) 수
+  // 옛 컬럼이 NULL 인 원화 행(PR-3b 뒤 새로 생기는 행과 같은 상태) 수 — 0007 뒤에는 옛 컬럼이 없어 세지 않는다
+  if ((await legacyColumnState(db.pool)) === "dropped") {
+    return { records: 0, items: 0, dividends: 0, totalRecords: want.length, totalDividends: wantDiv.length };
+  }
   const nulls = await one(
     `SELECT (SELECT COUNT(*)::int FROM purchase_records WHERE user_id = $1 AND currency_code = mc_legacy_currency_code() AND total_spent IS NULL) AS records,
             (SELECT COUNT(*)::int FROM purchase_items pi JOIN purchase_records pr ON pr.id = pi.record_id
@@ -780,4 +792,30 @@ test("ⓑ NULL(옛 = NULL — PR-3b 뒤 새 행과 같은 상태, 경로마다 �
   const run = await scenario("null");
   assertSameAsClean(run, clean!, "ⓑ");
   assert.ok(run.v9Nulls.records > 0 && run.v9Nulls.items > 0 && run.v9Nulls.dividends > 0, "옛 컬럼 NULL 원화 행으로 v9 검사를 했다");
+});
+
+test("0007 적용 뒤(실제 0007 up): 같은 DB 의 조회(GET·화면 조회 함수·서버 컴포넌트 props·평가)가 0007 전과 같고 v9 기대값도 같다 — 응답 계약 불변", { skip }, async () => {
+  // 오염된(ⓑ NULL) 행과 PR-3b 가 만든 새 행이 섞인 상태에서 옛 컬럼을 지운다 — 앱이 옛 컬럼을 읽지 않으므로 아무것도 바뀌지 않아야 한다
+  beforePath = null;
+  await resetUser();
+  const ids = await seed();
+  await contaminate("null", "0007 전 오염");
+  await runWrites(ids, "null");
+  const before = normalize(await readAll(), true);
+  const v9Before = await assertV9Contract("0007 전");
+  const client = await db.pool.connect();
+  try {
+    await migrateUp(client, { to: "0007", log: () => {} });
+    try {
+      assert.equal(await legacyColumnState(db.pool), "dropped", "0007 뒤 옛 컬럼 16개 없음");
+      assert.deepEqual(normalize(await readAll(), true), before, "0007 뒤 조회가 0007 전과 다르다");
+      const v9After = await assertV9Contract("0007 뒤");
+      assert.deepEqual([v9After.totalRecords, v9After.totalDividends], [v9Before.totalRecords, v9Before.totalDividends]);
+    } finally {
+      await migrateDown(client, "0007", { log: () => {} });
+    }
+  } finally {
+    client.release();
+  }
+  assert.equal(await legacyColumnState(db.pool), "present", "0007 down 뒤 옛 컬럼 16개(빈 컬럼)");
 });

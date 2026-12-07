@@ -15,7 +15,7 @@
 #   ./scripts/verify-migration.sh --readonly-check   <URL> <before.json> [applied|reverted]
 #
 # 기본 모드 (모두 로컬 컨테이너, 운영 DB 에 접속하지 않는다 — verify-snapshot-db.sh 와 같은 Docker 방식):
-#   (가) BASE_REF(기본 origin/main)의 neon-schema.sql + 당시 런타임이 만들던 표로 옛 스키마 DB 를 만들고
+#   (가) BASE_REF(기본 8a18098 — 0001 병합 직전 main, 아래 고정값)의 neon-schema.sql + 당시 런타임이 만들던 표로 옛 스키마 DB 를 만들고
 #        기존 형태 데이터(scripts/verify-migration/seed-legacy.sql)를 넣는다.
 #   (나) 테이블별 행 수·옛 컬럼 전체 체크섬·계좌별 집계를 기록한다(읽기 전용).
 #   (다) scripts/migrate.mjs 로 dry-run 후 적용한다.

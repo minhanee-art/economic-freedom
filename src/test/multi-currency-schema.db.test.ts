@@ -1,6 +1,7 @@
 // 다중 통화 기반 스키마(scripts/migrations/0001) 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기)를 적용하고
-//   - 실제 API 라우트가 새 NUMERIC 컬럼에만 쓰고 옛 INTEGER 컬럼은 쓰지 않는지(PR-3b — 0006 뒤라 NULL 로 남는다)
-//   - 동기화 트리거가 없어(0005) 옛 컬럼만 바꾸면 새 컬럼이 따라가지 않는지
+//   - 실제 API 라우트가 새 NUMERIC 컬럼에만 쓰고 옛 INTEGER 컬럼은 쓰지 않는지(PR-3b — 기본 스키마는 0007 뒤라 옛 컬럼이 없고,
+//     TEST_SCHEMA_TO=0006 이면 옛 컬럼이 NULL 로 남는지 본다)
+//   - 동기화 트리거가 없어(0005) 옛 컬럼만 바꾸면 새 컬럼이 따라가지 않는지(옛 컬럼이 있는 0006 스키마에서만)
 //   - API 응답에 새 컬럼이 섞이지 않는지(응답 형식 그대로)
 //   - 통화 혼합 금지·환율 정규화·예수금 원장 제약
 //   - pg 드라이버가 NUMERIC/BIGINT 를 문자열로 돌려주는지
@@ -9,7 +10,7 @@ import assert from "node:assert/strict";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { applyTestSchema, createPgTestDb, legacyColumnState, type PgTestDb } from "@/test/pg-sql";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = connectionString
@@ -129,14 +130,12 @@ test("API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼만 
   );
   assert.equal(response.status, 200, await response.clone().text());
 
-  h = await one("SELECT shares, shares_dec::text, current_price, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
-  assert.equal(h.shares, null, "옛 컬럼은 쓰지 않는다");
+  h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
   assert.equal(h.shares_dec, "12.00000000");
-  assert.equal(h.current_price, null, "옛 컬럼은 쓰지 않는다");
   assert.equal(h.current_price_dec, "1234.000000");
-  cb = await one("SELECT total_cost, total_cost_dec::text, total_shares, total_shares_dec::text FROM cost_basis WHERE holding_id = $1", [holdingId]);
+  cb = await one("SELECT total_cost_dec::text, total_shares_dec::text FROM cost_basis WHERE holding_id = $1", [holdingId]);
   // 원가 = 10,000 + 5,500 − 15,500 × 3/15(= 3,100) = 12,400
-  assert.deepEqual(cb, { total_cost: null, total_cost_dec: "12400.0000", total_shares: null, total_shares_dec: "12.00000000" });
+  assert.deepEqual(cb, { total_cost_dec: "12400.0000", total_shares_dec: "12.00000000" });
   const sell = await one(
     "SELECT quantity_dec::text, price_dec::text, amount_dec, removed_cost_dec, removed_cost_krw, tax, currency_code FROM sell_items WHERE holding_id = $1",
     [holdingId]
@@ -153,16 +152,18 @@ test("API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼만 
     currency_code: legacyCurrency,
   });
 
-  // 전체 표에서 옛 컬럼은 모두 NULL(앱이 쓰지 않는다)
-  const written = await one(`
-    SELECT
-      (SELECT COUNT(*) FROM holdings WHERE shares IS NOT NULL OR current_price IS NOT NULL)
-    + (SELECT COUNT(*) FROM cost_basis WHERE total_cost IS NOT NULL OR total_shares IS NOT NULL)
-    + (SELECT COUNT(*) FROM purchase_records WHERE total_spent IS NOT NULL)
-    + (SELECT COUNT(*) FROM purchase_items WHERE quantity IS NOT NULL OR price_at_purchase IS NOT NULL OR cost IS NOT NULL)
-    + (SELECT COUNT(*) FROM sell_items WHERE quantity IS NOT NULL OR price IS NOT NULL) AS n
-  `);
-  assert.equal(Number(written.n), 0);
+  // 앱은 옛 컬럼을 쓰지 않는다 — 0007 전(TEST_SCHEMA_TO=0006)이면 전체 표에서 옛 컬럼이 모두 NULL, 0007 뒤면 컬럼이 없다
+  if ((await legacyColumnState(db.pool)) === "present") {
+    const written = await one(`
+      SELECT
+        (SELECT COUNT(*) FROM holdings WHERE shares IS NOT NULL OR current_price IS NOT NULL)
+      + (SELECT COUNT(*) FROM cost_basis WHERE total_cost IS NOT NULL OR total_shares IS NOT NULL)
+      + (SELECT COUNT(*) FROM purchase_records WHERE total_spent IS NOT NULL)
+      + (SELECT COUNT(*) FROM purchase_items WHERE quantity IS NOT NULL OR price_at_purchase IS NOT NULL OR cost IS NOT NULL)
+      + (SELECT COUNT(*) FROM sell_items WHERE quantity IS NOT NULL OR price IS NOT NULL) AS n
+    `);
+    assert.equal(Number(written.n), 0);
+  }
 });
 
 test("API 응답 형식: 기존 필드는 그대로이고, 새 컬럼은 날것으로 섞이지 않고 계약(docs/multi-currency-api.md)의 필드만 뒤에 붙는다", { skip }, async () => {
@@ -201,33 +202,40 @@ test("배당: API 저장 → amount_dec 같은 값, 세전·세후는 모름, �
     assert.ok(!("amount_dec" in body) && !("currency_code" in body), "응답에 새 컬럼이 없어야 한다");
   }
   const { rows } = await db.pool.query(
-    "SELECT amount, amount_dec::text, amount_basis, gross_amount, withholding_tax, net_amount, pay_fx_rate, received_krw FROM dividends WHERE holding_id = $1 ORDER BY amount",
+    "SELECT amount_dec::text, amount_basis, gross_amount, withholding_tax, net_amount, pay_fx_rate, received_krw FROM dividends WHERE holding_id = $1 ORDER BY amount_dec",
     [holdingId]
   );
   const unknownTax = { amount_basis: "unknown", gross_amount: null, withholding_tax: null, net_amount: null, pay_fx_rate: null, received_krw: null };
-  assert.deepEqual(rows, [{ amount: null, amount_dec: "1700.0000", ...unknownTax }], "옛 amount 는 쓰지 않는다");
+  assert.deepEqual(rows, [{ amount_dec: "1700.0000", ...unknownTax }]);
+  if ((await legacyColumnState(db.pool)) === "present") {
+    assert.equal((await one("SELECT COUNT(*)::int AS n FROM dividends WHERE amount IS NOT NULL")).n, 0, "옛 amount 는 쓰지 않는다(0007 전)");
+  }
 });
 
-test("동기화 트리거 없음(0005): 옛 컬럼만 바꿔도 새 컬럼은 그대로, 새 컬럼을 비우면 원화 행도 NOT NULL 위반", { skip }, async () => {
+test("동기화 트리거 없음(0005): 옛 컬럼만 바꿔도 새 컬럼은 그대로(0007 전 스키마), 새 컬럼을 비우면 원화 행도 NOT NULL 위반", { skip }, async () => {
   const { n } = await one(
     "SELECT (SELECT COUNT(*) FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%') + (SELECT COUNT(*) FROM pg_proc WHERE proname LIKE 'mc_sync_%_legacy') AS n"
   );
   assert.equal(Number(n), 0);
   const holdingId = await createHoldingViaApi("005930", 10, 50000, 60000);
 
-  // 옛 컬럼과 새 컬럼을 함께 바꾸면 각자 쓴 값이 남는다
-  await db.pool.query("UPDATE holdings SET shares = 11, shares_dec = 10.5 WHERE id = $1", [holdingId]);
-  let h = await one("SELECT shares_dec::text FROM holdings WHERE id = $1", [holdingId]);
-  assert.equal(h.shares_dec, "10.50000000");
-  // 원화 행에서 옛 컬럼만 바꾸면 새 컬럼은 따라가지 않는다(예전에는 트리거가 옛 값으로 맞췄다)
-  await db.pool.query("UPDATE holdings SET shares = 12, current_price = 61000 WHERE id = $1", [holdingId]);
-  h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
-  assert.deepEqual(h, { shares_dec: "10.50000000", current_price_dec: "60000.000000" });
+  const legacyPresent = (await legacyColumnState(db.pool)) === "present";
+  let h: Record<string, unknown>;
+  if (legacyPresent) {
+    // (0007 전) 옛 컬럼과 새 컬럼을 함께 바꾸면 각자 쓴 값이 남는다
+    await db.pool.query("UPDATE holdings SET shares = 11, shares_dec = 10.5 WHERE id = $1", [holdingId]);
+    h = await one("SELECT shares_dec::text FROM holdings WHERE id = $1", [holdingId]);
+    assert.equal(h.shares_dec, "10.50000000");
+    // 원화 행에서 옛 컬럼만 바꾸면 새 컬럼은 따라가지 않는다(예전에는 트리거가 옛 값으로 맞췄다)
+    await db.pool.query("UPDATE holdings SET shares = 12, current_price = 61000 WHERE id = $1", [holdingId]);
+    h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
+    assert.deepEqual(h, { shares_dec: "10.50000000", current_price_dec: "60000.000000" });
+  }
   // 원화 행도 새 컬럼을 비우면 NOT NULL 위반(예전에는 트리거가 옛 값으로 채웠다)
   await assert.rejects(
     db.pool.query(
-      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares)
-       VALUES ($1, $2, 'X0', 'x', '국내주식', '국내ETF', 100, 1)`,
+      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category)
+       VALUES ($1, $2, 'X0', 'x', '국내주식', '국내ETF')`,
       [U1, ACC]
     ),
     (error: { code?: string }) => error.code === "23502"
@@ -235,8 +243,8 @@ test("동기화 트리거 없음(0005): 옛 컬럼만 바꿔도 새 컬럼은 �
   // INSERT 에서 새 컬럼을 지정하면 그 값이 남는다
   const [{ id: other }] = (
     await db.pool.query(
-      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, current_price_dec, shares_dec)
-       VALUES ($1, $2, 'X1', 'x', '국내주식', '국내ETF', 100, 1, 99.5, 0.75) RETURNING id`,
+      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price_dec, shares_dec)
+       VALUES ($1, $2, 'X1', 'x', '국내주식', '국내ETF', 99.5, 0.75) RETURNING id`,
       [U1, ACC]
     )
   ).rows;
@@ -246,20 +254,22 @@ test("동기화 트리거 없음(0005): 옛 컬럼만 바꿔도 새 컬럼은 �
   // 다른 통화(USD) 행도 마찬가지: 옛 컬럼을 바꿔도 새 컬럼은 그대로
   const [{ id: usd }] = (
     await db.pool.query(
-      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, currency_code, current_price_dec, shares_dec)
-       VALUES ($1, $2, 'AAPLX', 'Apple', '해외주식', '해외주식', 0, 0, 'USD', 187.12, 0.12345678) RETURNING id`,
+      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, currency_code, current_price_dec, shares_dec)
+       VALUES ($1, $2, 'AAPLX', 'Apple', '해외주식', '해외주식', 'USD', 187.12, 0.12345678) RETURNING id`,
       [U1, ACC]
     )
   ).rows;
-  await db.pool.query("UPDATE holdings SET shares = 5, current_price = 250000 WHERE id = $1", [usd]);
-  h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [usd]);
-  assert.deepEqual(h, { shares_dec: "0.12345678", current_price_dec: "187.120000" });
+  if (legacyPresent) {
+    await db.pool.query("UPDATE holdings SET shares = 5, current_price = 250000 WHERE id = $1", [usd]);
+    h = await one("SELECT shares_dec::text, current_price_dec::text FROM holdings WHERE id = $1", [usd]);
+    assert.deepEqual(h, { shares_dec: "0.12345678", current_price_dec: "187.120000" });
+  }
 
   // 다른 통화 행도 새 컬럼을 비우면 NOT NULL 위반(옛 값으로 지어내 채우지 않는다)
   await assert.rejects(
     db.pool.query(
-      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, currency_code)
-       VALUES ($1, $2, 'MSFTX', 'Microsoft', '해외주식', '해외주식', 0, 0, 'USD')`,
+      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, currency_code)
+       VALUES ($1, $2, 'MSFTX', 'Microsoft', '해외주식', '해외주식', 'USD')`,
       [U1, ACC]
     ),
     (error: { code?: string }) => error.code === "23502"
@@ -270,24 +280,24 @@ test("한 매수 기록 안 통화 혼합·보유와 다른 통화의 배당은 
   const krwHolding = await createHoldingViaApi("069500", 1, 100, 100);
   const [{ id: usdHolding }] = (
     await db.pool.query(
-      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, currency_code, current_price_dec, shares_dec)
-       VALUES ($1, $2, 'VOO', 'Vanguard', '해외주식', '해외ETF', 0, 0, 'USD', 500, 1) RETURNING id`,
+      `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, currency_code, current_price_dec, shares_dec)
+       VALUES ($1, $2, 'VOO', 'Vanguard', '해외주식', '해외ETF', 'USD', 500, 1) RETURNING id`,
       [U1, ACC]
     )
   ).rows;
   const [{ id: record }] = (
-    await db.pool.query("INSERT INTO purchase_records (user_id, account_id, total_spent, total_spent_dec) VALUES ($1, $2, 100, 100) RETURNING id", [U1, ACC])
+    await db.pool.query("INSERT INTO purchase_records (user_id, account_id, total_spent_dec) VALUES ($1, $2, 100) RETURNING id", [U1, ACC])
   ).rows;
   await db.pool.query(
-    "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost, quantity_dec, price_dec, amount_dec) VALUES ($1, $2, '069500', 'k', 1, 100, 100, 1, 100, 100)",
+    "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity_dec, price_dec, amount_dec) VALUES ($1, $2, '069500', 'k', 1, 100, 100)",
     [record, krwHolding]
   );
   const isFkViolation = (error: { code?: string }) => error.code === "23503";
   // USD 종목 항목을 원화 기록에 넣을 수 없다
   await assert.rejects(
     db.pool.query(
-      `INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost, currency_code, quantity_dec, price_dec, amount_dec)
-       VALUES ($1, $2, 'VOO', 'v', 0, 0, 0, 'USD', 1, 500, 500)`,
+      `INSERT INTO purchase_items (record_id, holding_id, code, name, currency_code, quantity_dec, price_dec, amount_dec)
+       VALUES ($1, $2, 'VOO', 'v', 'USD', 1, 500, 500)`,
       [record, usdHolding]
     ),
     isFkViolation
@@ -295,13 +305,13 @@ test("한 매수 기록 안 통화 혼합·보유와 다른 통화의 배당은 
   // 원화로 적은 항목도 USD 보유와는 이어질 수 없다
   await assert.rejects(
     db.pool.query(
-      "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost, quantity_dec, price_dec, amount_dec) VALUES ($1, $2, 'VOO', 'v', 1, 100, 100, 1, 100, 100)",
+      "INSERT INTO purchase_items (record_id, holding_id, code, name, quantity_dec, price_dec, amount_dec) VALUES ($1, $2, 'VOO', 'v', 1, 100, 100)",
       [record, usdHolding]
     ),
     isFkViolation
   );
   await assert.rejects(
-    db.pool.query("INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec) VALUES ($1, $2, $3, 100, 100)", [U1, ACC, usdHolding]),
+    db.pool.query("INSERT INTO dividends (user_id, account_id, holding_id, amount_dec) VALUES ($1, $2, $3, 100)", [U1, ACC, usdHolding]),
     isFkViolation
   );
   // 매수 기록이 있는 보유 종목의 통화는 바꿀 수 없다

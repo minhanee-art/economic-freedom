@@ -128,9 +128,6 @@ CREATE TABLE public.child_holdings (
     user_id uuid NOT NULL,
     code text NOT NULL,
     name text NOT NULL,
-    shares integer,
-    avg_price integer,
-    current_price integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     instrument_id uuid,
@@ -160,8 +157,6 @@ CREATE TABLE public.cost_basis (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     holding_id uuid NOT NULL,
-    total_cost integer,
-    total_shares integer,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     account_id uuid,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
@@ -212,7 +207,6 @@ CREATE TABLE public.dividends (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     holding_id uuid NOT NULL,
-    amount integer,
     date date DEFAULT CURRENT_DATE NOT NULL,
     memo text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -276,8 +270,6 @@ CREATE TABLE public.holdings (
     name text NOT NULL,
     category text NOT NULL,
     sub_category text NOT NULL,
-    current_price integer,
-    shares integer,
     target_pct numeric(5,2) DEFAULT 0 NOT NULL,
     expense_ratio numeric(5,3) DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -401,8 +393,6 @@ CREATE TABLE public.portfolio_value_snapshots (
     user_id uuid NOT NULL,
     account_id uuid NOT NULL,
     snapshot_date date NOT NULL,
-    total_value numeric,
-    total_cost numeric,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
@@ -441,9 +431,6 @@ CREATE TABLE public.purchase_items (
     holding_id uuid NOT NULL,
     code text NOT NULL,
     name text NOT NULL,
-    quantity integer,
-    price_at_purchase integer,
-    cost integer,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
     quantity_dec numeric(24,8) NOT NULL,
     price_dec numeric(20,6) NOT NULL,
@@ -467,7 +454,6 @@ CREATE TABLE public.purchase_records (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     date date DEFAULT CURRENT_DATE NOT NULL,
-    total_spent integer,
     total_value_after bigint DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     account_id uuid,
@@ -499,8 +485,6 @@ CREATE TABLE public.sell_items (
     holding_id uuid NOT NULL,
     code text NOT NULL,
     name text NOT NULL,
-    quantity integer,
-    price integer,
     date date NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     account_id uuid,
@@ -1504,6 +1488,7 @@ INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VA
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0004', 'trade_fx_cost_and_value_fx_missing', 'd7b30142d98a4744ffaa8f2f457a65138d2ae5a5bd7431a5ba627ba838d7a82b', '0a7f10f1846d8e89c5b8568a3252c4e625c6607d271ae006d25e9cdde7122c94') ON CONFLICT DO NOTHING;
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0005', 'drop_legacy_sync_triggers', '7d0feb5c0cabf5579139873d686df8a38f771ff38328a129895ee0cdbd8575fd', 'b557ea95a26df7bc86efb5ba260aec9a2f0096050609f1ea4b5edc3da4ca1712') ON CONFLICT DO NOTHING;
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0006', 'legacy_columns_unmaintained', '9900cd24e7e2c1ee7654a384ccc83c35907fff173b965571fc90dcb6c9cf9d51', '4cc220c27674f2fda9fb38c66b1898d121e8e1898522a7caad840267dde0e1b9') ON CONFLICT DO NOTHING;
+INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0007', 'drop_legacy_amount_columns', '4a00faeed555b604ce6988d03c54c59d59bf88a1abea4236ffad1a5d0dd23792', '0eefa6355deaccfd402cc4a2b3acb38039f737dc5028aba53acc57892b418b09') ON CONFLICT DO NOTHING;
 
 -- pg_dump 머리의 세션 설정(search_path 등)을 되돌린다 — 같은 연결로 이어서 쿼리하는 경우를 위해.
 RESET ALL;

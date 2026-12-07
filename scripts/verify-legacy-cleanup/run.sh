@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 옛 INTEGER 컬럼 정리 PR-3b·PR-4 교차 검증 — 운영 DB·운영 백업을 쓰지 않는다(일회용 postgres:17, 테스트 사용자만).
-#   기준 코드(BASE_REF, 기본 origin/main = PR-1: 옛 컬럼에 L(새)를 함께 쓴다)와 새 코드(HEAD = PR-3b·PR-4: 옛 컬럼을 쓰지 않는다)를
+#   기준 코드(BASE_REF, 기본 aa70e4a = PR-1: 옛 컬럼에 L(새)를 함께 쓴다)와 새 코드(HEAD = PR-3b·PR-4: 옛 컬럼을 쓰지 않는다)를
 #   git archive 로 따로 풀어, 같은 DB 에서 실제 라우트 코드로 같은 원화 쓰기 순서(writes.mts)를 실행한다.
 #
 #   1) 새 값 동등성: 빈 DB(base.sql + 실행기 up --to 0006)에 기준 코드로 쓰기 → *_dec 상태·응답 저장. 다시 빈 DB 에 새 코드로 같은 쓰기 →
@@ -20,11 +20,16 @@
 #      스모크 쓰기(ROUND=3, 0004 + 트리거) → 다시 0007 까지 up → 새 코드 쓰기(ROUND=4) → v9.
 #   끝나면 컨테이너·임시 트리·출력을 지운다. 실패하면 종료 코드 1.
 #
+#   기준 코드는 불변 커밋으로 고정한다. 기본값 aa70e4a(#120 병합 — PR-1 이 든 마지막 main, 0006 파일까지 있음)는 옛 컬럼에
+#   legacyInt(새)를 함께 쓴다. origin/main 같은 움직이는 참조는 #121(PR-3b — 옛 컬럼 쓰기 제거) 병합 뒤 PR-1 이 아니어서
+#   1) 의 "기준 코드가 쓴 원화 옛 = ROUND(새)" 검사에서 실패하고 4) 의 0007 → PR-1 롤백 연습에 닿지 못한다.
+#   시작할 때 기준 트리가 이중 기록 코드인지(legacy-contract.ts 의 legacyInt 와 매수 라우트의 사용) 확인하고, 아니면 바로 멈춘다.
+#
 #   ./scripts/verify-legacy-cleanup/run.sh
 #   BASE_REF=<기준 커밋> VLC_PORT=… VLC_CONTAINER=… ./scripts/verify-legacy-cleanup/run.sh
 set -euo pipefail
 
-BASE_REF="${BASE_REF:-origin/main}"
+BASE_REF="${BASE_REF:-aa70e4ab6c4d0815a51f5354d4c205f6c256cd08}"
 PORT="${VLC_PORT:-55541}"
 CONTAINER="${VLC_CONTAINER:-mc-verify-legacy-cleanup}"
 ROOT="$(git rev-parse --show-toplevel)"
@@ -33,6 +38,19 @@ WORK="$(mktemp -d)"
 PASS="$(openssl rand -hex 12)"
 NODE_MODULES="${NODE_MODULES:-$ROOT/node_modules}"
 [ -d "$NODE_MODULES" ] || NODE_MODULES="$(cd "$ROOT/../.." && pwd)/node_modules" # worktree 는 상위 저장소의 node_modules
+
+# 기준 트리가 PR-1 방식(옛 컬럼에 legacyInt(새) 함께 쓰기)인지 — 컨테이너를 띄우기 전에 확인한다
+if ! git -C "$ROOT" rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null; then
+  echo "멈춤: 기준 코드 BASE_REF=$BASE_REF 를 커밋으로 찾지 못했습니다(git fetch 가 필요할 수 있음)." >&2
+  exit 1
+fi
+if ! git -C "$ROOT" show "${BASE_REF}:src/lib/legacy-contract.ts" 2>/dev/null | grep -q "export function legacyInt" ||
+  ! git -C "$ROOT" show "${BASE_REF}:src/app/api/purchases/route.ts" 2>/dev/null | grep -q "legacyInt("; then
+  echo "멈춤: 기준 코드 BASE_REF=$BASE_REF($(git -C "$ROOT" rev-parse --short "$BASE_REF"))는 PR-1 방식 이중 기록 코드가 아닙니다" >&2
+  echo "  (src/lib/legacy-contract.ts 의 legacyInt 와 src/app/api/purchases/route.ts 의 legacyInt(...) 사용이 있어야 함)." >&2
+  echo "  이 도구는 기준 코드가 옛 컬럼에 legacyInt(새)를 함께 쓴다고 가정한다 — BASE_REF 를 주지 않으면 aa70e4a 를 쓴다." >&2
+  exit 1
+fi
 
 cleanup() {
   docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true

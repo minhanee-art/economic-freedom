@@ -1,5 +1,5 @@
 // 다중 통화 기반 스키마(scripts/migrations/0001) 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기)를 적용하고
-//   - 실제 API 라우트가 옛 INTEGER 컬럼과 새 NUMERIC 컬럼을 같은 값으로 쓰는지(0005 뒤 동기화 트리거 없이 이중 기록만으로)
+//   - 실제 API 라우트가 새 NUMERIC 컬럼에만 쓰고 옛 INTEGER 컬럼은 쓰지 않는지(PR-3b — 0006 뒤라 NULL 로 남는다)
 //   - 동기화 트리거가 없어(0005) 옛 컬럼만 바꾸면 새 컬럼이 따라가지 않는지
 //   - API 응답에 새 컬럼이 섞이지 않는지(응답 형식 그대로)
 //   - 통화 혼합 금지·환율 정규화·예수금 원장 제약
@@ -100,7 +100,7 @@ test("pg 드라이버는 NUMERIC·BIGINT 를 문자열로, INTEGER 를 숫자로
   assert.equal(row.f, 0.1);
 });
 
-test("API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼 = 옛 컬럼(앱의 이중 기록)", { skip }, async () => {
+test("API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼만 쓰고 옛 컬럼은 NULL(PR-3b)", { skip }, async () => {
   const holdingId = await createHoldingViaApi("AAPL", 10, 1000, 1200);
 
   let h = await one("SELECT currency_code, shares_dec::text, current_price_dec::text, instrument_id FROM holdings WHERE id = $1", [holdingId]);
@@ -130,13 +130,13 @@ test("API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼 = �
   assert.equal(response.status, 200, await response.clone().text());
 
   h = await one("SELECT shares, shares_dec::text, current_price, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
-  assert.equal(h.shares, 12);
+  assert.equal(h.shares, null, "옛 컬럼은 쓰지 않는다");
   assert.equal(h.shares_dec, "12.00000000");
-  assert.equal(h.current_price, 1234);
+  assert.equal(h.current_price, null, "옛 컬럼은 쓰지 않는다");
   assert.equal(h.current_price_dec, "1234.000000");
   cb = await one("SELECT total_cost, total_cost_dec::text, total_shares, total_shares_dec::text FROM cost_basis WHERE holding_id = $1", [holdingId]);
-  assert.equal(cb.total_cost_dec, `${cb.total_cost}.0000`);
-  assert.equal(cb.total_shares_dec, `${cb.total_shares}.00000000`);
+  // 원가 = 10,000 + 5,500 − 15,500 × 3/15(= 3,100) = 12,400
+  assert.deepEqual(cb, { total_cost: null, total_cost_dec: "12400.0000", total_shares: null, total_shares_dec: "12.00000000" });
   const sell = await one(
     "SELECT quantity_dec::text, price_dec::text, amount_dec, removed_cost_dec, removed_cost_krw, tax, currency_code FROM sell_items WHERE holding_id = $1",
     [holdingId]
@@ -153,16 +153,16 @@ test("API 로 보유 추가·매수·매도·현재가 수정 → 새 컬럼 = �
     currency_code: legacyCurrency,
   });
 
-  // 전체 표에서 새 컬럼 = 옛 컬럼
-  const mismatches = await one(`
+  // 전체 표에서 옛 컬럼은 모두 NULL(앱이 쓰지 않는다)
+  const written = await one(`
     SELECT
-      (SELECT COUNT(*) FROM holdings WHERE shares_dec <> shares OR current_price_dec <> current_price)
-    + (SELECT COUNT(*) FROM cost_basis WHERE total_cost_dec <> total_cost OR total_shares_dec <> total_shares)
-    + (SELECT COUNT(*) FROM purchase_records WHERE total_spent_dec <> total_spent)
-    + (SELECT COUNT(*) FROM purchase_items WHERE quantity_dec <> quantity OR price_dec <> price_at_purchase OR amount_dec <> cost)
-    + (SELECT COUNT(*) FROM sell_items WHERE quantity_dec <> quantity OR price_dec <> price) AS n
+      (SELECT COUNT(*) FROM holdings WHERE shares IS NOT NULL OR current_price IS NOT NULL)
+    + (SELECT COUNT(*) FROM cost_basis WHERE total_cost IS NOT NULL OR total_shares IS NOT NULL)
+    + (SELECT COUNT(*) FROM purchase_records WHERE total_spent IS NOT NULL)
+    + (SELECT COUNT(*) FROM purchase_items WHERE quantity IS NOT NULL OR price_at_purchase IS NOT NULL OR cost IS NOT NULL)
+    + (SELECT COUNT(*) FROM sell_items WHERE quantity IS NOT NULL OR price IS NOT NULL) AS n
   `);
-  assert.equal(Number(mismatches.n), 0);
+  assert.equal(Number(written.n), 0);
 });
 
 test("API 응답 형식: 기존 필드는 그대로이고, 새 컬럼은 날것으로 섞이지 않고 계약(docs/multi-currency-api.md)의 필드만 뒤에 붙는다", { skip }, async () => {
@@ -205,7 +205,7 @@ test("배당: API 저장 → amount_dec 같은 값, 세전·세후는 모름, �
     [holdingId]
   );
   const unknownTax = { amount_basis: "unknown", gross_amount: null, withholding_tax: null, net_amount: null, pay_fx_rate: null, received_krw: null };
-  assert.deepEqual(rows, [{ amount: 1700, amount_dec: "1700.0000", ...unknownTax }]);
+  assert.deepEqual(rows, [{ amount: null, amount_dec: "1700.0000", ...unknownTax }], "옛 amount 는 쓰지 않는다");
 });
 
 test("동기화 트리거 없음(0005): 옛 컬럼만 바꿔도 새 컬럼은 그대로, 새 컬럼을 비우면 원화 행도 NOT NULL 위반", { skip }, async () => {

@@ -91,14 +91,14 @@ function importItems(items: Item[]) {
 }
 
 async function state() {
-  const [h] = await db.sql`SELECT COUNT(*)::int AS n, COALESCE(SUM(shares), 0)::int AS shares FROM holdings WHERE user_id = ${U1} AND code = ${CODE}`;
+  const [h] = await db.sql`SELECT COUNT(*)::int AS n, COALESCE(SUM(shares_dec), 0)::int AS shares FROM holdings WHERE user_id = ${U1} AND code = ${CODE}`;
   const [cb] = await db.sql`
-    SELECT COALESCE(SUM(total_cost), 0)::int AS cost, COALESCE(SUM(total_shares), 0)::int AS shares FROM cost_basis WHERE user_id = ${U1}
+    SELECT COALESCE(SUM(total_cost_dec), 0)::int AS cost, COALESCE(SUM(total_shares_dec), 0)::int AS shares FROM cost_basis WHERE user_id = ${U1}
   `;
   const [p] = await db.sql`SELECT COUNT(*)::int AS records FROM purchase_records WHERE user_id = ${U1}`;
   const [pi] = await db.sql`SELECT COUNT(*)::int AS items FROM purchase_items`;
   const [s] = await db.sql`SELECT COUNT(*)::int AS rows FROM sell_items WHERE user_id = ${U1}`;
-  const [d] = await db.sql`SELECT COUNT(*)::int AS rows, COALESCE(SUM(amount), 0)::int AS total FROM dividends WHERE user_id = ${U1}`;
+  const [d] = await db.sql`SELECT COUNT(*)::int AS rows, COALESCE(SUM(amount_dec), 0)::int AS total FROM dividends WHERE user_id = ${U1}`;
   return {
     holdings: Number(h.n), shares: Number(h.shares), costTotal: Number(cb.cost), costShares: Number(cb.shares),
     purchaseRecords: Number(p.records), purchaseItems: Number(pi.items), sellRows: Number(s.rows),
@@ -199,7 +199,7 @@ test("가져오기: 일부만 겹치는 파일은 새 항목만 반영하고 누
   assert.equal(body.dupSkipped, 1);
   assert.equal(body.totalRecords, 1);
 
-  const rows = await db.sql`SELECT date::text AS date, total_spent, total_value_after FROM purchase_records ORDER BY date`;
+  const rows = await db.sql`SELECT date::text AS date, total_spent_dec AS total_spent, total_value_after FROM purchase_records ORDER BY date`;
   assert.deepEqual(rows.map((r) => [r.date, Number(r.total_spent), Number(r.total_value_after)]), [
     ["2026-01-05", 10_000, 10_000],
     ["2026-01-06", 6_000, 6_000], // 건너뛴 중복(10,000)은 누적에 넣지 않는다
@@ -230,9 +230,9 @@ function sell(quantity: number) {
   return trades.POST(authRequest("POST", { body: { holdingId, action: "sell", quantity, price: 1500, date: "2026-02-01" } }));
 }
 async function holdingState() {
-  const [h] = await db.sql`SELECT shares FROM holdings WHERE id = ${holdingId}`;
-  const [cb] = await db.sql`SELECT total_cost, total_shares FROM cost_basis WHERE holding_id = ${holdingId}`;
-  const [s] = await db.sql`SELECT COALESCE(SUM(quantity), 0)::int AS sold FROM sell_items WHERE holding_id = ${holdingId}`;
+  const [h] = await db.sql`SELECT shares_dec AS shares FROM holdings WHERE id = ${holdingId}`;
+  const [cb] = await db.sql`SELECT total_cost_dec AS total_cost, total_shares_dec AS total_shares FROM cost_basis WHERE holding_id = ${holdingId}`;
+  const [s] = await db.sql`SELECT COALESCE(SUM(quantity_dec), 0)::int AS sold FROM sell_items WHERE holding_id = ${holdingId}`;
   return { shares: Number(h.shares), totalCost: Number(cb?.total_cost ?? 0), totalShares: Number(cb?.total_shares ?? 0), sold: Number(s.sold) };
 }
 
@@ -282,7 +282,7 @@ test("PATCH: 평균단가만 보내는 편집은 수량을 건드리지 않고 �
 test("PATCH: 여러 필드는 한 번에 반영되고, 없는 종목은 404 + 아무것도 쓰지 않음", { skip }, async () => {
   const ok = await patchHolding({ name: "새 이름", target_pct: 25, current_price: 2000 });
   assert.equal(ok.status, 200);
-  const [h] = await db.sql`SELECT name, target_pct::float AS t, current_price FROM holdings WHERE id = ${holdingId}`;
+  const [h] = await db.sql`SELECT name, target_pct::float AS t, current_price_dec AS current_price FROM holdings WHERE id = ${holdingId}`;
   assert.deepEqual([h.name, h.t, Number(h.current_price)], ["새 이름", 25, 2000]);
 
   const missing = await holdingsRoute.PATCH(

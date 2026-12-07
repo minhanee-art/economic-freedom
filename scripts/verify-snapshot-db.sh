@@ -21,7 +21,6 @@
 #   - src/test/legacy-contamination.db.test.ts (옛 INTEGER 컬럼 오염 ⓐ L(새)*7+13(0006 down)·ⓑ NULL(실제 0006), 쓰기 경로마다 직전 재오염 — 조회·쓰기 결과 불변, 옛 컬럼 = L(새 값))
 #   - src/test/migration-0005.db.test.ts  (0005 동기화 트리거·함수 삭제 — up 뒤 0개, up→down→up→down 뒤 정의가 0001 과 같음, down 사전 검사 실패 경로)
 #   - src/test/migration-0006.db.test.ts  (0006 옛 컬럼 제약·DEFAULT·스냅샷 NOT NULL 해제 — up→down→up→down 뒤 정의가 0005 와 같음, 게이트 G1, down 되채우기·사전 검사 실패 경로)
-#   - src/test/foreign-write.db.test.ts 는 끝에서 FOREIGN_WRITE_SCHEMA=pre-0006 으로 한 번 더 돈다(0006 전 스키마 = 실제 0006 down, 외화 쓰기 전체)
 # 테스트마다 스키마를 비운 뒤 테스트가 applyTestSchema(scripts/schema/base.sql + scripts/migrate.mjs up)로 스키마를 만든다.
 # 먼저 `npm run schema:snapshot -- --check`(일회용 postgres:17 컨테이너를 따로 띄운다)로 생성물이 최신인지 본다.
 #   CONTAINER=… PORT=… ./scripts/verify-snapshot-db.sh   (기본 pension-verify-snapshot, 55439)
@@ -80,5 +79,3 @@ for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.d
   run_db_test "$test_file"
 done
 
-# 외화 쓰기 전체를 0006 전 스키마(실제 0006 down — 운영이 0006 적용 전까지 도는 스키마)에서 한 번 더 같은 단언으로 돈다.
-run_db_test src/test/foreign-write.db.test.ts FOREIGN_WRITE_SCHEMA=pre-0006

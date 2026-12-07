@@ -136,7 +136,7 @@ test("스냅샷이 없으면 기간 수익률은 모두 null이고 오늘 값이
   }
 
   const [saved] = await db.sql`
-    SELECT snapshot_date::text, total_value::float, total_cost::float
+    SELECT snapshot_date::text, total_value_dec::float AS total_value, total_cost_dec::float AS total_cost
     FROM portfolio_value_snapshots
     WHERE user_id = ${USER} AND account_id = ${ACCOUNT}
   `;
@@ -200,7 +200,7 @@ test("같은 날 두 번 계산해도 스냅샷은 1건이고 최신 값으로 �
   assert.equal(second.totalValue, 2_249_100 + 30 * (45000 - 41250));
 
   const rows = await db.sql`
-    SELECT snapshot_date::text, total_value::float
+    SELECT snapshot_date::text, total_value_dec::float AS total_value
     FROM portfolio_value_snapshots
     WHERE user_id = ${USER} AND account_id = ${ACCOUNT}
   `;

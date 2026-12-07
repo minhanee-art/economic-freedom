@@ -180,9 +180,12 @@ async function foreignHolding(quoteCode: string, extra: Record<string, unknown> 
   return String(body.id);
 }
 
-/** 예전 계산(옛 INTEGER 컬럼 합) */
+/** 예전 계산(원화 보유만의 수량 × 현재가 합 — 예전에는 옛 INTEGER 컬럼 합이었고, 외화 행은 옛 컬럼이 NULL 이라 빠졌다) */
 async function legacySum() {
-  return String((await one("SELECT COALESCE(SUM(shares * current_price), 0)::text AS v FROM holdings WHERE account_id = $1", [ACC])).v);
+  return String((await one(
+    "SELECT COALESCE(ROUND(SUM(shares_dec * current_price_dec) FILTER (WHERE currency_code = mc_legacy_currency_code())), 0)::text AS v FROM holdings WHERE account_id = $1",
+    [ACC]
+  )).v);
 }
 
 async function latestRecord() {

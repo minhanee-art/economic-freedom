@@ -87,10 +87,10 @@ function sell(quantity: number, price = 1500) {
 }
 
 async function state() {
-  const [h] = await db.sql`SELECT shares FROM holdings WHERE id = ${holdingId}`;
-  const [cb] = await db.sql`SELECT total_cost, total_shares FROM cost_basis WHERE holding_id = ${holdingId}`;
+  const [h] = await db.sql`SELECT shares_dec AS shares FROM holdings WHERE id = ${holdingId}`;
+  const [cb] = await db.sql`SELECT total_cost_dec AS total_cost, total_shares_dec AS total_shares FROM cost_basis WHERE holding_id = ${holdingId}`;
   const [s] = await db.sql`
-    SELECT COALESCE(SUM(quantity), 0)::int AS sold, COUNT(*)::int AS rows FROM sell_items WHERE holding_id = ${holdingId}
+    SELECT COALESCE(SUM(quantity_dec), 0)::int AS sold, COUNT(*)::int AS rows FROM sell_items WHERE holding_id = ${holdingId}
   `;
   return {
     shares: Number(h.shares),

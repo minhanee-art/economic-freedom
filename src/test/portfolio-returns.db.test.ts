@@ -30,19 +30,6 @@ before(async () => {
   if (!connectionString) return;
   db = await createPgTestDb(connectionString);
   await applyTestSchema(db.pool);
-  await db.sql`
-    CREATE TABLE IF NOT EXISTS portfolio_value_snapshots (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      account_id UUID NOT NULL REFERENCES portfolio_accounts(id) ON DELETE CASCADE,
-      snapshot_date DATE NOT NULL,
-      total_value NUMERIC NOT NULL DEFAULT 0,
-      total_cost NUMERIC NOT NULL DEFAULT 0,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (user_id, account_id, snapshot_date)
-    )
-  `;
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
   lib = await import("@/lib/portfolio-returns");
 });

@@ -18,9 +18,9 @@
 #   - src/test/valuation.db.test.ts       (서버 읽기 전환 — 새 컬럼·환율 평가, 불완전 전파, 스냅샷 fx_missing·환율 연결)
 #   - src/test/preflag.db.test.ts         (매수 후 평가액 환율 환산·fx_missing, 거래 당시 환율 원가·수수료 분리, 원화 크기 단가 거절, /api/fx/rate)
 #   - src/test/schema-snapshot.db.test.ts (생성물 neon-schema.sql = base.sql + 마이그레이션 실행기, 생성물만으로 원화·외화 쓰기)
-#   - src/test/legacy-contamination.db.test.ts (옛 INTEGER 컬럼 오염 ⓐ L(새)*7+13(0006 down)·ⓑ NULL(실제 0006), 쓰기 경로마다 직전 재오염 — 조회·쓰기 결과 불변, 옛 컬럼 = L(새 값))
+#   - src/test/legacy-contamination.db.test.ts (옛 INTEGER 컬럼 기준 L(새)·ⓐ L(새)*7+13·ⓑ NULL(모두 실제 0006), 쓰기 경로마다 직전 재오염 — 조회·쓰기 결과 불변, 옛 컬럼은 다시 맞추지 않음, v9 기대값)
 #   - src/test/migration-0005.db.test.ts  (0005 동기화 트리거·함수 삭제 — up 뒤 0개, up→down→up→down 뒤 정의가 0001 과 같음, down 사전 검사 실패 경로)
-#   - src/test/migration-0006.db.test.ts  (0006 옛 컬럼 제약·DEFAULT·스냅샷 NOT NULL 해제 — up→down→up→down 뒤 정의가 0005 와 같음, 게이트 G1, down 되채우기·사전 검사 실패 경로)
+#   - src/test/migration-0006.db.test.ts  (0006 옛 컬럼 제약·DEFAULT·스냅샷 NOT NULL 해제 — up→down→up→down 뒤 정의가 0005 와 같음, 게이트 G1, down 되채우기·사전 검사 실패 경로, 0006 전에는 PR-3b 원화 쓰기 실패)
 # 테스트마다 스키마를 비운 뒤 테스트가 applyTestSchema(scripts/schema/base.sql + scripts/migrate.mjs up)로 스키마를 만든다.
 # 먼저 `npm run schema:snapshot -- --check`(일회용 postgres:17 컨테이너를 따로 띄운다)로 생성물이 최신인지 본다.
 #   CONTAINER=… PORT=… ./scripts/verify-snapshot-db.sh   (기본 pension-verify-snapshot, 55439)

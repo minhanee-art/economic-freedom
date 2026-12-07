@@ -40,17 +40,23 @@ NODE_MODULES="${NODE_MODULES:-$ROOT/node_modules}"
 [ -d "$NODE_MODULES" ] || NODE_MODULES="$(cd "$ROOT/../.." && pwd)/node_modules" # worktree 는 상위 저장소의 node_modules
 
 # 기준 트리가 PR-1 방식(옛 컬럼에 legacyInt(새) 함께 쓰기)인지 — 컨테이너를 띄우기 전에 확인한다
+# 파이프(git show | grep -q)를 쓰지 않는다: pipefail 아래에서 grep 이 먼저 끝나면 git show 가 SIGPIPE 로 죽어 올바른 커밋도
+# 거부할 수 있다. 내용을 변수로 다 받은 뒤(git show 실패는 그대로 실패) 셸 패턴으로 본다.
 if ! git -C "$ROOT" rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null; then
   echo "멈춤: 기준 코드 BASE_REF=$BASE_REF 를 커밋으로 찾지 못했습니다(git fetch 가 필요할 수 있음)." >&2
   exit 1
 fi
-if ! git -C "$ROOT" show "${BASE_REF}:src/lib/legacy-contract.ts" 2>/dev/null | grep -q "export function legacyInt" ||
-  ! git -C "$ROOT" show "${BASE_REF}:src/app/api/purchases/route.ts" 2>/dev/null | grep -q "legacyInt("; then
+base_contract=""
+base_purchases=""
+if ! base_contract="$(git -C "$ROOT" show "${BASE_REF}:src/lib/legacy-contract.ts" 2>/dev/null)" ||
+  ! base_purchases="$(git -C "$ROOT" show "${BASE_REF}:src/app/api/purchases/route.ts" 2>/dev/null)" ||
+  [[ "$base_contract" != *"export function legacyInt"* ]] || [[ "$base_purchases" != *"legacyInt("* ]]; then
   echo "멈춤: 기준 코드 BASE_REF=$BASE_REF($(git -C "$ROOT" rev-parse --short "$BASE_REF"))는 PR-1 방식 이중 기록 코드가 아닙니다" >&2
   echo "  (src/lib/legacy-contract.ts 의 legacyInt 와 src/app/api/purchases/route.ts 의 legacyInt(...) 사용이 있어야 함)." >&2
   echo "  이 도구는 기준 코드가 옛 컬럼에 legacyInt(새)를 함께 쓴다고 가정한다 — BASE_REF 를 주지 않으면 aa70e4a 를 쓴다." >&2
   exit 1
 fi
+unset base_contract base_purchases
 
 cleanup() {
   docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true

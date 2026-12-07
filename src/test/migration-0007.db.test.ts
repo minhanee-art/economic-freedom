@@ -134,6 +134,17 @@ async function publicHistory() {
   return (await q("SELECT version, name, checksum, down_checksum FROM public.schema_migrations ORDER BY version")).map((r) => ({ ...r }));
 }
 
+/** 이 연결(client)이 쥔 대상 8개 public 표의 잠금 수 — relation::regclass::text 는 search_path 에 보이는 표를 스키마 없이 찍으므로 카탈로그로 거른다 */
+async function heldTargetLocks(mode?: string) {
+  const row = await one(
+    `SELECT COUNT(*)::int AS n FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+     WHERE l.pid = pg_backend_pid() AND l.locktype = 'relation' AND c.relnamespace = 'public'::regnamespace
+       AND c.relname = ANY($1::text[]) AND ($2::text IS NULL OR l.mode = $2)`,
+    [TABLES, mode ?? null]
+  );
+  return Number(row.n);
+}
+
 /** 표마다 *_dec 와 행 수의 체크섬(옛 컬럼과 상관없이 같아야 한다) */
 async function decChecksums(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
@@ -585,8 +596,7 @@ async function againstAppPurchaseTx(migrate: () => Promise<void>) {
     assert.equal(e.exitCode, 3, "종료 코드 3(다시 실행)");
     assert.match(e.message, /기다리지 않고 바로 전부 되돌렸습니다\(아무것도 바뀌지 않음\)\. 잠시 뒤 다시 실행하세요/);
     assert.ok(elapsed < 3000, `기다리지 않는다(lock_timeout 10s 인데 ${elapsed}ms)`);
-    const held = await one("SELECT COUNT(*)::int AS n FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'relation' AND relation::regclass::text LIKE 'public.%'");
-    assert.equal(held.n, 0, "실행기 연결은 대상 표 잠금을 남기지 않는다");
+    assert.equal(await heldTargetLocks(), 0, "실행기 연결은 대상 표 잠금을 남기지 않는다");
     // 앱 트랜잭션의 다음 문장들이 막힘 없이 끝난다
     const holding = await one("SELECT code, name FROM public.holdings WHERE id = $1", [ids.k]);
     await other.query(
@@ -643,26 +653,41 @@ test("잠금: up·down 의 대상 표 잠금은 사전 검사보다 앞에 있�
     assert.ok(lock < body.indexOf(firstCheck), `${label}: 잠금이 사전 검사보다 앞`);
     assert.ok(lock < body.search(/^ALTER TABLE/m), `${label}: 잠금이 ALTER 보다 앞`);
   }
-  // 본문을 실행한 트랜잭션이 열려 있는 동안 다른 연결은 대상 표에 쓰거나 인덱스를 만들 수 없다
+  // 잠금 수 도우미 자체 확인: search_path 에 보이는 public 표의 잠금도 센다(스키마 없이 찍히는 이름 때문에 빠지지 않는다)
+  await inRolledBackTx(async () => {
+    assert.equal(await heldTargetLocks(), 0);
+    await client.query("LOCK TABLE public.holdings IN ACCESS SHARE MODE");
+    assert.equal(await heldTargetLocks(), 1, "쥔 잠금을 센다");
+  });
+  // 본문을 실행한 트랜잭션이 열려 있는 동안 대상 8개 표 모두 ACCESS EXCLUSIVE 이고, 다른 연결은 쓰거나 인덱스를 만들 수 없다.
+  // up 은 0006 에서, down 은 0007 이 커밋된 뒤 새 트랜잭션에서 down 본문만 돌려 각각 따로 본다(앞 본문의 잠금을 빌리지 않는다).
   const other = await db.pool.connect();
+  const blocked = async (label: string) => {
+    assert.equal(await heldTargetLocks("AccessExclusiveLock"), TABLES.length, `${label}: 대상 ${TABLES.length}개 표 모두 ACCESS EXCLUSIVE`);
+    await assert.rejects(other.query("UPDATE public.holdings SET name = name WHERE id = $1", [ids.k]), /lock timeout/, `${label}: 쓰기는 기다린다`);
+    await assert.rejects(other.query("CREATE INDEX idx_t0007_late ON public.portfolio_value_snapshots (total_value_dec)"), /lock timeout/, `${label}: DDL 도 기다린다`);
+  };
   try {
     await other.query("SET lock_timeout = '200ms'");
-    for (const [label, body, write] of [
-      ["up", UP, "UPDATE public.holdings SET name = name WHERE id = $1"],
-      ["down", DOWN, "UPDATE public.holdings SET name = name WHERE id = $1"],
-    ] as const) {
-      await inRolledBackTx(async () => {
-        if (label === "down") await client.query(UP);
-        await client.query(body);
-        await assert.rejects(other.query(write, [ids.k]), /lock timeout/, `${label}: 쓰기는 기다린다`);
-        await assert.rejects(other.query("CREATE INDEX idx_t0007_late ON public.portfolio_value_snapshots (total_value_dec)"), /lock timeout/, `${label}: DDL 도 기다린다`);
-      });
-    }
+    assert.equal(await lastVersion(), "0006");
+    await inRolledBackTx(async () => {
+      await client.query(UP);
+      await blocked("up");
+    });
+    await migrateUp(client, { log: silent });
+    assert.equal(await lastVersion(), "0007");
+    await inRolledBackTx(async () => {
+      assert.equal(await heldTargetLocks(), 0, "down 전에는 대상 표 잠금이 없다");
+      await client.query(DOWN);
+      await blocked("down");
+    });
+    await migrateDown(client, "0007", { log: silent });
   } finally {
     other.release();
   }
   assert.equal(await lastVersion(), "0006");
   assert.equal(await legacyColumnState(client), "present");
+  assert.deepEqual(await definitions(), def0006);
 });
 
 test("down 사전 검사: 같은 이름의 컬럼이 다른 타입으로 있으면 멈추고 아무것도 바꾸지 않는다", { skip }, async () => {

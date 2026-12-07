@@ -13,11 +13,13 @@
 //     막힘 없이 끝난다(교착 없음). 잠금은 사전 검사 전에 있고 커밋까지 다른 연결의 쓰기·DDL 을 막는다
 //   - 기준 함수 public.update_updated_at() 가 없으면 아는 이름의 트리거도 모르는 트리거로 본다(NULL 비교로 빠지지 않는다)
 //   - public 한정: search_path 앞쪽 스키마의 같은 이름 mc_legacy_currency_code() 를 쓰지 않는다
+//   - public 한정: 실행기 이력도 public.schema_migrations 에만 남는다(앞쪽 스키마에 이력 표를 만들지 않고, public 전체 이력·체크섬이 맞다)
 //   - 오염 뒤 되돌리기(계획 §5-3 을 DB 안에서): 0007 적용 → 이 PR 코드(API 라우트·스냅샷)로 값을 바꾸는 쓰기 → 0007 down → 0006 down →
 //     0005 down 뒤 원화 옛 = ROUND(새) 불일치 0, 외화 옛 값 NULL, 스냅샷 옛 값은 0자리 표기, CHECK 7·트리거 8·함수 8, 옛 컬럼
 //     DEFAULT·NOT NULL·타입·CHECK 식이 0004 정의와 같고(물리적 컬럼 순서만 다르다), down 동안 updated_at 이 바뀌지 않는다
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test, { after, before, mock } from "node:test";
 
@@ -122,8 +124,14 @@ async function definitions(): Promise<Definitions> {
   };
 }
 
+// 이력은 늘 public.schema_migrations 를 읽는다(search_path 를 바꾼 연결에서도 앞쪽 스키마의 같은 이름 표를 읽지 않게).
 async function lastVersion() {
-  return String((await one("SELECT max(version) AS v FROM schema_migrations")).v);
+  return String((await one("SELECT max(version) AS v FROM public.schema_migrations")).v);
+}
+
+/** public 이력 전체(버전·이름·up/down 체크섬, 적용 시각은 뺀다) */
+async function publicHistory() {
+  return (await q("SELECT version, name, checksum, down_checksum FROM public.schema_migrations ORDER BY version")).map((r) => ({ ...r }));
 }
 
 /** 표마다 *_dec 와 행 수의 체크섬(옛 컬럼과 상관없이 같아야 한다) */
@@ -518,15 +526,28 @@ test("public 한정: search_path 앞쪽 스키마에 같은 이름의 표가 있
   await q("CREATE FUNCTION shadow0007.mc_legacy_currency_code() RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$ SELECT 'USD'::text $$");
   await q("UPDATE public.holdings SET shares = 5 WHERE id = $1", [ids.k]);
   assert.equal(String((await one("SELECT currency_code AS c FROM public.holdings WHERE id = $1", [ids.k])).c), "KRW");
+  // 실행기의 이력 표도 public 이어야 한다 — 한정하지 않으면 CREATE TABLE IF NOT EXISTS 가 앞쪽 스키마에 새 이력 표를 만들고
+  // 0007 이력이 그곳에 남는다(public 컬럼은 지웠는데 public 이력은 0006).
+  const before = await publicHistory();
+  assert.deepEqual(before.map((r) => r.version), ["0001", "0002", "0003", "0004", "0005", "0006"]);
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const shadowHistory = async () => (await one("SELECT to_regclass('shadow0007.schema_migrations') IS NOT NULL AS has")).has;
   await q("SET search_path = shadow0007, public");
   try {
     assert.equal(String((await one("SELECT relnamespace::regnamespace::text AS r FROM pg_class WHERE oid = to_regclass('holdings')")).r), "shadow0007", "이름만 쓰면 앞쪽 표를 가리킨다");
     assert.equal(String((await one("SELECT mc_legacy_currency_code() AS c")).c), "USD", "이름만 쓰면 앞쪽 함수를 부른다");
     await migrateUp(client, { log: silent });
-    assert.equal(await lastVersion(), "0007");
+    assert.deepEqual(
+      await publicHistory(),
+      [...before, { version: "0007", name: "drop_legacy_amount_columns", checksum: sha(UP), down_checksum: sha(DOWN) }],
+      "public 이력 = 0001~0006 그대로 + 0007(up/down 체크섬 = 파일)"
+    );
+    assert.equal(await shadowHistory(), false, "앞쪽 스키마에 이력 표를 만들지 않는다");
     assert.equal(await legacyColumnState(client), "dropped", "public 옛 컬럼 16개 없음");
     assert.deepEqual(await shadowCols(), ["current_price", "shares"], "앞쪽 표의 컬럼은 그대로");
     await migrateDown(client, "0007", { log: silent });
+    assert.deepEqual(await publicHistory(), before, "down 뒤 public 이력 = 0001~0006(체크섬 그대로)");
+    assert.equal(await shadowHistory(), false);
     assert.equal(await legacyColumnState(client), "present", "down 은 public 표에 옛 컬럼을 되살린다");
     assert.deepEqual(await shadowCols(), ["current_price", "shares"]);
     assert.equal(Number((await one("SELECT shares FROM shadow0007.holdings")).shares), 9, "앞쪽 표의 값도 그대로");

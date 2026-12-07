@@ -124,6 +124,8 @@ function isLocalHost(host) {
   return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
 }
 
+// 이력 표는 늘 public.schema_migrations 다. search_path 앞쪽에 다른 스키마가 있는 연결에서도 이력을 다른 스키마에 만들거나
+// 읽지 않게, 이력 표를 만들고·읽고·쓰는 모든 문장을 public 으로 한정한다(마이그레이션 파일도 대상 표를 public 으로 한정한다).
 async function readApplied(client) {
   const [{ exists }] = (await client.query("SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists")).rows;
   if (!exists) return new Map();
@@ -132,20 +134,20 @@ async function readApplied(client) {
   );
   const { rows } = await client.query(
     `SELECT version, name, checksum, ${cols.length ? "down_checksum" : "NULL::text AS down_checksum"}, applied_at::text AS applied_at
-     FROM schema_migrations ORDER BY version`
+     FROM public.schema_migrations ORDER BY version`
   );
   return new Map(rows.map((row) => [row.version, row]));
 }
 
 const ENSURE_HISTORY_TABLE = `
-  CREATE TABLE IF NOT EXISTS schema_migrations (
+  CREATE TABLE IF NOT EXISTS public.schema_migrations (
     version TEXT PRIMARY KEY CHECK (version ~ '^[0-9]{4}$'),
     name TEXT NOT NULL,
     checksum TEXT NOT NULL,
     down_checksum TEXT,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
-  ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS down_checksum TEXT;
+  ALTER TABLE public.schema_migrations ADD COLUMN IF NOT EXISTS down_checksum TEXT;
 `;
 
 function printStatus(migrations, applied) {
@@ -239,7 +241,7 @@ async function runUp(client, args, migrations, log = console.log) {
       const newer = [...applied.keys()].filter((v) => v > m.version);
       if (newer.length) throw new Stop(`중단: 더 나중 버전(${newer.join(", ")})이 이미 적용되어 ${m.version} 을 끼워 넣을 수 없습니다.`);
       await client.query(m.up.sql);
-      await client.query("INSERT INTO schema_migrations (version, name, checksum, down_checksum) VALUES ($1, $2, $3, $4)", [
+      await client.query("INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ($1, $2, $3, $4)", [
         m.version,
         m.name,
         m.up.checksum,
@@ -315,7 +317,7 @@ async function runDown(client, args, migrations, log = console.log) {
     if (now.error) throw new Stop(`중단: ${now.error}`);
     if (args.forceDiscard) await client.query("SET LOCAL mc.allow_data_loss = 'on'");
     await client.query(m.down.sql);
-    await client.query("DELETE FROM schema_migrations WHERE version = $1", [m.version]);
+    await client.query("DELETE FROM public.schema_migrations WHERE version = $1", [m.version]);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

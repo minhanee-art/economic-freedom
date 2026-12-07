@@ -12,8 +12,9 @@
 -- 여러 번 실행해도 안전하다(있는 컬럼은 다시 만들지 않는다).
 -- 대상 표는 모두 public 으로 한정한다(search_path 에 같은 이름의 표가 먼저 있어도 public 표만 보고 바꾼다).
 -- 사전 검사부터 ADD COLUMN 까지 다른 연결이 같은 이름의 컬럼을 끼워 넣지 못하게 대상 8개 표를 0007 up 과 같은 순서로
--- ACCESS EXCLUSIVE 로 먼저 잠근다(ADD COLUMN 이 어차피 같은 잠금을 잡는다). 실행기는 lock_timeout(기본 3s)을 걸고, 직접 실행하면
--- lock_timeout 이 없을 때 3s·statement_timeout 30s 를 건다(SET LOCAL — 반드시 한 트랜잭션으로, psql -1).
+-- ACCESS EXCLUSIVE 로 먼저 잠그되 기다리지 않는다(NOWAIT — 여러 표를 차례로 잡는 앱 트랜잭션과 교착하지 않게, 이유는 0007 up 0)).
+-- 한 표라도 바로 못 잡으면 아무것도 바꾸지 않고 실행기가 종료 코드 3 으로 끝난다 — 다시 실행한다. ADD COLUMN 이 어차피 같은 잠금을
+-- 잡는다. 직접 실행하면 lock_timeout 이 없을 때 3s·statement_timeout 30s 를 건다(SET LOCAL — 반드시 한 트랜잭션으로, psql -1).
 
 SET LOCAL statement_timeout = '30s';
 DO $$
@@ -23,7 +24,7 @@ BEGIN
   END IF;
 END $$;
 LOCK TABLE public.holdings, public.cost_basis, public.purchase_records, public.purchase_items, public.sell_items, public.dividends,
-  public.child_holdings, public.portfolio_value_snapshots IN ACCESS EXCLUSIVE MODE;
+  public.child_holdings, public.portfolio_value_snapshots IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 DO $$
 DECLARE

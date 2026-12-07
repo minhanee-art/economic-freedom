@@ -27,9 +27,13 @@
 --      e. 대상 8개 표에 저장소가 아는 트리거(trg_{holdings,cost_basis,child_holdings}_updated_at → public.update_updated_at())
 --         밖의 사용자 트리거가 없다. 트리거 함수 본문(PL/pgSQL 문자열)이 NEW.shares 처럼 옛 컬럼을 참조해도 pg_depend 에는
 --         남지 않아 c 가 잡지 못하고, 컬럼을 지운 뒤 그 표의 쓰기가 모두 실패한다. 걸리면 그 트리거를 사람이 보고 정한다.
---   0) 사전 검사 전에 대상 8개 표를 고정된 순서로 ACCESS EXCLUSIVE 로 잠근다. 검사 뒤 DROP 전에 다른 연결이 인덱스·트리거를
---      만들거나 외화 행 옛 값을 쓰지 못하게 한다. DROP COLUMN 이 어차피 같은 잠금을 잡으므로 더 막는 것은 없고, 약한 잠금을
---      잡았다가 올리면 생길 수 있는 교착(읽은 뒤 쓰려는 앱 트랜잭션과)을 피한다. 잠금 동안에는 읽기도 기다린다(운영 규모 1초 안).
+--   0) 사전 검사 전에 대상 8개 표를 ACCESS EXCLUSIVE 로 잠그되 기다리지 않는다(NOWAIT). 검사 뒤 DROP 전에 다른 연결이
+--      인덱스·트리거를 만들거나 외화 행 옛 값을 쓰지 못하게 한다. DROP COLUMN 이 어차피 같은 잠금을 잡으므로 더 막는 것은 없고,
+--      약한 잠금을 잡았다가 올리면 생길 수 있는 교착(읽은 뒤 쓰려는 앱 트랜잭션과)을 피한다.
+--      기다리지 않는 이유: 앱 쓰기는 여러 문장 트랜잭션(sql.transaction)으로 표를 차례로 잡는다(매수: purchase_records →
+--      purchase_items → holdings → cost_basis, 전체 삭제: purchase_records → holdings → cost_basis). 0007 이 일부 표를 잡은 채
+--      나머지를 기다리면 그런 트랜잭션과 교착하고(희생자가 앱 요청일 수도 있다), 기다리는 동안 그 표의 읽기도 모두 줄을 선다.
+--      한 표라도 바로 못 잡으면 즉시 전부 되돌리고(아무것도 바뀌지 않음) 실행기가 종료 코드 3 으로 끝난다 — 다시 실행하면 된다.
 --   2) 원화 행에서 옛 값 ≠ ROUND(새) 인 행 수(부록 A-2 정의 — PR-3b 이후 행은 옛 값이 NULL 이라 늘어난다)를 NOTICE 로 남긴다.
 --      멈추지 않는다 — 원화 옛 값은 0006 down 이 *_dec 에서 다시 만든다.
 --   3) DROP COLUMN IF EXISTS 16개.
@@ -39,12 +43,12 @@
 --
 -- 적용 뒤 롤백 하한(계획 §3-4): PR-3b. PR-1 로 돌아가려면 0007 down → 부록 A-3·A-4 = 0 확인 → PR-1 재배포 → 0006 down 순서.
 -- 대상: 표·함수는 모두 public 으로 한정한다(search_path 에 같은 이름의 표가 먼저 있어도 public 표만 보고 바꾼다).
--- 실행: scripts/migrate.mjs 가 이 파일 전체를 한 트랜잭션으로 실행한다(lock_timeout 기본 3s — 시간 안에 잠금을 못 잡으면 아무것도
---   바꾸지 않고 종료 코드 3). 직접 실행하면 lock_timeout 이 없을 때 3s 를 걸고, statement_timeout 30s 를 건다(SET LOCAL —
+-- 실행: scripts/migrate.mjs 가 이 파일 전체를 한 트랜잭션으로 실행한다(대상 표 잠금을 바로 못 잡거나 다른 잠금을 lock_timeout
+--   기본 3s 안에 못 잡으면 아무것도 바꾸지 않고 종료 코드 3 — 다시 실행한다). 직접 실행하면 lock_timeout 이 없을 때 3s 를 걸고, statement_timeout 30s 를 건다(SET LOCAL —
 --   반드시 한 트랜잭션으로, psql -1). 모든 문장은 여러 번 실행해도 안전하다(이미 지운 컬럼은 사전 검사 c·d 와 2)에서 건너뛴다).
 -- 되돌리기: 0007_drop_legacy_amount_columns.down.sql (빈 컬럼만 만든다 — 값은 0006 down 이 채운다)
 
--- ── 0. 잠금(사전 검사부터 DROP 까지 대상 표를 바꾸지 못하게) ──────────────────
+-- ── 0. 잠금(사전 검사부터 DROP 까지 대상 표를 바꾸지 못하게 — 기다리지 않는다) ──────────────────
 SET LOCAL statement_timeout = '30s';
 DO $$
 BEGIN
@@ -53,7 +57,7 @@ BEGIN
   END IF;
 END $$;
 LOCK TABLE public.holdings, public.cost_basis, public.purchase_records, public.purchase_items, public.sell_items, public.dividends,
-  public.child_holdings, public.portfolio_value_snapshots IN ACCESS EXCLUSIVE MODE;
+  public.child_holdings, public.portfolio_value_snapshots IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 -- ── 1. 출발 스키마 사전 검사 ───────────────────────────────────────────
 -- >>> precheck

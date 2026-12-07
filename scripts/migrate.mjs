@@ -191,6 +191,14 @@ async function beginLocked(client, args) {
 function explain(error, args) {
   if (error instanceof Stop) return error;
   if (error?.code === "55P03") {
+    // LOCK … NOWAIT(0007): 다른 연결이 대상 표를 쓰고 있어 기다리지 않고 바로 멈춘 경우
+    if (/could not obtain lock/i.test(error.message ?? "")) {
+      return new Stop(
+        `다른 연결이 대상 표를 쓰고 있어 잠금을 기다리지 않고 바로 전부 되돌렸습니다(아무것도 바뀌지 않음). ` +
+          `잠시 뒤 다시 실행하세요. (${error.message})`,
+        EXIT_LOCK_TIMEOUT
+      );
+    }
     return new Stop(
       `잠금을 ${args.lockTimeout} 안에 얻지 못해 전부 되돌렸습니다(아무것도 바뀌지 않음). ` +
         `사용량이 적을 때 다시 실행하거나 --lock-timeout 을 조금 늘리세요. (${error.message})`,

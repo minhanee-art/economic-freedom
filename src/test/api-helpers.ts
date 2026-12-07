@@ -12,7 +12,7 @@ export function createFakeSql(initialHandler: SqlHandler = () => []) {
   const calls: SqlCall[] = [];
   let handler = initialHandler;
 
-  // 실제 Neon sql 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣을 수 있다(src/lib/legacy-contract.ts 의 legacyInt).
+  // 실제 Neon sql 처럼 sql`…` 조각을 다른 sql`…` 의 값으로 넣을 수 있다(쓰기 경로가 식 조각을 여러 곳에 넣을 때).
   // 조각은 바깥 문장의 query 에 펼쳐 넣고(값 자리는 "?"), 조각 자신의 호출 기록은 지우며 handler 도 부르지 않는다.
   type FakeQuery = Promise<unknown> & { fakeSql?: { text: string; values: unknown[]; call: SqlCall; embedded: boolean } };
   const sql = ((strings: TemplateStringsArray, ...values: unknown[]) => {

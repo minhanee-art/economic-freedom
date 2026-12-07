@@ -9,7 +9,7 @@
 // - 0002 적용 전(source 컬럼 없음): 예전처럼 ON CONFLICT (holding_id, date) 로 덮어쓰고, mode "add" 는 요청 키를
 //   남길 수 없으므로 저장하지 않고 409(src/lib/dividend-write.ts).
 // - PATCH 는 id 로 지정한 행만 고친다. 자동 조회 행의 날짜·금액을 바꾸면 수동 행(키 없음)으로 바꾼다.
-// - 금액은 옛 INTEGER 컬럼(amount)과 새 NUMERIC 컬럼(amount_dec)에 같은 값을 함께 쓴다. 세전·세후 구분(amount_basis)은
+// - 금액은 새 NUMERIC 컬럼(amount_dec)에만 쓴다(옛 INTEGER 컬럼 amount 는 쓰지 않는다). 세전·세후 구분(amount_basis)은
 //   입력받지 않으므로 기본값 unknown 그대로 둔다.
 // - 세전·세후(다중 통화 PR5, 기능 플래그 FOREIGN_WRITES_ENABLED 가 켜졌을 때만): grossAmount(세전)·withholdingTax(원천징수)·
 //   netAmount(세후)·payFxRate(지급일 환율)·receivedKrw(실제 원화 입금액)와 보유 통화(currency)를 보내면 그 값으로 저장한다
@@ -22,7 +22,7 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { checkRecordDate, isUuid, MAX_MEMO_LENGTH, toPositiveInt } from "@/lib/record-validation";
-import { dual, type DualValue } from "@/lib/dual-write";
+import { krwInput, type KrwInput } from "@/lib/krw-input";
 import { DIVIDEND_SOURCE, isValidDividendKey, withDividendSchema } from "@/lib/dividend-write";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import {
@@ -39,7 +39,7 @@ import {
 } from "@/lib/foreign-write";
 import { toDecimalString, type Dec } from "@/lib/money";
 import { withDividendFields } from "@/lib/read-contract";
-import { LEGACY_CURRENCY_KEY, legacyInt, withLegacyNumbers } from "@/lib/legacy-contract";
+import { LEGACY_CURRENCY_KEY, withLegacyNumbers } from "@/lib/legacy-contract";
 
 export async function GET(request: Request) {
   const session = await getRequestSession(request);
@@ -118,7 +118,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: LEGACY_CLIENT_FOREIGN_MESSAGE, code: "foreign_holding_legacy_field" }, { status: 409 });
   }
 
-  const input = { userId: session.userId, accountId, holdingId: String(holdingId), value: dual(amount), date, memo };
+  const input = { userId: session.userId, accountId, holdingId: String(holdingId), value: krwInput(amount), date, memo };
   let outcome: WriteOutcome;
   try {
     outcome = await withDeadlockRetry(() =>
@@ -134,7 +134,7 @@ export async function POST(request: Request) {
   return NextResponse.json(outcome.row, { status: outcome.kind === "replayed" ? 200 : 201 });
 }
 
-type WriteInput = { userId: string; accountId: string; holdingId: string; value: DualValue; date: string; memo: string | null };
+type WriteInput = { userId: string; accountId: string; holdingId: string; value: KrwInput; date: string; memo: string | null };
 type WriteOutcome =
   | { kind: "created" | "replayed"; row: Record<string, unknown> }
   | { kind: "conflict"; message: string };
@@ -149,10 +149,10 @@ async function saveDividend(input: WriteInput, ready: boolean): Promise<WriteOut
   if (!ready) {
     const [row] = await sql`
       WITH ins AS (
-        INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo)
-        VALUES (${userId}, ${accountId}, ${holdingId}, ${value.legacy}, ${value.dec}, ${date}, ${memo})
+        INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo)
+        VALUES (${userId}, ${accountId}, ${holdingId}, ${value.dec}, ${date}, ${memo})
         ON CONFLICT (holding_id, date) DO UPDATE
-          SET amount = EXCLUDED.amount, amount_dec = EXCLUDED.amount_dec, memo = EXCLUDED.memo, account_id = EXCLUDED.account_id
+          SET amount_dec = EXCLUDED.amount_dec, memo = EXCLUDED.memo, account_id = EXCLUDED.account_id
         RETURNING *
       )
       SELECT ins.id, ins.user_id, ins.account_id, ins.holding_id, ins.amount_dec::text AS amount, ins.date::text AS date, ins.memo, ins.created_at,
@@ -172,7 +172,7 @@ async function saveDividend(input: WriteInput, ready: boolean): Promise<WriteOut
       cnt AS (SELECT COUNT(*)::int AS n FROM cand),
       upd AS (
         UPDATE dividends d
-        SET amount = ${value.legacy}::int, amount_dec = ${value.dec}::numeric, memo = ${memo},
+        SET amount_dec = ${value.dec}::numeric, memo = ${memo},
             account_id = ${accountId}, source = ${DIVIDEND_SOURCE.manual},
             amount_basis = 'unknown', gross_amount = NULL, withholding_tax = NULL, net_amount = NULL
         FROM cand, cnt
@@ -180,8 +180,8 @@ async function saveDividend(input: WriteInput, ready: boolean): Promise<WriteOut
         RETURNING d.*
       ),
       ins AS (
-        INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source)
-        SELECT ${userId}, ${accountId}, ${holdingId}, ${value.legacy}::int, ${value.dec}::numeric, ${date}::date, ${memo},
+        INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo, source)
+        SELECT ${userId}, ${accountId}, ${holdingId}, ${value.dec}::numeric, ${date}::date, ${memo},
                ${DIVIDEND_SOURCE.manual}
         FROM cnt WHERE cnt.n = 0
         RETURNING *
@@ -224,8 +224,8 @@ async function addDividend(input: WriteInput, ready: boolean, requestKey: string
   }
   const [result] = await sql`
     WITH ins AS (
-      INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source, source_key)
-      VALUES (${userId}, ${accountId}, ${holdingId}, ${value.legacy}, ${value.dec}, ${date}, ${memo},
+      INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo, source, source_key)
+      VALUES (${userId}, ${accountId}, ${holdingId}, ${value.dec}, ${date}, ${memo},
               ${DIVIDEND_SOURCE.manual}, ${requestKey})
       ON CONFLICT (holding_id, source, source_key) WHERE source_key IS NOT NULL DO NOTHING
       RETURNING id, user_id, account_id, holding_id, amount_dec, currency_code, date, memo, created_at
@@ -281,11 +281,11 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: LEGACY_CLIENT_FOREIGN_MESSAGE, code: "foreign_holding_legacy_field" }, { status: 409 });
     }
   }
-  let value: DualValue | null = null;
+  let value: KrwInput | null = null;
   if (rawAmount !== undefined) {
     const amount = toPositiveInt(rawAmount);
     if (amount === null) return NextResponse.json({ error: "배당금은 1원 이상의 정수여야 합니다." }, { status: 400 });
-    value = dual(amount);
+    value = krwInput(amount);
   }
   let date: string | null = null;
   if (rawDate !== undefined) {
@@ -305,11 +305,9 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "바꿀 값(amount, date, memo)이 필요합니다." }, { status: 400 });
   }
 
-  // 옛 amount 는 원화 행에서만 새 금액(nextAmount)의 L(e)로 다시 쓰고, 외화 행은 건드리지 않는다(이 경로는 외화 행의
-  // 금액을 바꾸지 않는다 — 위 409). 출처 전환 조건도 새 컬럼으로 비교한다.
+  // 금액은 새 컬럼(amount_dec)만 바꾸고 옛 amount 는 쓰지 않는다(이 경로는 외화 행의 금액을 바꾸지 않는다 — 위 409).
+  // 출처 전환 조건도 새 컬럼으로 비교한다.
   const nextAmount = () => sql`COALESCE(${value?.dec ?? null}::numeric, amount_dec)`;
-  const legacyAmount = () =>
-    sql`CASE WHEN currency_code = mc_legacy_currency_code() THEN ${legacyInt(nextAmount())} ELSE amount END`;
   let rows: Record<string, unknown>[];
   try {
     rows = await withDividendSchema((ready) =>
@@ -317,8 +315,7 @@ export async function PATCH(request: Request) {
         ? sql`
             WITH upd AS (
               UPDATE dividends
-              SET amount = ${legacyAmount()},
-                  amount_dec = ${nextAmount()},
+              SET amount_dec = ${nextAmount()},
                   amount_basis = CASE WHEN ${value !== null}::boolean THEN 'unknown' ELSE amount_basis END,
                   gross_amount = CASE WHEN ${value !== null}::boolean THEN NULL ELSE gross_amount END,
                   withholding_tax = CASE WHEN ${value !== null}::boolean THEN NULL ELSE withholding_tax END,
@@ -343,8 +340,7 @@ export async function PATCH(request: Request) {
         : sql`
             WITH upd AS (
               UPDATE dividends
-              SET amount = ${legacyAmount()},
-                  amount_dec = ${nextAmount()},
+              SET amount_dec = ${nextAmount()},
                   date = COALESCE(${date}::date, date),
                   memo = CASE WHEN ${memoGiven}::boolean THEN ${memo} ELSE memo END
               WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId}
@@ -413,7 +409,6 @@ type Breakdown = {
   net: string | null;
   amountDec: string;
   basis: "gross" | "net";
-  legacy: number | null;
 };
 
 /** 세전·원천징수·세후를 검증해 저장할 값을 만든다. */
@@ -428,11 +423,10 @@ function parseBreakdown(body: Record<string, unknown>, currency: HoldingCurrency
   }
   const chosen: Dec = (net ?? gross)!;
   if (!chosen.greaterThan(0)) throw new InputError("배당금은 0보다 커야 합니다.");
-  let legacy: number | null = null;
   if (!currency.foreign) {
-    // 원화 보유: 통화 자릿수(0)라 정수다. 옛 INTEGER 범위를 넘으면 거절
-    legacy = chosen.toNumber();
-    if (!Number.isSafeInteger(legacy) || legacy > 2_147_483_647) throw new InputError("배당금이 너무 큽니다.");
+    // 원화 보유: 통화 자릿수(0)라 정수다. int4 범위를 넘으면 거절(입력 상한 — D12 에 따라 PR-5 까지 유지)
+    const value = chosen.toNumber();
+    if (!Number.isSafeInteger(value) || value > 2_147_483_647) throw new InputError("배당금이 너무 큽니다.");
   }
   return {
     gross: gross === null ? null : toDecimalString(gross),
@@ -440,7 +434,6 @@ function parseBreakdown(body: Record<string, unknown>, currency: HoldingCurrency
     net: net === null ? null : toDecimalString(net),
     amountDec: toDecimalString(chosen),
     basis: net !== null ? "net" : "gross",
-    legacy,
   };
 }
 
@@ -564,7 +557,7 @@ async function saveBreakdown(input: BreakdownWrite): Promise<{ kind: "created"; 
       cnt AS (SELECT COUNT(*)::int AS n FROM cand),
       upd AS (
         UPDATE dividends d
-        SET amount = ${b.legacy}::int, amount_dec = ${b.amountDec}::numeric, amount_basis = ${b.basis},
+        SET amount_dec = ${b.amountDec}::numeric, amount_basis = ${b.basis},
             gross_amount = ${b.gross}::numeric, withholding_tax = ${b.tax}::numeric, net_amount = ${b.net}::numeric,
             pay_fx_rate = ${payFx.payFxRate}::numeric, received_krw = ${payFx.receivedKrw}::numeric,
             memo = ${memo}, account_id = ${accountId}, source = ${DIVIDEND_SOURCE.manual}
@@ -573,9 +566,9 @@ async function saveBreakdown(input: BreakdownWrite): Promise<{ kind: "created"; 
         RETURNING d.id
       ),
       ins AS (
-        INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, amount_basis, gross_amount, withholding_tax,
+        INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, amount_basis, gross_amount, withholding_tax,
                                net_amount, pay_fx_rate, received_krw, currency_code, date, memo, source)
-        SELECT ${userId}, ${accountId}, ${holdingId}, ${b.legacy}::int, ${b.amountDec}::numeric, ${b.basis},
+        SELECT ${userId}, ${accountId}, ${holdingId}, ${b.amountDec}::numeric, ${b.basis},
                ${b.gross}::numeric, ${b.tax}::numeric, ${b.net}::numeric, ${payFx.payFxRate}::numeric, ${payFx.receivedKrw}::numeric,
                ${currencyCode}, ${date}::date, ${memo}, ${DIVIDEND_SOURCE.manual}
         FROM cnt WHERE cnt.n = 0
@@ -601,9 +594,9 @@ async function addBreakdown(
 ): Promise<{ kind: "created" | "replayed"; id: string } | { kind: "conflict"; message: string }> {
   const { userId, accountId, holdingId, date, memo, breakdown: b, payFx, currencyCode } = input;
   const [inserted] = await sql`
-    INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, amount_basis, gross_amount, withholding_tax,
+    INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, amount_basis, gross_amount, withholding_tax,
                            net_amount, pay_fx_rate, received_krw, currency_code, date, memo, source, source_key)
-    VALUES (${userId}, ${accountId}, ${holdingId}, ${b.legacy}::int, ${b.amountDec}::numeric, ${b.basis},
+    VALUES (${userId}, ${accountId}, ${holdingId}, ${b.amountDec}::numeric, ${b.basis},
             ${b.gross}::numeric, ${b.tax}::numeric, ${b.net}::numeric, ${payFx.payFxRate}::numeric, ${payFx.receivedKrw}::numeric,
             ${currencyCode}, ${date}::date, ${memo}, ${DIVIDEND_SOURCE.manual}, ${requestKey})
     ON CONFLICT (holding_id, source, source_key) WHERE source_key IS NOT NULL DO NOTHING
@@ -662,16 +655,13 @@ async function patchBreakdown(userId: string, accountId: string, id: string, bod
     return NextResponse.json({ error: "바꿀 값이 필요합니다." }, { status: 400 });
   }
 
-  // 옛 amount: 원화 행은 새 금액(nextAmount)의 L(e), 외화 행은 예전처럼 세 값을 주면 NULL(b.legacy), 아니면 그대로
+  // 금액은 새 컬럼(amount_dec)만 바꾼다(옛 amount 는 쓰지 않는다)
   const nextAmount = () => sql`CASE WHEN ${tripleGiven}::boolean THEN ${b?.amountDec ?? null}::numeric ELSE amount_dec END`;
-  const legacyBreakdownAmount = () => sql`CASE WHEN currency_code = mc_legacy_currency_code() THEN ${legacyInt(nextAmount())}
-                                               WHEN ${tripleGiven}::boolean THEN NULL ELSE amount END`;
   const rows = await withDividendSchema((ready) => {
     if (!ready) return Promise.resolve([] as Record<string, unknown>[]);
     return sql`
       UPDATE dividends
-      SET amount = ${legacyBreakdownAmount()},
-          amount_dec = ${nextAmount()},
+      SET amount_dec = ${nextAmount()},
           amount_basis = CASE WHEN ${tripleGiven}::boolean THEN ${b?.basis ?? null} ELSE amount_basis END,
           gross_amount = CASE WHEN ${tripleGiven}::boolean THEN ${b?.gross ?? null}::numeric ELSE gross_amount END,
           withholding_tax = CASE WHEN ${tripleGiven}::boolean THEN ${b?.tax ?? null}::numeric ELSE withholding_tax END,

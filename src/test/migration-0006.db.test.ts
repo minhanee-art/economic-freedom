@@ -20,7 +20,7 @@ import test, { after, before, mock } from "node:test";
 
 import { bootstrapSchema } from "../../scripts/schema/bootstrap.mjs";
 import { migrateDown, migrateUp as migrateUpUntyped } from "../../scripts/migrate.mjs";
-import { dual } from "@/lib/dual-write";
+import { krwInput } from "@/lib/krw-input";
 import { authRequest } from "@/test/api-helpers";
 import { createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
@@ -439,12 +439,12 @@ test("0006 뒤 원화 행 옛 컬럼 NULL·DEFAULT 없음, down 은 옛 = ROUND(
   assert.equal(await foreignLegacyNotNull(), 0, "외화 행 옛 값은 NULL 그대로");
   assert.deepEqual(await updatedAts(), stamps, "updated_at 은 바뀌지 않는다");
   assert.equal(String((await q("SELECT xmin::text AS x FROM holdings WHERE code = 'K0006B'"))[0].x), untouched, "값이 같은 행은 갱신하지 않는다");
-  // 스냅샷 옛 값 표기: 되채운 행은 앱(portfolio-returns.ts — dual(x).legacy, LEGACY_SCALE 0)이 쓰는 표기와 같다
+  // 스냅샷 옛 값 표기: 되채운 행은 PR-1 앱(portfolio-returns.ts 의 dual(x).legacy — 0자리 반올림, 지금 krwInput(x).num 과 같은 값)이 쓰던 표기와 같다
   const snapshots = await q(
     "SELECT snapshot_date::text AS d, total_value::text AS tv, total_cost::text AS tc, total_value_dec::text AS tvd, total_cost_dec::text AS tcd FROM portfolio_value_snapshots ORDER BY 1"
   );
   for (const r of snapshots.filter((x) => x.d !== "2026-12-02")) {
-    assert.deepEqual([r.tv, r.tc], [String(dual(String(r.tvd)).legacy), String(dual(String(r.tcd)).legacy)], `${r.d} 스냅샷 옛 값 0자리 표기`);
+    assert.deepEqual([r.tv, r.tc], [String(krwInput(String(r.tvd)).num), String(krwInput(String(r.tcd)).num)], `${r.d} 스냅샷 옛 값 0자리 표기`);
   }
   assert.deepEqual(snapshots.map((r) => [r.d, r.tv, r.tc]), [
     ["2026-12-01", "400000", "390000"], ["2026-12-02", "410000.0000", "390000"], ["2026-12-03", "420000", "395000"],
@@ -605,7 +605,7 @@ test("down 사전 검사: 원인을 하나씩 — 원화 *_dec 소수(A-3), 스�
     assert.deepEqual(await definitions(), baseline);
     assert.deepEqual(await mismatches(), ZERO);
     const [snap] = await q("SELECT total_value::text AS v FROM portfolio_value_snapshots WHERE snapshot_date = '2026-12-02'");
-    assert.equal(snap.v, String(dual("3000000000").legacy), "앱과 같은 0자리 표기(3000000000)");
+    assert.equal(snap.v, String(krwInput("3000000000").num), "앱과 같은 0자리 표기(3000000000)");
     await migrateUp(client, { log: silent });
   } finally {
     await q("UPDATE portfolio_value_snapshots SET total_value_dec = 410000, total_value = 410000 WHERE snapshot_date = '2026-12-02'");

@@ -1,4 +1,4 @@
-// 외화 쓰기(다중 통화 PR5) 공통 — 기능 플래그, 외화·소수 입력 검증, 옛 정수 컬럼에 쓸 값.
+// 외화 쓰기(다중 통화 PR5) 공통 — 기능 플래그, 외화·소수 입력 검증, 새 컬럼에 쓸 값.
 //
 // 기능 플래그
 // - 서버 환경변수 FOREIGN_WRITES_ENABLED 가 "1" 또는 "true" 이고, 옛 INTEGER 컬럼이 NOT NULL 이 아닌 DB(마이그레이션 0003
@@ -9,9 +9,9 @@
 //   PATCH 거절 등)는 플래그와 상관없이 늘 한다.
 //
 // 값 규칙
-// - 옛 INTEGER 컬럼은 원화(mc_legacy_currency_code()) 정수만 담는다. 외화 행은 옛 컬럼을 NULL 로 둔다 — 반올림한
-//   근사값이나 0 을 넣으면 지어낸 값이 된다. 새 NUMERIC 컬럼(*_dec)이 유일한 값이다.
-// - 원화 행은 지금과 같다(정수만, dual-write.ts 의 dual()).
+// - 새 NUMERIC 컬럼(*_dec)이 유일한 값이다. 옛 INTEGER 컬럼은 원화·외화 모두 앱이 쓰지 않는다(옛 컬럼 정리 PR-3b —
+//   0006 뒤라 DEFAULT 가 없어 NULL 로 남는다. 0007 에서 지운다).
+// - 원화 행은 지금과 같다(정수만, krw-input.ts 의 krwInput()).
 // - 외화 입력은 저장 자릿수를 넘으면 반올림하지 않고 거절한다(수량 8자리, 단가 6자리, 금액은 통화 minor_unit, 환율 8자리).
 //   수량 × 단가 같은 계산값만 통화 자릿수로 한 번 반올림한다.
 // - 통화 코드는 코드에 쓰지 않는다. 종목·보유의 currency_code 와 DB 함수 mc_legacy_currency_code() 를 비교한다.
@@ -220,13 +220,13 @@ export function costAtTradeFx(amount: DecimalInput, fx: Pick<TradeFx, "fxRate">)
   return toDecimalString(roundToMinorUnit(multiply(amount, fx.fxRate), BASE_CURRENCY.minorUnit));
 }
 
-// ── 옛 컬럼·새 컬럼에 쓸 값 ─────────────────────────────────────────────
-/** 옛 INTEGER 컬럼(외화 행은 null)과 새 NUMERIC 컬럼(Decimal 문자열)에 쓸 값 */
-export type WriteValue = { legacy: number | null; dec: string };
+// ── 새 컬럼에 쓸 값 ─────────────────────────────────────────────────────
+/** 새 NUMERIC 컬럼(*_dec)에 쓸 값(Decimal 문자열) */
+export type WriteValue = { dec: string };
 
-/** 외화 행의 값: 옛 컬럼은 NULL, 새 컬럼만 */
+/** 외화 행의 값(새 컬럼만) */
 export function foreignValue(value: DecimalInput): WriteValue {
-  return { legacy: null, dec: toDecimalString(value) };
+  return { dec: toDecimalString(value) };
 }
 
 /** 수량 × 단가를 통화 자릿수로 한 번 반올림한 외화 금액 */

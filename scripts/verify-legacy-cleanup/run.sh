@@ -34,12 +34,8 @@ PORT="${VLC_PORT:-55541}"
 CONTAINER="${VLC_CONTAINER:-mc-verify-legacy-cleanup}"
 ROOT="$(git rev-parse --show-toplevel)"
 DIR="$ROOT/scripts/verify-legacy-cleanup"
-WORK="$(mktemp -d)"
-PASS="$(openssl rand -hex 12)"
-NODE_MODULES="${NODE_MODULES:-$ROOT/node_modules}"
-[ -d "$NODE_MODULES" ] || NODE_MODULES="$(cd "$ROOT/../.." && pwd)/node_modules" # worktree 는 상위 저장소의 node_modules
 
-# 기준 트리가 PR-1 방식(옛 컬럼에 legacyInt(새) 함께 쓰기)인지 — 컨테이너를 띄우기 전에 확인한다
+# 기준 트리가 PR-1 방식(옛 컬럼에 legacyInt(새) 함께 쓰기)인지 — 임시 폴더·컨테이너를 만들기 전에 확인한다(멈춰도 남는 것이 없다).
 # 파이프(git show | grep -q)를 쓰지 않는다: pipefail 아래에서 grep 이 먼저 끝나면 git show 가 SIGPIPE 로 죽어 올바른 커밋도
 # 거부할 수 있다. 내용을 변수로 다 받은 뒤(git show 실패는 그대로 실패) 셸 패턴으로 본다.
 if ! git -C "$ROOT" rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null; then
@@ -58,11 +54,17 @@ if ! base_contract="$(git -C "$ROOT" show "${BASE_REF}:src/lib/legacy-contract.t
 fi
 unset base_contract base_purchases
 
+PASS="$(openssl rand -hex 12)"
+NODE_MODULES="${NODE_MODULES:-$ROOT/node_modules}"
+[ -d "$NODE_MODULES" ] || NODE_MODULES="$(cd "$ROOT/../.." && pwd)/node_modules" # worktree 는 상위 저장소의 node_modules
+
+WORK=""
 cleanup() {
   docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
-  rm -rf "$WORK"
+  [ -n "$WORK" ] && rm -rf "$WORK"
 }
 trap cleanup EXIT
+WORK="$(mktemp -d)"
 
 docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true
 docker run -d --rm --name "$CONTAINER" -e POSTGRES_PASSWORD="$PASS" -e POSTGRES_DB=vlc \

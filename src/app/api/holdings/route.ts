@@ -5,7 +5,7 @@ import { sql } from "@/lib/db";
 import { getRequestSession } from "@/lib/session";
 import { selectRequestAccount } from "@/lib/account-selection";
 import { inferHoldingClassification, normalizePortfolioCategory } from "@/lib/holding-classification";
-import { krwInput, krwInputProduct } from "@/lib/krw-input";
+import { krwInput, krwInputProduct, krwInputProductWithin } from "@/lib/krw-input";
 import { HOLDING_LEGACY_FIELDS, readLegacyHoldingResult, withLegacyNumbers } from "@/lib/legacy-contract";
 import { deadlockResponse, isDeadlock, withDeadlockRetry } from "@/lib/db-retry";
 import {
@@ -101,9 +101,10 @@ export async function POST(request: Request) {
   const price = krwInput(currentPrice);
   const qty = krwInput(shares);
   const avg = krwInput(avgPrice);
-  const totalCost = krwInputProduct(qty.dec, avg.dec);
-  // 원가(수량 × 평단)의 int4 상한(D12 — PR-5 까지 유지). 예전에는 옛 INTEGER 컬럼에 넣을 때 범위 초과 오류(500)로 막혔다.
-  if (totalCost.num > INT_MAX) return NextResponse.json({ error: "수량 × 평균단가가 너무 큽니다." }, { status: 400 });
+  // 원가(수량 × 평단, 반올림한 값)의 int4 상한(D12 — PR-5 까지 유지). 예전에는 옛 INTEGER 컬럼에 넣을 때 범위 초과 오류(500)로
+  // 막혔다. 곱이 2^53 을 넘는 입력(수량·평단 모두 int4 상한 근처)도 RangeError(500) 대신 같은 400 이다.
+  const totalCost = krwInputProductWithin(qty.dec, avg.dec, INT_MAX);
+  if (!totalCost) return NextResponse.json({ error: "수량 × 평균단가가 너무 큽니다." }, { status: 400 });
   const queries: ReturnType<typeof sql>[] = [
     sql`
       INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, target_pct,
@@ -195,8 +196,10 @@ export async function PATCH(request: Request) {
   if (current_price !== undefined) {
     const p = Number(current_price);
     if (!Number.isFinite(p) || p < 0) return NextResponse.json({ error: "current_price는 0 이상이어야 합니다." }, { status: 400 });
-    // int4 상한(D12 — PR-5 까지 유지). 예전에는 옛 INTEGER 컬럼에 넣을 때 범위 초과 오류(500)로 막혔다.
-    if (p > INT_MAX) return NextResponse.json({ error: "current_price가 너무 큽니다." }, { status: 400 });
+    // int4 상한(D12 — PR-5 까지 유지)은 저장할 값(0자리 ROUND_HALF_UP 으로 반올림한 값)으로 본다 — 예전에 옛 INTEGER 컬럼에
+    // 들어가던 값과 같은 범위(2147483647.4 → 2147483647 는 받는다). 반올림한 값 > INT_MAX ⇔ p ≥ INT_MAX + 0.5 이고,
+    // 이렇게 먼저 거르면 2^53 을 넘는 값도 krwInput 의 RangeError(500) 대신 400 이다.
+    if (p >= INT_MAX + 0.5) return NextResponse.json({ error: "current_price가 너무 큽니다." }, { status: 400 });
     const price = krwInput(p);
     // 이중 보호: 위 확인과 별개로, 원화(기준 통화) 보유만 이 옛 방식 현재가로 바꾼다(외화 보유는 서버 시세 저장으로만).
     queries.push(sql`UPDATE holdings SET current_price_dec = ${price.dec} WHERE id = ${id} AND user_id = ${session.userId} AND account_id = ${accountId} AND currency_code = mc_legacy_currency_code()`);

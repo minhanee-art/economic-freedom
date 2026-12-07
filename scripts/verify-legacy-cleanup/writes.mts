@@ -185,6 +185,18 @@ async function existingRows() {
   await call("기존 자녀 수정", childHoldingRoute.PATCH(request("PATCH", `/children/${CHILD}/holdings/${k}`, { avgPrice: 51_000, currentPrice: 58_000 }), { params: Promise.resolve({ id: CHILD, hid: k }) }), 200);
   const summary = await returns.getPortfolioReturnSummary(U1, ACC);
   responses["기존 스냅샷 갱신"] = { totalValue: summary.totalValue, totalCost: summary.totalCost };
+  // 교차 검토 3: 건너뛰는 외화 보유 항목의 소수 금액은 거절 사유가 아니다 — 원화 항목만 저장하고 200(두 코드가 같아야 한다)
+  const [usd] = await db.sql`
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares_dec, current_price_dec, currency_code)
+    VALUES (${U1}, ${ACC}, ${"U00001"}, ${"외화 보유"}, ${"해외주식"}, ${"해외주식"}, 1, 100, ${"USD"}) RETURNING id
+  `;
+  await call(
+    "기존 배당 batch(원화 + 외화 소수)",
+    batchRoute.POST(request("POST", "/dividends/batch", { items: [{ holdingId: b, amount: 1000, date: day(8), memo: "자동조회" }, { holdingId: String(usd.id), amount: 12.5, date: day(8), memo: "자동조회" }] })),
+    200
+  );
+  // 교차 검토 4: 현재가 상한은 반올림한 값으로 본다 — 2147483647.4 는 2147483647 로 저장(두 코드가 같아야 한다)
+  await call("기존 현재가(상한 반올림)", holdingsRoute.PATCH(request("PATCH", "/holdings", { id: z, current_price: 2_147_483_647.4 })), 200);
   state.accountId = ACC2;
   await call("기존 전체 초기화", dangerRoute.DELETE(request("DELETE", "/danger/purchases")), 200);
 }

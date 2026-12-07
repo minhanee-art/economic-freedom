@@ -30,6 +30,16 @@ export function krwInputProduct(a: DecimalInput, b: DecimalInput): KrwInput {
   return toKrwInput(multiply(a, b));
 }
 
+/**
+ * 곱을 한 번 반올림한 값이 max 이하면 그 값, 넘으면 null — 입력 상한 검사용. 곱이 2^53 을 넘어도 RangeError 대신 null 이라
+ * 호출한 쪽이 400 으로 거절할 수 있다(krwInputProduct 는 그런 곱에서 RangeError 를 던진다).
+ */
+export function krwInputProductWithin(a: DecimalInput, b: DecimalInput, max: number): KrwInput | null {
+  const rounded = roundTo(multiply(a, b), KRW_INPUT_SCALE);
+  if (rounded.greaterThan(max)) return null;
+  return toKrwInput(rounded);
+}
+
 /** 합계 */
 export function krwInputSum(values: Iterable<DecimalInput>): KrwInput {
   return toKrwInput(sumDecimals(values));

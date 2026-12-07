@@ -28,12 +28,11 @@ export async function POST(request: Request) {
   if (!Array.isArray(items) || items.length === 0) {
     return NextResponse.json({ inserted: 0, updated: 0, skipped: 0 });
   }
-  // 입력 검증 — 비정상 amount/date로 인한 비-JSON 500 방지. 금액은 0 이상 int4 이하 정수(원화)만 받는다.
-  // 정수 검사는 예전에는 옛 INTEGER 컬럼(amount)이 캐스트 오류(500)로 대신했다 — 옛 컬럼을 쓰지 않으므로 여기서 400 으로 거절한다
-  // (원화 amount_dec 에 소수가 들어가지 않게). int4 상한은 D12 에 따라 PR-5 까지 유지.
+  // 입력 검증 — 비정상 amount/date로 인한 비-JSON 500 방지. 금액은 0 이상 int4 이하(D12 — PR-5 까지 유지).
+  // 정수 검사는 저장 대상 항목만 본다(아래 — 건너뛰는 외화·남의 보유 항목은 예전처럼 거절 사유가 아니다).
   for (const it of items) {
     const amount = Number(it?.amount);
-    if (!it?.holdingId || !it?.date || typeof it.date !== "string" || !Number.isInteger(amount) || amount < 0 || amount > 2_147_483_647) {
+    if (!it?.holdingId || !it?.date || typeof it.date !== "string" || !Number.isFinite(amount) || amount < 0 || amount > 2_147_483_647) {
       return NextResponse.json({ error: "유효하지 않은 배당 항목이 있습니다." }, { status: 400 });
     }
   }
@@ -49,6 +48,11 @@ export async function POST(request: Request) {
 
   const validItems = items.filter((i) => ownedSet.has(i.holdingId));
   if (validItems.length === 0) return NextResponse.json({ inserted: 0, updated: 0, skipped: 0 });
+  // 저장 대상(원화 보유) 항목의 금액은 정수만 받는다. 예전에는 옛 INTEGER 컬럼(amount) 캐스트 오류(500)가 대신 막았다 —
+  // 옛 컬럼을 쓰지 않으므로 여기서 400 으로 거절한다(원화 amount_dec 에 소수가 들어가지 않게). 건너뛰는 항목은 예전처럼 보지 않는다.
+  if (validItems.some((item) => !Number.isInteger(Number(item.amount)))) {
+    return NextResponse.json({ error: "유효하지 않은 배당 항목이 있습니다." }, { status: 400 });
+  }
 
   // 금액은 새 NUMERIC 컬럼(amount_dec)에만 쓴다(옛 INTEGER 컬럼 amount 는 쓰지 않는다).
   const values = validItems.map((item) => toDecimalString(Number(item.amount)));

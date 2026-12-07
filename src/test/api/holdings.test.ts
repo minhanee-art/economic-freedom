@@ -111,6 +111,13 @@ test("POST: 수량 × 평균단가가 int4 를 넘으면 400(옛 INTEGER 컬럼 
   assert.equal(edge.status, 201);
 });
 
+test("POST: 곱이 2^53 을 넘는 입력(수량·평단 모두 int4 상한)도 RangeError(500) 대신 같은 400", async () => {
+  const response = await route.POST(jsonRequest("POST", { ...validBody, shares: 2_147_483_647, avg_price: 2_147_483_647 }));
+  assert.equal(response.status, 400);
+  assert.match((await readJson<{ error: string }>(response)).error, /수량 × 평균단가/);
+  assert.equal(db.find("INSERT INTO").length, 0);
+});
+
 test("POST: 목표 비중이 100을 넘으면 400", async () => {
   const response = await route.POST(jsonRequest("POST", { ...validBody, target_pct: 101 }));
   assert.equal(response.status, 400);
@@ -262,10 +269,21 @@ test("PATCH: id가 없으면 400", async () => {
 });
 
 test("PATCH: current_price 가 int4 를 넘으면 400(옛 INTEGER 컬럼 오버플로 500 대신 — D12 상한 유지), 아무것도 쓰지 않는다", async () => {
-  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, current_price: 2_147_483_648 }));
-  assert.equal(response.status, 400);
-  assert.match((await readJson<{ error: string }>(response)).error, /current_price/);
+  // 반올림한 값으로 본다: 2147483647.5 → 2147483648(넘음), 2^53 넘는 값·1e300 도 RangeError(500) 대신 400
+  for (const current_price of [2_147_483_648, 2_147_483_647.5, 2 ** 60, 1e300]) {
+    const response = await route.PATCH(jsonRequest("PATCH", { id: H1, current_price }));
+    assert.equal(response.status, 400, `current_price=${current_price}`);
+    assert.match((await readJson<{ error: string }>(response)).error, /current_price/);
+  }
   assert.equal(db.find("UPDATE holdings").length, 0);
+});
+
+test("PATCH: current_price 2147483647.4 는 예전처럼 2147483647 로 반올림해 저장한다(상한은 반올림한 값으로 본다)", async () => {
+  db.setHandler((query) => (query.includes("FROM holdings") ? [{ id: H1 }] : []));
+  const response = await route.PATCH(jsonRequest("PATCH", { id: H1, current_price: 2_147_483_647.4 }));
+  assert.equal(response.status, 200);
+  const [update] = db.find("UPDATE holdings SET current_price_dec");
+  assert.equal(update.values[0], "2147483647");
 });
 
 test("PATCH: 목표 비중 범위를 벗어나면 400", async () => {

@@ -1,12 +1,14 @@
-// 이중 기록(다중 통화 PR2) 통합 테스트 — 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 0001·0002 포함)을 적용하고 실제 API 라우트를 호출해
-//   - 모든 쓰기 경로가 옛 INTEGER 컬럼과 새 NUMERIC 컬럼에 같은 값을 쓰는지(경로마다 "옛 컬럼 = 새 컬럼")
+// 쓰기 경로 통합 테스트(옛 dual-write.db.test.ts — 옛 INTEGER 컬럼 정리 PR-3b 에서 이중 기록이 없어져 이름을 바꿨다)
+// 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, 0006 까지)를 적용하고 실제 API 라우트를 호출해
+//   - 모든 쓰기 경로가 새 NUMERIC 컬럼(*_dec)에만 쓰고 옛 INTEGER 컬럼 16개는 쓰지 않는지(경로마다 "옛 컬럼은 모두 NULL")
+//   - 새 값이 PR-3b 전과 같은지(아래 기대값은 이중 기록 때의 단언을 그대로 둔 것이다 — 새 컬럼 값은 바뀌지 않는다)
 //   - 매도·매수 삭제 뒤 원가(원본 통화 원가·제거 원가·원화 결제액 합)가 money.ts 로 계산한 값과 같은지
 //   - 같은 종목·같은 날 배당 여러 건, 자동 조회 재입력·가져오기 재실행 중복 방지, 0002 전(예전 방식) 동작
 //   - 응답 JSON 키가 그대로인지
 //   - 동시 실행(즉시 매도·가져오기 매도·일괄 매수 역순·평단 수정)에서 교착·500 이 없는지
-// 0001 동기화 트리거(trg_mc_sync_*)와 함수는 0005 가 지웠다 — 그래서 모든 쓰기 경로가 두 컬럼을 직접 채우는지 그대로 드러난다
-// (새 컬럼은 NOT NULL 이라 빠뜨리면 바로 실패하고, 값이 다르면 옛=새 검사에서 걸린다). 첫 테스트가 트리거·함수가 없음을 확인한다.
-// 를 확인한다. TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
+// 0001 동기화 트리거(trg_mc_sync_*)와 함수는 0005 가 지웠다. 첫 테스트가 트리거·함수가 없음을 확인한다(남아 있으면 옛 컬럼이
+// 다시 채워질 수 있다). 픽스처도 옛 컬럼을 넣지 않는다 — 그래서 "옛 컬럼은 모두 NULL" 이 앱의 쓰기만 본다.
+// TEST_DATABASE_URL이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
@@ -130,21 +132,21 @@ async function rowsOf(text: string, values: unknown[] = []) {
   return (await db.pool.query(text, values)).rows as Record<string, unknown>[];
 }
 
-/** 모든 금액 표에서 옛 컬럼과 새 컬럼이 다른 행 수(0 이어야 한다). 매도 행의 체결금액은 수량 × 단가와 같아야 한다. */
-async function assertLegacyEqualsDecimal(step: string) {
+/** 모든 금액 표에서 옛 컬럼에 값이 있는 행 수(0 이어야 한다 — 앱은 옛 컬럼을 쓰지 않는다). 지어낸 환율·결제액도 없어야 한다. */
+async function assertNoLegacyWrites(step: string) {
   const checks: [string, string][] = [
-    ["holdings", "shares_dec <> shares OR current_price_dec <> current_price"],
-    ["cost_basis", "total_cost_dec <> total_cost OR total_shares_dec <> total_shares"],
-    ["purchase_records", "total_spent_dec <> total_spent"],
-    ["purchase_items", "quantity_dec <> quantity OR price_dec <> price_at_purchase OR amount_dec <> cost"],
-    ["sell_items", "quantity_dec <> quantity OR price_dec <> price"],
-    ["dividends", "amount_dec <> amount"],
-    ["child_holdings", "shares_dec <> shares OR avg_price_dec <> avg_price OR current_price_dec <> current_price"],
-    ["portfolio_value_snapshots", "total_value_dec <> total_value OR total_cost_dec <> total_cost"],
+    ["holdings", "shares IS NOT NULL OR current_price IS NOT NULL"],
+    ["cost_basis", "total_cost IS NOT NULL OR total_shares IS NOT NULL"],
+    ["purchase_records", "total_spent IS NOT NULL"],
+    ["purchase_items", "quantity IS NOT NULL OR price_at_purchase IS NOT NULL OR cost IS NOT NULL"],
+    ["sell_items", "quantity IS NOT NULL OR price IS NOT NULL"],
+    ["dividends", "amount IS NOT NULL"],
+    ["child_holdings", "shares IS NOT NULL OR avg_price IS NOT NULL OR current_price IS NOT NULL"],
+    ["portfolio_value_snapshots", "total_value IS NOT NULL OR total_cost IS NOT NULL"],
   ];
   for (const [table, cond] of checks) {
-    const { n } = await one(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${cond}`);
-    assert.equal(n, 0, `${step}: ${table} 옛 컬럼 ≠ 새 컬럼`);
+    const { n, total } = await one(`SELECT COUNT(*) FILTER (WHERE ${cond})::int AS n, COUNT(*)::int AS total FROM ${table}`);
+    assert.equal(n, 0, `${step}: ${table} 옛 컬럼에 값이 있다(${n}/${total}행)`);
   }
   const { n: made } = await one(
     "SELECT COUNT(*)::int AS n FROM purchase_items WHERE fx_rate IS NOT NULL OR settled_krw IS NOT NULL OR fee IS NOT NULL OR fx_source IS NOT NULL"
@@ -185,7 +187,7 @@ async function trade(holdingId: string, action: "buy" | "sell", quantity: number
 
 async function costBasis(holdingId: string) {
   return one(
-    "SELECT total_cost, total_cost_dec::text, total_shares, total_shares_dec::text, total_settled_krw::text FROM cost_basis WHERE holding_id = $1",
+    "SELECT total_cost_dec::text, total_shares_dec::text, total_settled_krw::text FROM cost_basis WHERE holding_id = $1",
     [holdingId]
   );
 }
@@ -198,34 +200,34 @@ function expectedSell(cost: number, shares: number, quantity: number) {
   return { next: toDecimalString(nextValue), removed: toDecimalString(new Dec(cost).minus(nextValue)) };
 }
 
-test("보유 추가(POST)·수정(PATCH 현재가·수량+평단·평단만) — 옛 컬럼 = 새 컬럼, 결제액 합은 NULL", { skip }, async () => {
+test("보유 추가(POST)·수정(PATCH 현재가·수량+평단·평단만) — 새 컬럼만 쓴다, 결제액 합은 NULL", { skip }, async () => {
   const holdingId = await createHolding("069500", 10, 1234.6, 1500.5);
-  await assertLegacyEqualsDecimal("보유 추가");
+  await assertNoLegacyWrites("보유 추가");
   let cb = await costBasis(holdingId);
-  assert.deepEqual(cb, { total_cost: 12350, total_cost_dec: "12350.0000", total_shares: 10, total_shares_dec: "10.00000000", total_settled_krw: null });
+  assert.deepEqual(cb, { total_cost_dec: "12350.0000", total_shares_dec: "10.00000000", total_settled_krw: null });
   const h = await one("SELECT current_price, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
-  assert.deepEqual(h, { current_price: 1501, current_price_dec: "1501.000000" });
+  assert.deepEqual(h, { current_price: null, current_price_dec: "1501.000000" });
 
   await call("현재가", holdingsRoute.PATCH(patch("/holdings", { id: holdingId, current_price: 1777.4 })), 200);
-  await assertLegacyEqualsDecimal("현재가 수정");
+  await assertNoLegacyWrites("현재가 수정");
   await call("수량+평단", holdingsRoute.PATCH(patch("/holdings", { id: holdingId, shares: 7, avg_price: 1100 })), 200);
-  await assertLegacyEqualsDecimal("수량+평단 수정");
+  await assertNoLegacyWrites("수량+평단 수정");
   cb = await costBasis(holdingId);
   assert.equal(cb.total_cost_dec, "7700.0000");
 
   // 결제액 합이 있었어도 사용자가 직접 원가를 맞추면 결제액 합은 모름(NULL)이 된다
   await db.pool.query("UPDATE cost_basis SET total_settled_krw = 7800 WHERE holding_id = $1", [holdingId]);
   await call("평단만", holdingsRoute.PATCH(patch("/holdings", { id: holdingId, avg_price: 1234.5 })), 200);
-  await assertLegacyEqualsDecimal("평단만 수정");
+  await assertNoLegacyWrites("평단만 수정");
   cb = await costBasis(holdingId);
-  assert.deepEqual(cb, { total_cost: 7 * 1235, total_cost_dec: `${7 * 1235}.0000`, total_shares: 7, total_shares_dec: "7.00000000", total_settled_krw: null });
+  assert.deepEqual(cb, { total_cost_dec: `${7 * 1235}.0000`, total_shares_dec: "7.00000000", total_settled_krw: null });
 
   await call("수량 0", holdingsRoute.PATCH(patch("/holdings", { id: holdingId, shares: 0 })), 200);
-  await assertLegacyEqualsDecimal("수량 0");
+  await assertNoLegacyWrites("수량 0");
   assert.equal((await one("SELECT COUNT(*)::int AS n FROM cost_basis WHERE holding_id = $1", [holdingId])).n, 0);
 });
 
-test("일괄 매수(purchases POST)·즉시 매수 — 옛 컬럼 = 새 컬럼, 0원 현재가만 기록 단가로 채운다", { skip }, async () => {
+test("일괄 매수(purchases POST)·즉시 매수 — 새 컬럼만 쓴다, 0원 현재가만 기록 단가로 채운다", { skip }, async () => {
   const a = await createHolding("305050", 0, 0, 0);
   const b = await createHolding("102110", 2, 500, 600);
   const body = await call(
@@ -240,22 +242,22 @@ test("일괄 매수(purchases POST)·즉시 매수 — 옛 컬럼 = 새 컬럼, 
     201
   );
   assert.ok(body.recordId);
-  await assertLegacyEqualsDecimal("일괄 매수");
+  await assertNoLegacyWrites("일괄 매수");
   const rec = await one("SELECT total_spent, total_spent_dec::text FROM purchase_records WHERE id = $1", [body.recordId]);
-  assert.deepEqual(rec, { total_spent: 30_715, total_spent_dec: "30715.0000" });
+  assert.deepEqual(rec, { total_spent: null, total_spent_dec: "30715.0000" });
   const ha = await one("SELECT current_price_dec::text, shares_dec::text FROM holdings WHERE id = $1", [a]);
   assert.deepEqual(ha, { current_price_dec: "10000.000000", shares_dec: "3.00000000" });
   const hb = await one("SELECT current_price_dec::text FROM holdings WHERE id = $1", [b]);
   assert.equal(hb.current_price_dec, "600.000000", "이미 있는 현재가는 그대로");
 
   await trade(b, "buy", 3, 333.4);
-  await assertLegacyEqualsDecimal("즉시 매수");
+  await assertNoLegacyWrites("즉시 매수");
   const item = await one(
-    "SELECT quantity, price_at_purchase, cost, amount_dec::text FROM purchase_items pi JOIN purchase_records pr ON pr.id = pi.record_id WHERE pi.holding_id = $1 AND pr.date = '2026-11-20'",
+    "SELECT quantity_dec::text, price_dec::text, amount_dec::text FROM purchase_items pi JOIN purchase_records pr ON pr.id = pi.record_id WHERE pi.holding_id = $1 AND pr.date = '2026-11-20'",
     [b]
   );
   // 체결금액은 수량 × 원래 단가를 한 번만 반올림(3 × 333.4 = 1000.2 → 1000), 단가는 333
-  assert.deepEqual(item, { quantity: 3, price_at_purchase: 333, cost: 1000, amount_dec: "1000.0000" });
+  assert.deepEqual(item, { quantity_dec: "3.00000000", price_dec: "333.000000", amount_dec: "1000.0000" });
   assert.equal((await costBasis(b)).total_settled_krw, null);
 });
 
@@ -266,7 +268,7 @@ test("매도: 평균원가 비율로 원본 통화 원가를 줄이고 제거 �
   assert.equal(cb.total_cost_dec, "4001.0000");
 
   await trade(holdingId, "sell", 1, 1200);
-  await assertLegacyEqualsDecimal("매도 1");
+  await assertNoLegacyWrites("매도 1");
   let expected = expectedSell(4001, 4, 1); // 4001 − 1000.25 = 3000.75 → 3001, 제거 1000
   cb = await costBasis(holdingId);
   assert.equal(cb.total_cost_dec, `${expected.next}.0000`);
@@ -280,7 +282,7 @@ test("매도: 평균원가 비율로 원본 통화 원가를 줄이고 제거 �
 
   // 0.5 경계: C = 5, S = 2 → 1주 매도하면 2.5 → 3(ROUND_HALF_UP, money.ts 와 같다)
   const half = await createHolding("000660", 2, 2.5, 3); // 평단 2.5 → 3 으로 반올림되므로 원가를 직접 맞춘다
-  await db.pool.query("UPDATE cost_basis SET total_cost = 5, total_cost_dec = 5 WHERE holding_id = $1", [half]);
+  await db.pool.query("UPDATE cost_basis SET total_cost_dec = 5 WHERE holding_id = $1", [half]);
   await trade(half, "sell", 1, 3);
   expected = expectedSell(5, 2, 1);
   assert.equal(expected.next, "3");
@@ -289,7 +291,7 @@ test("매도: 평균원가 비율로 원본 통화 원가를 줄이고 제거 �
   // 결제액 합이 있으면 같은 비율로 원 단위까지 줄이고, 줄인 결제액을 매도 행에 남긴다
   await db.pool.query("UPDATE cost_basis SET total_settled_krw = 4100 WHERE holding_id = $1", [holdingId]);
   await trade(holdingId, "sell", 1, 1300);
-  await assertLegacyEqualsDecimal("매도 2");
+  await assertNoLegacyWrites("매도 2");
   cb = await costBasis(holdingId);
   const krwNext = toDecimalString(roundTo(new Dec(4100).minus(new Dec(4100).dividedBy(3)), 0)); // 4100 − 1366.67 → 2733
   assert.equal(cb.total_settled_krw, krwNext);
@@ -302,9 +304,9 @@ test("매도: 평균원가 비율로 원본 통화 원가를 줄이고 제거 �
 
   // 전량 매도 → 원가 0, 제거 원가 = 남은 원가 전부
   const before = await costBasis(holdingId);
-  const { shares } = await one("SELECT shares FROM holdings WHERE id = $1", [holdingId]);
+  const { shares } = await one("SELECT shares_dec AS shares FROM holdings WHERE id = $1", [holdingId]);
   await trade(holdingId, "sell", Number(shares), 1000);
-  await assertLegacyEqualsDecimal("전량 매도");
+  await assertNoLegacyWrites("전량 매도");
   cb = await costBasis(holdingId);
   assert.deepEqual([cb.total_cost_dec, cb.total_shares_dec], ["0.0000", "0.00000000"]);
   sell = await one("SELECT removed_cost_dec::text FROM sell_items WHERE holding_id = $1 ORDER BY created_at DESC LIMIT 1", [holdingId]);
@@ -316,7 +318,7 @@ test("매도: 평균원가 비율로 원본 통화 원가를 줄이고 제거 �
   assert.equal((await one("SELECT COUNT(*)::int AS n FROM sell_items")).n, count);
 });
 
-test("매수 기록 삭제: 옛·새 원가를 함께 되돌리고, 결제액 합은 모르는 항목이 있으면 NULL", { skip }, async () => {
+test("매수 기록 삭제: 새 원가를 되돌리고(옛 컬럼은 쓰지 않는다), 결제액 합은 모르는 항목이 있으면 NULL", { skip }, async () => {
   const holdingId = await createHolding("069500", 2, 1000, 1000);
   const body = await call(
     "매수",
@@ -329,13 +331,13 @@ test("매수 기록 삭제: 옛·새 원가를 함께 되돌리고, 결제액 �
     purchaseDeleteRoute.DELETE(authRequest("DELETE", { url: `${URL_BASE}/purchases/${body.recordId}` }), { params: Promise.resolve({ id: String(body.recordId) }) }),
     200
   );
-  await assertLegacyEqualsDecimal("매수 삭제");
+  await assertNoLegacyWrites("매수 삭제");
   const cb = await costBasis(holdingId);
-  assert.deepEqual(cb, { total_cost: 2000, total_cost_dec: "2000.0000", total_shares: 2, total_shares_dec: "2.00000000", total_settled_krw: null });
+  assert.deepEqual(cb, { total_cost_dec: "2000.0000", total_shares_dec: "2.00000000", total_settled_krw: null });
   assert.equal((await one("SELECT shares_dec::text FROM holdings WHERE id = $1", [holdingId])).shares_dec, "2.00000000");
 });
 
-test("가져오기(import): 매수·매도·배당 옛 컬럼 = 새 컬럼, 매도 제거 원가, 다시 가져오면 매수·매도는 중복, 배당은 '확인 필요'", { skip }, async () => {
+test("가져오기(import): 매수·매도·배당 새 컬럼만, 매도 제거 원가, 다시 가져오면 매수·매도는 중복, 배당은 '확인 필요'", { skip }, async () => {
   const items = [
     { date: "2026-10-01", code: "305050", name: "KODEX 200", type: "매수", qty: 4, price: 1000, amount: 4000 },
     { date: "2026-10-02", code: "305050", name: "KODEX 200", type: "매수", qty: 2, price: 1300, amount: 2600 },
@@ -345,14 +347,14 @@ test("가져오기(import): 매수·매도·배당 옛 컬럼 = 새 컬럼, 매�
   ];
   const first = await call("가져오기", importRoute.POST(post("/import", { items })), 200);
   assert.deepEqual([first.buyCount, first.sellCount, first.dividendCount, first.dupSkipped, first.needsReview], [2, 1, 2, 0, []]);
-  await assertLegacyEqualsDecimal("가져오기");
+  await assertNoLegacyWrites("가져오기");
   const { id: holdingId } = await one("SELECT id FROM holdings WHERE code = '305050'");
   const expected = expectedSell(6600, 6, 3);
   const cb = await costBasis(String(holdingId));
   assert.equal(cb.total_cost_dec, `${expected.next}.0000`);
   const sell = await one("SELECT amount_dec::text, removed_cost_dec::text, settled_krw FROM sell_items WHERE holding_id = $1", [holdingId]);
   assert.deepEqual(sell, { amount_dec: "4500.0000", removed_cost_dec: `${expected.removed}.0000`, settled_krw: null });
-  const divs = await rowsOf("SELECT amount, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY amount", [holdingId]);
+  const divs = await rowsOf("SELECT amount_dec::int AS amount, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY amount", [holdingId]);
   assert.deepEqual(divs, [
     { amount: 300, source: "import", source_key: null },
     { amount: 1200, source: "import", source_key: null },
@@ -384,7 +386,7 @@ test("가져오기(import): 매수·매도·배당 옛 컬럼 = 새 컬럼, 매�
   ] })), 200);
   assert.equal(cross.dividendCount, 0);
   assert.match((cross.needsReview as { reason: string }[])[0].reason, /자동 조회/);
-  await assertLegacyEqualsDecimal("가져오기 배당");
+  await assertNoLegacyWrites("가져오기 배당");
 });
 
 test("가져오기: 정수가 아닌 수량·단가·금액은 줄 번호와 함께 400, 아무것도 쓰지 않는다", { skip }, async () => {
@@ -406,20 +408,20 @@ test("배당 단건(구버전 앱 방식): 옵션 없는 POST 두 번은 같은 
   assert.deepEqual(Object.keys(firstBody), keys);
   assert.deepEqual(Object.keys(secondBody), keys);
   assert.equal(secondBody.id, firstBody.id, "같은 행을 덮어쓴다");
-  const rows = await rowsOf("SELECT amount, amount_dec::text, memo, source, source_key FROM dividends WHERE holding_id = $1", [holdingId]);
+  const rows = await rowsOf("SELECT amount_dec::int AS amount, amount_dec::text, memo, source, source_key FROM dividends WHERE holding_id = $1", [holdingId]);
   assert.deepEqual(rows, [{ amount: 1700, amount_dec: "1700.0000", memo: "고침", source: "manual", source_key: null }]);
 
   // 0002 이전 행(출처 모름) 하나도 예전처럼 덮어쓰고 수동 행이 된다
   await db.pool.query(
-    "INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date) VALUES ($1, $2, $3, 10, 10, '2026-11-01')",
+    "INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date) VALUES ($1, $2, $3, 10, '2026-11-01')",
     [U1, ACC, holdingId]
   );
   await call("옛 행 덮어쓰기", dividendsRoute.POST(post("/dividends", { holdingId, amount: 20, date: "2026-11-01" })), 201);
   assert.deepEqual(
-    await rowsOf("SELECT amount, source FROM dividends WHERE holding_id = $1 AND date = '2026-11-01'", [holdingId]),
+    await rowsOf("SELECT amount_dec::int AS amount, source FROM dividends WHERE holding_id = $1 AND date = '2026-11-01'", [holdingId]),
     [{ amount: 20, source: "manual" }]
   );
-  await assertLegacyEqualsDecimal("단건 덮어쓰기");
+  await assertNoLegacyWrites("단건 덮어쓰기");
 });
 
 test("배당 단건 mode add: 같은 날 추가 행, 같은 요청 키 재전송은 새 행 없음(200), 수동 행이 둘이면 옵션 없는 POST 는 409", { skip }, async () => {
@@ -430,21 +432,21 @@ test("배당 단건 mode add: 같은 날 추가 행, 같은 요청 키 재전송
   const replay = await call("이중 클릭", dividendsRoute.POST(post("/dividends", add)), 200);
   assert.equal(replay.id, added.id);
   assert.ok(!("created" in replay));
-  let rows = await rowsOf("SELECT amount, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY amount", [holdingId]);
+  let rows = await rowsOf("SELECT amount_dec::int AS amount, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY amount", [holdingId]);
   assert.deepEqual(rows, [
     { amount: 700, source: "manual", source_key: "req-abc-1" },
     { amount: 1500, source: "manual", source_key: null },
   ]);
   // 어느 행을 덮어쓸지 모르면 아무것도 바꾸지 않고 409
   await call("모호한 덮어쓰기", dividendsRoute.POST(post("/dividends", { holdingId, amount: 1, date: "2026-11-02" })), 409);
-  rows = await rowsOf("SELECT amount FROM dividends WHERE holding_id = $1 ORDER BY amount", [holdingId]);
+  rows = await rowsOf("SELECT amount_dec::int AS amount FROM dividends WHERE holding_id = $1 ORDER BY amount", [holdingId]);
   assert.deepEqual(rows.map((r) => r.amount), [700, 1500]);
   // 자동 조회 행은 옵션 없는 POST 가 덮어쓰지 않는다(새 수동 행)
   const other = await createHolding("SCHD4", 1, 100, 100);
   await call("자동 조회", batchRoute.POST(post("/dividends/batch", { items: [{ holdingId: other, amount: 300, date: "2026-11-05", memo: "자동조회" }] })), 200);
   await call("같은 날 수동", dividendsRoute.POST(post("/dividends", { holdingId: other, amount: 280, date: "2026-11-05" })), 201);
   assert.deepEqual(
-    await rowsOf("SELECT amount, source FROM dividends WHERE holding_id = $1 ORDER BY amount", [other]),
+    await rowsOf("SELECT amount_dec::int AS amount, source FROM dividends WHERE holding_id = $1 ORDER BY amount", [other]),
     [{ amount: 280, source: "manual" }, { amount: 300, source: "auto_etf" }]
   );
 });
@@ -462,13 +464,13 @@ test("배당 PATCH: id 로 수정, 자동 조회 행의 날짜·금액을 바꾸
   const moved = await call("날짜 변경", dividendsRoute.PATCH(patch("/dividends", { id: b.id, date: "2026-10-02", amount: 320 })), 200);
   assert.deepEqual([moved.date, moved.amount], ["2026-10-02", 320]);
   assert.deepEqual(
-    await rowsOf("SELECT date::text, amount, amount_dec::text, memo, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY date", [holdingId]),
+    await rowsOf("SELECT date::text, amount_dec::int AS amount, amount_dec::text, memo, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY date", [holdingId]),
     [
       { date: "2026-09-01", amount: 300, amount_dec: "300.0000", memo: "확인함", source: "auto_etf", source_key: "2026-09-01" },
       { date: "2026-10-02", amount: 320, amount_dec: "320.0000", memo: "자동조회", source: "manual", source_key: null },
     ]
   );
-  await assertLegacyEqualsDecimal("배당 수정");
+  await assertNoLegacyWrites("배당 수정");
   // 다른 사용자의 행은 고칠 수 없다(404)
   session.userId = "dddddddd-0000-4000-8000-00000000ffff";
   await db.sql`INSERT INTO users (id, email) VALUES (${session.userId}, ${"other@pension.local"})`;
@@ -485,7 +487,7 @@ test("분배금 자동 조회 일괄 입력: 다시 넣으면 갱신(중복 없�
   assert.deepEqual(body, { inserted: 2, updated: 0, skipped: 0 });
   body = await call("일괄 다시", batchRoute.POST(post("/dividends/batch", { items: items.map((i) => ({ ...i, amount: i.amount + 5 })) })), 200);
   assert.deepEqual(body, { inserted: 0, updated: 2, skipped: 0 });
-  let rows = await rowsOf("SELECT date::text, amount, amount_dec::text, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY date", [holdingId]);
+  let rows = await rowsOf("SELECT date::text, amount_dec::int AS amount, amount_dec::text, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY date", [holdingId]);
   assert.deepEqual(rows, [
     { date: "2026-09-01", amount: 1005, amount_dec: "1005.0000", source: "auto_etf", source_key: "2026-09-01" },
     { date: "2026-10-01", amount: 1105, amount_dec: "1105.0000", source: "auto_etf", source_key: "2026-10-01" },
@@ -493,12 +495,12 @@ test("분배금 자동 조회 일괄 입력: 다시 넣으면 갱신(중복 없�
 
   // 자동 조회 행이 없는 날짜에 출처 모름(0002 이전)·수동·가져오기 행이 있으면 건드리지 않고 건너뛴다
   await db.pool.query(
-    "INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo) VALUES ($1, $2, $3, 900, 900, '2026-11-03', '옛 행')",
+    "INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo) VALUES ($1, $2, $3, 900, '2026-11-03', '옛 행')",
     [U1, ACC, holdingId]
   );
   await call("수동", dividendsRoute.POST(post("/dividends", { holdingId, amount: 50, date: "2026-11-04" })), 201);
   await db.pool.query(
-    "INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source) VALUES ($1, $2, $3, 77, 77, '2026-11-05', 'CSV', 'import')",
+    "INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo, source) VALUES ($1, $2, $3, 77, '2026-11-05', 'CSV', 'import')",
     [U1, ACC, holdingId]
   );
   body = await call(
@@ -512,7 +514,7 @@ test("분배금 자동 조회 일괄 입력: 다시 넣으면 갱신(중복 없�
     200
   );
   assert.deepEqual(body, { inserted: 0, updated: 2, skipped: 3 });
-  rows = await rowsOf("SELECT date::text, amount, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY date, amount", [holdingId]);
+  rows = await rowsOf("SELECT date::text, amount_dec::int AS amount, source, source_key FROM dividends WHERE holding_id = $1 ORDER BY date, amount", [holdingId]);
   assert.deepEqual(rows, [
     { date: "2026-09-01", amount: 1000, source: "auto_etf", source_key: "2026-09-01" },
     { date: "2026-10-01", amount: 1100, source: "auto_etf", source_key: "2026-10-01" },
@@ -520,7 +522,7 @@ test("분배금 자동 조회 일괄 입력: 다시 넣으면 갱신(중복 없�
     { date: "2026-11-04", amount: 50, source: "manual", source_key: null },
     { date: "2026-11-05", amount: 77, source: "import", source_key: null },
   ]);
-  await assertLegacyEqualsDecimal("일괄 입력");
+  await assertNoLegacyWrites("일괄 입력");
 });
 
 test("0002 적용 전(예전 스키마)에도 새 코드가 예전 방식으로 동작한다 — 단건 덮어쓰기·일괄·가져오기·PATCH 충돌 409", { skip }, async () => {
@@ -530,7 +532,7 @@ test("0002 적용 전(예전 스키마)에도 새 코드가 예전 방식으로 
     const holdingId = await createHolding("OLD01", 1, 100, 100);
     await call("배당", dividendsRoute.POST(post("/dividends", { holdingId, amount: 1500, date: "2026-11-02" })), 201);
     await call("같은 날", dividendsRoute.POST(post("/dividends", { holdingId, amount: 1700, date: "2026-11-02" })), 201);
-    let rows = await rowsOf("SELECT amount, amount_dec::text FROM dividends WHERE holding_id = $1", [holdingId]);
+    let rows = await rowsOf("SELECT amount_dec::int AS amount, amount_dec::text FROM dividends WHERE holding_id = $1", [holdingId]);
     assert.deepEqual(rows, [{ amount: 1700, amount_dec: "1700.0000" }], "0002 전에는 같은 날 한 건(덮어쓰기)");
 
     const body = await call("일괄", batchRoute.POST(post("/dividends/batch", { items: [
@@ -549,10 +551,10 @@ test("0002 적용 전(예전 스키마)에도 새 코드가 예전 방식으로 
       { date: "2026-11-05", code: "OLD01", name: "x", type: "배당", qty: 0, price: 0, amount: 5 },
     ] })), 200);
     assert.deepEqual([imported.dividendCount, imported.dupSkipped], [1, 1]);
-    rows = await rowsOf("SELECT amount FROM dividends WHERE holding_id = $1 ORDER BY date", [holdingId]);
+    rows = await rowsOf("SELECT amount_dec::int AS amount FROM dividends WHERE holding_id = $1 ORDER BY date", [holdingId]);
     assert.deepEqual(rows.map((r) => r.amount), [1800, 100, 10, 5]);
     assert.deepEqual(imported.needsReview, []);
-    await assertLegacyEqualsDecimal("0002 전");
+    await assertNoLegacyWrites("0002 전");
   } finally {
     await db.pool.query("DELETE FROM dividends");
     await db.pool.query(UP_0002);
@@ -658,10 +660,10 @@ test("경합: 자동 조회 행을 PATCH 로 수동 전환하는 중에 일괄 �
     held.release();
   }
   assert.deepEqual(
-    await rowsOf("SELECT date::text, amount, source, source_key FROM dividends WHERE holding_id = $1", [holdingId]),
+    await rowsOf("SELECT date::text, amount_dec::int AS amount, source, source_key FROM dividends WHERE holding_id = $1", [holdingId]),
     [{ date: "2026-10-01", amount: 320, source: "manual", source_key: null }]
   );
-  await assertLegacyEqualsDecimal("PATCH·일괄 경합");
+  await assertNoLegacyWrites("PATCH·일괄 경합");
 });
 
 test("경합: 같은 requestKey 요청이 겹치면 뒤 요청은 앞 요청이 커밋한 행을 200 으로 돌려준다(처리 중 409 아님)", { skip }, async () => {
@@ -673,8 +675,8 @@ test("경합: 같은 requestKey 요청이 겹치면 뒤 요청은 앞 요청이 
   let firstId: unknown;
   try {
     ({ id: firstId } = (await held.query(
-      `INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date, memo, source, source_key)
-       VALUES ($1, $2, $3, 700, 700, '2026-11-02', '특별', 'manual', 'race-key-1') RETURNING id`,
+      `INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date, memo, source, source_key)
+       VALUES ($1, $2, $3, 700, '2026-11-02', '특별', 'manual', 'race-key-1') RETURNING id`,
       [U1, ACC, holdingId]
     )).rows[0]);
     const second = dividendsRoute.POST(post("/dividends", add));
@@ -705,11 +707,11 @@ test("0002 down 은 같은 종목·같은 날 배당이 여러 건이면 아무�
   assert.equal(n, 1, "컬럼이 그대로 남아 있어야 한다");
 });
 
-test("매수 기록 전체 초기화(danger)·자녀 보유·스냅샷 — 옛 컬럼 = 새 컬럼", { skip }, async () => {
+test("매수 기록 전체 초기화(danger)·자녀 보유·스냅샷 — 새 컬럼만 쓴다", { skip }, async () => {
   const holdingId = await createHolding("069500", 5, 1000, 1200);
   await call("초기화", dangerPurchasesRoute.DELETE(authRequest("DELETE", { url: `${URL_BASE}/danger/purchases` })), 200);
-  assert.deepEqual(await one("SELECT shares, shares_dec::text FROM holdings WHERE id = $1", [holdingId]), { shares: 0, shares_dec: "0.00000000" });
-  await assertLegacyEqualsDecimal("초기화");
+  assert.deepEqual(await one("SELECT shares, shares_dec::text FROM holdings WHERE id = $1", [holdingId]), { shares: null, shares_dec: "0.00000000" });
+  await assertNoLegacyWrites("초기화");
 
   await db.sql`INSERT INTO children (id, user_id, name, birth_date) VALUES (${CHILD}, ${U1}, ${"첫째"}, ${"2020-01-01"})`;
   const params = { params: Promise.resolve({ id: CHILD }) };
@@ -726,17 +728,17 @@ test("매수 기록 전체 초기화(danger)·자녀 보유·스냅샷 — 옛 �
   );
   assert.deepEqual(
     await one("SELECT shares, shares_dec::text, avg_price_dec::text FROM child_holdings WHERE id = $1", [created.id]),
-    { shares: 3, shares_dec: "3.00000000", avg_price_dec: "50000.000000" }
+    { shares: null, shares_dec: "3.00000000", avg_price_dec: "50000.000000" }
   );
 
   await createHolding("102110", 3, 1000, 1333);
   await returns.getPortfolioReturnSummary(U1, ACC);
   const snap = await one("SELECT total_value::text, total_value_dec::text, total_cost::text, total_cost_dec::text FROM portfolio_value_snapshots WHERE account_id = $1", [ACC]);
-  assert.deepEqual(snap, { total_value: "3999", total_value_dec: "3999.0000", total_cost: "3000", total_cost_dec: "3000.0000" });
-  await assertLegacyEqualsDecimal("자녀·스냅샷");
+  assert.deepEqual(snap, { total_value: null, total_value_dec: "3999.0000", total_cost: null, total_cost_dec: "3000.0000" });
+  await assertNoLegacyWrites("자녀·스냅샷");
 });
 
-test("동시 실행: 즉시 매도·가져오기 매도·일괄 매수(종목 순서 반대)·평단 수정이 섞여도 교착·500 없이 끝나고 옛=새", { skip }, async () => {
+test("동시 실행: 즉시 매도·가져오기 매도·일괄 매수(종목 순서 반대)·평단 수정이 섞여도 교착·500 없이 끝나고 옛 컬럼은 쓰지 않는다", { skip }, async () => {
   const a = await createHolding("CONC1", 500, 1000, 1000);
   const b = await createHolding("CONC2", 500, 2000, 2000);
   const tasks: Promise<Response>[] = [];
@@ -755,8 +757,8 @@ test("동시 실행: 즉시 매도·가져오기 매도·일괄 매수(종목 �
   const responses = await Promise.all(tasks);
   const statuses = await Promise.all(responses.map(async (r) => `${r.status}${r.status >= 400 ? ` ${await r.text()}` : ""}`));
   assert.deepEqual(statuses.filter((s) => !/^20[01]/.test(s)), [], "모든 요청이 성공해야 한다(교착은 재시도로 흡수)");
-  await assertLegacyEqualsDecimal("동시 실행");
-  const shares = await rowsOf("SELECT code, shares FROM holdings WHERE code IN ('CONC1', 'CONC2') ORDER BY code");
+  await assertNoLegacyWrites("동시 실행");
+  const shares = await rowsOf("SELECT code, shares_dec::int AS shares FROM holdings WHERE code IN ('CONC1', 'CONC2') ORDER BY code");
   // 500 − 즉시 매도 8 − 가져오기 매도 8 + 매수 8
   assert.deepEqual(shares, [{ code: "CONC1", shares: 492 }, { code: "CONC2", shares: 492 }]);
 });

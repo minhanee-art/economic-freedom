@@ -13,7 +13,7 @@
 #   - src/test/signup-atomic.db.test.ts    (이메일 가입이 users·profiles 를 한 문장으로 만든다)
 #   - src/test/mobile-google-login.db.test.ts (모바일 Google 로그인 — 딥링크 1회용 코드·PKCE verifier 교환·재사용/만료 거부)
 #   - src/test/multi-currency-schema.db.test.ts (다중 통화 기반 스키마 — 이중 기록·동기화 트리거 없음(0005)·응답 형식 유지·통화 혼합 금지·환율·예수금 제약)
-#   - src/test/dual-write.db.test.ts      (이중 기록 — 동기화 트리거·함수 없음(0005), 쓰기 경로마다 옛 컬럼 = 새 컬럼, 매도·삭제 원가, 같은 날 배당 여러 건·중복 방지, 0002 전 동작)
+#   - src/test/write-paths.db.test.ts     (쓰기 경로 — 동기화 트리거·함수 없음(0005), 쓰기 경로마다 옛 컬럼 NULL·새 값 기대값, 매도·삭제 원가, 같은 날 배당 여러 건·중복 방지, 0002 전 동작)
 #   - src/test/fx-rates.db.test.ts        (환율 모듈 저장 — 정규화 CHECK·중복 저장·조회 실패 시 저장값 대체)
 #   - src/test/valuation.db.test.ts       (서버 읽기 전환 — 새 컬럼·환율 평가, 불완전 전파, 스냅샷 fx_missing·환율 연결)
 #   - src/test/preflag.db.test.ts         (매수 후 평가액 환율 환산·fx_missing, 거래 당시 환율 원가·수수료 분리, 원화 크기 단가 거절, /api/fx/rate)
@@ -75,7 +75,7 @@ run_db_test() {
     node --import tsx --test --experimental-test-module-mocks "$test_file"
 }
 
-for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/dual-write.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts src/test/legacy-contamination.db.test.ts src/test/migration-0005.db.test.ts src/test/migration-0006.db.test.ts; do
+for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/write-paths.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts src/test/legacy-contamination.db.test.ts src/test/migration-0005.db.test.ts src/test/migration-0006.db.test.ts; do
   run_db_test "$test_file"
 done
 

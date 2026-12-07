@@ -1,24 +1,25 @@
-// 옛 INTEGER 컬럼 오염 테스트(PR-1, PLAN-legacy-cols v2.1 §5-5) — 옛 컬럼 값이 무엇이든 앱 동작이 바뀌지 않는지 본다.
+// 옛 INTEGER 컬럼 오염 테스트(PR-3b 전제 — 계획 v2.1 §5-5) — 앱이 옛 컬럼을 읽지도 쓰지도 않아, 옛 컬럼 값이 무엇이든
+// 앱 동작이 바뀌지 않고 옛 컬럼은 다시 맞춰지지 않는지 본다. 모두 실제 0006 이 적용된 스키마(PR-3b 가 도는 유일한 스키마)에서 돈다.
 //
 // 같은 시드 → (오염) → 같은 쓰기 경로(§3-3 변환표 전부)를 세 번 실행해 비교한다.
-//   - 깨끗한 실행: 오염 없음(기준)
-//   - ⓐ "틀린 비NULL": 0003 제약(*_legacy_values_present)을 그대로 두고 원화 행의 옛 컬럼을 L(새 값)*7+13 으로 바꾼다
-//     — 깨끗한 실행과 ⓐ 는 실제 0006 down 상태(0006 적용 전 운영과 같은 스키마)에서 돈다
-//   - ⓑ "NULL": 실제 0006(CHECK 7개·DEFAULT 0·스냅샷 NOT NULL 해제)을 실행기로 다시 적용하고 원화 행의 옛 컬럼을 NULL 로 바꾼다
+//   - 기준 실행 "synced": 원화 행의 옛 컬럼 = L(새 값)(PR-1 이 쓰던 값 — 운영의 기존 행과 같은 상태)
+//   - ⓐ "틀린 비NULL": 원화 행의 옛 컬럼을 L(새 값)*7+13 으로 바꾼다
+//   - ⓑ "NULL": 원화 행의 옛 컬럼을 NULL 로 바꾼다(PR-3b 뒤 새로 생기는 행과 같은 상태)
 // 확인
 //   1) 오염 직후 모든 조회(GET API·화면 조회 함수·서버 컴포넌트 props·평가)가 오염 전과 같다
-//   2) 쓰기 경로를 모두 실행한 뒤 응답·조회·*_dec 가 깨끗한 실행과 같다. 오염 실행은 경로마다 실행 직전에 원화 행 전부를
-//      다시 오염시키고, 그 경로가 읽거나 고칠 행(중복 판정의 비교 대상 포함)이 실제로 오염돼 있는지 단언한 뒤 실행한다
-//      — 앞 경로가 복구한 행을 뒤 경로가 읽어 옛 컬럼 읽기가 숨지 않게(recontaminate)
-//   3) 쓰기 경로마다 그 경로가 건드린 행의 옛 컬럼이 L(새 값) = CASE WHEN abs(ROUND(dec)) <= 2147483647 THEN ROUND(dec)::int END
-//      으로 돌아와 있다(src/lib/legacy-contract.ts)
+//   2) 쓰기 경로를 모두 실행한 뒤 응답·조회·*_dec 가 기준 실행과 같다. 경로마다 실행 직전에 원화 행 전부를 다시 오염(기준 실행은
+//      다시 L(새 값)으로)시키고, 그 경로가 읽거나 고칠 행(중복 판정의 비교 대상 포함)이 실제로 그 상태인지 단언한 뒤 실행한다(recontaminate)
+//   3) 쓰기 경로마다 옛 컬럼은 실행 직전 값 그대로다 — 그 경로가 고친 행도 다시 맞추지 않고(오염된 값·NULL 그대로), 새로 만든 행은 NULL
+//      (assertStale·assertLegacyUntouched). PR-1 까지는 여기서 L(새 값)으로 돌아왔다.
+//   4) v9 기대값: 구버전 앱(4529e59 mobile/src/api/records.ts 의 listPurchases·listDividends)이 목록 응답에서 읽는 옛 필드가
+//      DB *_dec 에서 계산한 값(원화 ROUND_HALF_UP 정수, 외화 Number(null) = 0)과 같고 0·null·NaN 으로 조용히 바뀐 값이 없다.
+//      ⓑ 에서는 그 행들의 옛 컬럼이 실제로 NULL 인지도 본다. DELETE /api/purchases/:id 의 200·404·409 의미도 기준 실행과 같다.
 // 0001 동기화 트리거(trg_mc_sync_*, 옛→새 방향)는 0005 가 지웠다 — 남아 있으면 옛 값 오염이 새 값으로 복사된다.
-// 첫 테스트가 트리거·함수가 없음을 확인한다.
+// 첫 테스트가 트리거·함수가 없고 0006 이 적용돼 있음을 확인한다.
 // TEST_DATABASE_URL 이 없으면 전체를 건너뛴다. 실행: scripts/verify-snapshot-db.sh
 import assert from "node:assert/strict";
 import test, { after, before, mock } from "node:test";
 
-import { migrateDown, migrateUp } from "../../scripts/migrate.mjs";
 import { authRequest } from "@/test/api-helpers";
 import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
 
@@ -29,6 +30,7 @@ const U1 = "eeeeeeee-0000-4000-8000-000000000001";
 const ACC = "eeeeeeee-0000-4000-8000-0000000000a1";
 const CHILD = "eeeeeeee-0000-4000-8000-0000000000c1";
 const URL_BASE = "https://pension.test/api";
+const MISSING_RECORD = "eeeeeeee-0000-4000-8000-0000000000ff";
 
 const session = { userId: null as string | null };
 mock.module("@/lib/session", {
@@ -70,8 +72,6 @@ before(async () => {
   db = await createPgTestDb(connectionString);
   mock.module("@/lib/db", { namedExports: { sql: db.sql } });
   await applyTestSchema(db.pool);
-  // 깨끗한 실행·ⓐ 는 0006 적용 전 스키마(0003 CHECK 7개·DEFAULT 0·스냅샷 NOT NULL)에서 돈다 — 실제 0006 down 으로 만든다
-  await withClient((client) => migrateDown(client, "0006", { log: () => {} }));
   const accounts = await import("@/lib/portfolio-accounts");
   await accounts.ensurePortfolioAccountSchema();
   returns = await import("@/lib/portfolio-returns");
@@ -173,20 +173,53 @@ async function createHolding(code: string, shares: number, avgPrice: number, cur
   return String(body.id);
 }
 
-/**
- * 조건에 맞는 행이 있고, 그 행들의 옛 컬럼이 모두 L(새 값)인지. cols 를 주면 그 옛 컬럼만 본다.
- * 표가 portfolio_value_snapshots 면 옛 컬럼이 NUMERIC 이라 int4 범위 제한 없이 새 값 그대로 비교한다(expected).
- */
-async function assertSynced(label: string, table: string, where: string, values: unknown[] = [], cols?: string[]) {
-  const pairs = LEGACY_PAIRS[table].filter(([legacy]) => !cols || cols.includes(legacy));
-  const matched = await one(`SELECT COUNT(*)::int AS n FROM ${table} WHERE ${where}`, values);
-  assert.ok(Number(matched.n) > 0, `${label}: ${table} 에서 확인할 행이 없다(${where})`);
-  const cond = pairs.map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${expected(table, dec)}`).join(" OR ");
-  const bad = await rowsOf(
-    `SELECT ${pairs.map(([legacy, dec]) => `${legacy}::text AS ${legacy}, ${dec}::text AS ${dec}`).join(", ")} FROM ${table} WHERE (${where}) AND (${cond})`,
+/** 표마다 행 id → 옛 컬럼 값(텍스트, 컬럼 순서대로) */
+type LegacySnapshot = Record<string, Map<string, (string | null)[]>>;
+
+async function legacySnapshot(): Promise<LegacySnapshot> {
+  const out: LegacySnapshot = {};
+  for (const [table, pairs] of Object.entries(LEGACY_PAIRS)) {
+    const rows = await rowsOf(`SELECT id::text AS id, ${pairs.map(([legacy]) => `${legacy}::text AS ${legacy}`).join(", ")} FROM ${table}`);
+    out[table] = new Map(rows.map((r) => [String(r.id), pairs.map(([legacy]) => (r[legacy] ?? null) as string | null)]));
+  }
+  return out;
+}
+
+/** 경로 실행 직전의 옛 컬럼 값(recontaminate 가 채운다) */
+let beforePath: LegacySnapshot | null = null;
+
+/** 직전 스냅샷 뒤로 옛 컬럼이 바뀐 행: 있던 행은 값이 달라진 것, 새 행은 NULL 이 아닌 것 */
+async function legacyChanges(table: string, where?: string, values: unknown[] = []) {
+  assert.ok(beforePath, "경로 실행 전 스냅샷이 없다");
+  const pairs = LEGACY_PAIRS[table];
+  const rows = await rowsOf(
+    `SELECT id::text AS id, ${pairs.map(([legacy]) => `${legacy}::text AS ${legacy}`).join(", ")} FROM ${table}${where ? ` WHERE ${where}` : ""}`,
     values
   );
-  assert.deepEqual(bad, [], `${label}: ${table} 옛 컬럼이 L(새 값)이 아니다`);
+  const changed: unknown[] = [];
+  for (const r of rows) {
+    const now = pairs.map(([legacy]) => (r[legacy] ?? null) as string | null);
+    const was = beforePath![table].get(String(r.id));
+    if (was ? JSON.stringify(was) !== JSON.stringify(now) : now.some((v) => v !== null)) changed.push({ table, id: r.id, was: was ?? "(새 행)", now });
+  }
+  return { rows: rows.length, changed };
+}
+
+/**
+ * 쓰기 경로가 고친(만든) 행: 조건에 맞는 행이 있고, 그 행들의 옛 컬럼이 실행 직전 값 그대로(새 행은 NULL)인지.
+ * PR-1 까지는 여기서 옛 컬럼이 L(새 값)으로 다시 맞춰졌다 — PR-3b 뒤에는 앱이 옛 컬럼을 쓰지 않는다.
+ */
+async function assertStale(label: string, table: string, where: string, values: unknown[] = []) {
+  const { rows, changed } = await legacyChanges(table, where, values);
+  assert.ok(rows > 0, `${label}: ${table} 에서 확인할 행이 없다(${where})`);
+  assert.deepEqual(changed, [], `${label}: ${table} 옛 컬럼을 앱이 썼다`);
+}
+
+/** 전체 표에서 옛 컬럼이 실행 직전 값 그대로(새 행은 NULL)인지 — 경로가 assertStale 로 짚지 않은 행까지 */
+async function assertLegacyUntouched(label: string) {
+  const all: unknown[] = [];
+  for (const table of Object.keys(LEGACY_PAIRS)) all.push(...(await legacyChanges(table)).changed);
+  assert.deepEqual(all, [], `${label}: 옛 컬럼을 앱이 썼다`);
 }
 
 // ── 시드·오염·조회·쓰기 ────────────────────────────────────────────────
@@ -223,14 +256,12 @@ async function seed(): Promise<Ids> {
     childHoldingsRoute.POST(post(`/children/${CHILD}/holdings`, { code: "K00001", name: "자녀 종목", shares: 10, avgPrice: 50_000, currentPrice: 57_000 }), { params: Promise.resolve({ id: CHILD }) } as never),
     201
   );
-  // 지난 스냅샷(수익률 계산이 읽는다) — 옛·새 컬럼이 같은 값
+  // 지난 스냅샷(수익률 계산이 읽는다) — PR-1 시절 행처럼 옛·새 컬럼이 같은 값(스냅샷 옛 컬럼은 NUMERIC 이라 int4 를 넘어도 그대로)
   await db.pool.query(
     `INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost, total_value_dec, total_cost_dec, currency_code, fx_missing)
      VALUES ($1, $2, CURRENT_DATE - 10, 3000000000, 2500000000, 3000000000, 2500000000, 'KRW', false)`,
     [U1, ACC]
   );
-  // 스냅샷 옛 컬럼은 NUMERIC 이라 int4(21억)를 넘는 값도 그대로가 기대값이다 — L(e)를 쓰면 NULL 을 기대해 여기서 실패한다
-  await assertSynced("시드 스냅샷(int4 초과)", "portfolio_value_snapshots", "user_id = $1 AND total_value_dec > 2147483647", [U1]);
   return { a, b, z, c, recordC: String(recC.recordId), recordB: String(recB.recordId), k1: String(k1.id), d };
 }
 
@@ -249,75 +280,58 @@ async function withUserTriggersOff(run: () => Promise<void>) {
   }
 }
 
-/**
- * 원화 행 전부의 옛 컬럼을 오염시킨다. ⓐ "wrong" 은 새 값에서 계산한 틀린 비NULL(L(새)*7+13 — 0003 CHECK 의 NOT NULL 을
- * 지키고, 몇 번을 다시 오염시켜도 커지지 않는다), ⓑ "null" 은 NULL. 옛 컬럼에서 계산하지 않으므로 앞 경로가 L(새 값)으로
- * 복구한 행도 다시 틀린 값이 된다. updated_at 트리거는 끈 채로 돌려 비교를 흐리지 않는다.
- * 끝나면 원화 행 전부(특히 다음 경로가 읽거나 고칠 행)가 실제로 오염돼 있는지(옛 ≠ L(새))를 단언한다.
- */
-async function contaminate(mode: "wrong" | "null", label = "오염") {
-  await withUserTriggersOff(async () => {
-    for (const [table, pairs] of Object.entries(LEGACY_PAIRS)) {
-      const set = pairs.map(([legacy, dec]) => (mode === "null" ? `${legacy} = NULL` : `${legacy} = COALESCE(${expected(table, dec)}, 0) * 7 + 13`)).join(", ");
-      await db.pool.query(`UPDATE ${table} SET ${set} WHERE currency_code = mc_legacy_currency_code()`);
-    }
-  });
-  // 정말 오염됐는지(원화 행의 옛 컬럼이 하나도 빠짐없이 ≠ L(새))
-  for (const [table, pairs] of Object.entries(LEGACY_PAIRS)) {
-    const cond = pairs.map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${expected(table, dec)}`).join(" AND ");
-    const { total, dirty } = await one(
-      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${cond})::int AS dirty FROM ${table} WHERE currency_code = mc_legacy_currency_code()`
-    );
-    assert.equal(dirty, total, `${label}: ${table} 에 오염되지 않은 원화 행이 있다`);
-  }
-}
-
-type Mode = "clean" | "wrong" | "null";
+type Mode = "synced" | "wrong" | "null";
 /** [표, WHERE, 값] — 다음 경로가 읽거나 고칠 행 */
 type Target = [string, string, unknown[]];
 
+/** 원화 행의 옛 컬럼이 mode 상태인지(행마다)를 고르는 조건 */
+function inMode(mode: Mode, table: string) {
+  const pairs = LEGACY_PAIRS[table];
+  if (mode === "synced") return pairs.map(([legacy, dec]) => `${legacy} IS NOT DISTINCT FROM ${expected(table, dec)}`).join(" AND ");
+  if (mode === "null") return pairs.map(([legacy]) => `${legacy} IS NULL`).join(" AND ");
+  return pairs.map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${expected(table, dec)} AND ${legacy} IS NOT NULL`).join(" AND ");
+}
+
 /**
- * 쓰기 경로 직전의 재오염. 깨끗한 실행에서는 아무것도 하지 않는다. 오염 실행에서는 원화 행 전부를 다시 오염시키고
- * (앞 경로가 L(새 값)으로 복구한 행 포함), targets 의 행이 있고 그 옛 컬럼이 모두 L(새 값)과 다른지 단언한다.
- * 경로가 건드리지 않은 행은 오염된 채 남는다 — 비교는 응답·조회(새 컬럼만 읽는다)·*_dec 와, 경로마다 그 경로가 건드린 행의
- * 옛 컬럼(assertSynced)만 보므로 그 차이로 헐거워지거나 깨지지 않는다.
+ * 원화 행 전부의 옛 컬럼을 mode 상태로 만든다. 기준 "synced" 는 L(새 값)(PR-1 이 쓰던 값), ⓐ "wrong" 은 새 값에서 계산한 틀린
+ * 비NULL(L(새)*7+13 — 몇 번을 다시 오염시켜도 커지지 않는다), ⓑ "null" 은 NULL. 옛 컬럼에서 계산하지 않으므로 앞 경로가
+ * 만든 행(옛 컬럼 NULL)도 같은 상태가 된다. updated_at 트리거는 끈 채로 돌려 비교를 흐리지 않는다.
+ * 끝나면 원화 행 전부가 실제로 그 상태인지를 단언한다.
+ */
+async function contaminate(mode: Mode, label = "오염") {
+  await withUserTriggersOff(async () => {
+    for (const [table, pairs] of Object.entries(LEGACY_PAIRS)) {
+      const value = (dec: string) =>
+        mode === "null" ? "NULL" : mode === "synced" ? expected(table, dec) : `COALESCE(${expected(table, dec)}, 0) * 7 + 13`;
+      const set = pairs.map(([legacy, dec]) => `${legacy} = ${value(dec)}`).join(", ");
+      await db.pool.query(`UPDATE ${table} SET ${set} WHERE currency_code = mc_legacy_currency_code()`);
+    }
+  });
+  for (const table of Object.keys(LEGACY_PAIRS)) {
+    const { total, ok } = await one(
+      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${inMode(mode, table)})::int AS ok FROM ${table} WHERE currency_code = mc_legacy_currency_code()`
+    );
+    assert.equal(ok, total, `${label}: ${table} 에 ${mode} 상태가 아닌 원화 행이 있다`);
+  }
+}
+
+/**
+ * 쓰기 경로 직전. 앞 경로가 옛 컬럼을 쓰지 않았는지 전체 표로 확인한 뒤(assertLegacyUntouched), 원화 행 전부를 다시 mode 상태로
+ * 만들고(앞 경로가 만든 NULL 행 포함), targets 의 행이 있고 그 상태인지 단언한다. 그리고 옛 컬럼 스냅샷을 찍는다 — 경로가 끝나면
+ * assertStale 이 고친 행의 옛 컬럼이 이 값 그대로(새 행은 NULL)인지 본다.
  */
 async function recontaminate(mode: Mode, label: string, targets: Target[]) {
-  if (mode === "clean") return;
+  if (beforePath) await assertLegacyUntouched(`${label} 직전(앞 경로)`);
   await contaminate(mode, `${label} 직전 재오염`);
   for (const [table, where, values] of targets) {
-    const cond = LEGACY_PAIRS[table].map(([legacy, dec]) => `${legacy} IS DISTINCT FROM ${expected(table, dec)}`).join(" AND ");
-    const { total, dirty } = await one(
-      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${cond})::int AS dirty FROM ${table} WHERE (${where}) AND currency_code = mc_legacy_currency_code()`,
+    const { total, ok } = await one(
+      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${inMode(mode, table)})::int AS ok FROM ${table} WHERE (${where}) AND currency_code = mc_legacy_currency_code()`,
       values
     );
-    assert.ok(Number(total) > 0, `${label}: 실행 직전 오염을 확인할 ${table} 행이 없다(${where})`);
-    assert.equal(dirty, total, `${label}: 실행 직전 ${table} 행이 오염돼 있지 않다(${where})`);
+    assert.ok(Number(total) > 0, `${label}: 실행 직전 확인할 ${table} 행이 없다(${where})`);
+    assert.equal(ok, total, `${label}: 실행 직전 ${table} 행이 ${mode} 상태가 아니다(${where})`);
   }
-}
-
-/** 연결 하나를 빌려 실행기(scripts/migrate.mjs)를 돌린다 — 실행기는 같은 연결에서 BEGIN/COMMIT 을 연다. */
-async function withClient(run: (client: unknown) => Promise<void>) {
-  const client = await db.pool.connect();
-  try {
-    await run(client);
-  } finally {
-    client.release();
-  }
-}
-
-/** 실제 0006 을 실행기로 적용한다(CHECK 7개·DEFAULT 0·스냅샷 NOT NULL 해제, 행 값은 바꾸지 않는다). */
-async function applyMigration0006() {
-  const checks = await rowsOf(`SELECT conname FROM pg_constraint WHERE conname LIKE '%\\_legacy\\_values\\_present'`);
-  assert.equal(checks.length, 7, "0006 전: 0003 CHECK 7개");
-  await withClient((client) => migrateUp(client, { log: () => {} }));
-  const after = await one(
-    `SELECT (SELECT max(version) FROM schema_migrations) AS version,
-            (SELECT COUNT(*)::int FROM pg_constraint WHERE conname LIKE '%\\_legacy\\_values\\_present') AS checks,
-            (SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'portfolio_value_snapshots' AND column_name = 'total_value') AS snapshot_nullable,
-            (SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'holdings' AND column_name = 'shares') AS shares_default`
-  );
-  assert.deepEqual(after, { version: "0006", checks: 0, snapshot_nullable: "YES", shares_default: null }, "0006 적용 뒤");
+  beforePath = await legacySnapshot();
 }
 
 /** 조회 전부 — API GET, 화면 조회 함수, 서버 컴포넌트 props, 평가, 온보딩 */
@@ -381,27 +395,27 @@ async function runWrites(ids: Ids, mode: Mode) {
     date: "2026-11-01",
     items: [{ holdingId: z, quantity: 3, price: 10_000, cost: 30_015 }, { holdingId: a, quantity: 1, price: 1300, cost: 1300 }],
   })), 201);
-  await assertSynced("원화 매수", "holdings", "id = ANY($1::uuid[])", [[z, a]]);
-  await assertSynced("원화 매수 원가", "cost_basis", "holding_id = ANY($1::uuid[])", [[z, a]]);
+  await assertStale("원화 매수", "holdings", "id = ANY($1::uuid[])", [[z, a]]);
+  await assertStale("원화 매수 원가", "cost_basis", "holding_id = ANY($1::uuid[])", [[z, a]]);
   const buyRecordId = (responses["원화 매수"] as { recordId: string }).recordId;
-  await assertSynced("원화 매수 기록", "purchase_records", "id = $1", [buyRecordId]);
-  await assertSynced("원화 매수 항목", "purchase_items", "record_id = $1", [buyRecordId]);
+  await assertStale("원화 매수 기록", "purchase_records", "id = $1", [buyRecordId]);
+  await assertStale("원화 매수 항목", "purchase_items", "record_id = $1", [buyRecordId]);
   covered.add("원화 매수").add("원화 매수 원가");
 
   // 즉시 매수
   await dirty("즉시 매수", [["holdings", "id = $1", [a]], ["cost_basis", "holding_id = $1", [a]]]);
   responses["즉시 매수"] = await call("즉시 매수", tradesRoute.POST(post("/trades", { holdingId: a, action: "buy", quantity: 2, price: 1250, date: "2026-11-02" })), 200);
-  await assertSynced("즉시 매수", "holdings", "id = $1", [a]);
-  await assertSynced("즉시 매수 원가", "cost_basis", "holding_id = $1", [a]);
-  await assertSynced("즉시 매수 기록", "purchase_records", "user_id = $1 AND date = '2026-11-02'", [U1]);
+  await assertStale("즉시 매수", "holdings", "id = $1", [a]);
+  await assertStale("즉시 매수 원가", "cost_basis", "holding_id = $1", [a]);
+  await assertStale("즉시 매수 기록", "purchase_records", "user_id = $1 AND date = '2026-11-02'", [U1]);
   covered.add("즉시 매수");
 
   // 즉시 매도 — 판정·필터·차감, 원가 plan. 그리고 보유보다 많이 팔면 409(응답 shares)
   await dirty("즉시 매도", [["holdings", "id = $1", [b]], ["cost_basis", "holding_id = $1", [b]]]);
   responses["즉시 매도"] = await call("즉시 매도", tradesRoute.POST(post("/trades", { holdingId: b, action: "sell", quantity: 4, price: 700, date: "2026-11-03" })), 200);
-  await assertSynced("즉시 매도", "holdings", "id = $1", [b]);
-  await assertSynced("즉시 매도 원가", "cost_basis", "holding_id = $1", [b]);
-  await assertSynced("즉시 매도 행", "sell_items", "holding_id = $1 AND date = '2026-11-03'", [b]);
+  await assertStale("즉시 매도", "holdings", "id = $1", [b]);
+  await assertStale("즉시 매도 원가", "cost_basis", "holding_id = $1", [b]);
+  await assertStale("즉시 매도 행", "sell_items", "holding_id = $1 AND date = '2026-11-03'", [b]);
   await dirty("즉시 매도 409", [["holdings", "id = $1", [b]]]);
   responses["즉시 매도 409"] = await call("즉시 매도 409", tradesRoute.POST(post("/trades", { holdingId: b, action: "sell", quantity: 999, price: 700, date: "2026-11-03" })), 409);
   covered.add("즉시 매도");
@@ -416,14 +430,22 @@ async function runWrites(ids: Ids, mode: Mode) {
     purchaseDeleteRoute.DELETE(del(`/purchases/${ids.recordC}`), { params: Promise.resolve({ id: ids.recordC }) }),
     200
   );
-  await assertSynced("매수 삭제", "holdings", "id = $1", [c], ["shares"]);
-  await assertSynced("매수 삭제 원가", "cost_basis", "holding_id = $1", [c]);
+  await assertStale("매수 삭제", "holdings", "id = $1", [c]);
+  await assertStale("매수 삭제 원가", "cost_basis", "holding_id = $1", [c]);
   await dirty("매수 삭제 409", [["holdings", "id = $1", [b]], ["purchase_items", "record_id = $1", [ids.recordB]]]);
   responses["매수 삭제 409"] = await call(
     "매수 삭제 409",
     purchaseDeleteRoute.DELETE(del(`/purchases/${ids.recordB}`), { params: Promise.resolve({ id: ids.recordB }) }),
     409
   );
+  // 없는 기록은 404 — 구버전 앱(v9)은 이 문구를 그대로 보여 준다(4529e59 records.ts)
+  const missing = await call(
+    "매수 삭제 404",
+    purchaseDeleteRoute.DELETE(del(`/purchases/${MISSING_RECORD}`), { params: Promise.resolve({ id: MISSING_RECORD }) }),
+    404
+  );
+  assert.equal(missing.error, "매수 기록을 찾을 수 없습니다.");
+  responses["매수 삭제 404"] = missing;
   covered.add("매수 삭제");
 
   // 가져오기 — 매수 CTE(기존 종목 A 원가 충돌 누적, 새 종목 N 원가 INSERT), 날짜 두 개(total_value_after 누적), 매도, 배당
@@ -440,12 +462,12 @@ async function runWrites(ids: Ids, mode: Mode) {
     ["purchase_items", "holding_id = ANY($1::uuid[])", [[a, b]]], ["dividends", "holding_id = $1", [a]],
   ]);
   responses["가져오기"] = await call("가져오기", importRoute.POST(post("/import", { items })), 200);
-  await assertSynced("가져오기 매수", "holdings", "user_id = $1 AND code = ANY($2::text[])", [U1, ["A00001", "N00005", "B00002"]], ["shares"]);
-  await assertSynced("가져오기 매수 원가", "cost_basis", "holding_id IN (SELECT id FROM holdings WHERE user_id = $1 AND code = ANY($2::text[]))", [U1, ["A00001", "N00005", "B00002"]]);
-  await assertSynced("가져오기 기록", "purchase_records", "user_id = $1 AND date IN ('2026-11-04', '2026-11-05')", [U1]);
-  await assertSynced("가져오기 항목", "purchase_items", "record_id IN (SELECT id FROM purchase_records WHERE user_id = $1 AND date IN ('2026-11-04', '2026-11-05'))", [U1]);
-  await assertSynced("가져오기 매도", "sell_items", "user_id = $1 AND date = '2026-11-06'", [U1]);
-  await assertSynced("가져오기 배당", "dividends", "user_id = $1 AND date = '2026-11-07'", [U1]);
+  await assertStale("가져오기 매수", "holdings", "user_id = $1 AND code = ANY($2::text[])", [U1, ["A00001", "N00005", "B00002"]]);
+  await assertStale("가져오기 매수 원가", "cost_basis", "holding_id IN (SELECT id FROM holdings WHERE user_id = $1 AND code = ANY($2::text[]))", [U1, ["A00001", "N00005", "B00002"]]);
+  await assertStale("가져오기 기록", "purchase_records", "user_id = $1 AND date IN ('2026-11-04', '2026-11-05')", [U1]);
+  await assertStale("가져오기 항목", "purchase_items", "record_id IN (SELECT id FROM purchase_records WHERE user_id = $1 AND date IN ('2026-11-04', '2026-11-05'))", [U1]);
+  await assertStale("가져오기 매도", "sell_items", "user_id = $1 AND date = '2026-11-06'", [U1]);
+  await assertStale("가져오기 배당", "dividends", "user_id = $1 AND date = '2026-11-07'", [U1]);
   // 같은 파일을 다시 — 중복 판정(새 컬럼 비교)으로 모두 건너뛴다
   // 중복 판정의 비교 대상(앞에서 가져온 매수·매도·배당 행)이 오염된 채로 실행한다
   await dirty("가져오기 다시(중복)", [
@@ -461,14 +483,14 @@ async function runWrites(ids: Ids, mode: Mode) {
   // 평단만 수정 — 잠근 shares_dec × 평단, 옛 원가 컬럼은 L(e)
   await dirty("평단만 수정", [["holdings", "id = $1", [a]], ["cost_basis", "holding_id = $1", [a]]]);
   responses["평단만 수정"] = await call("평단만 수정", holdingsRoute.PATCH(patch("/holdings", { id: a, avg_price: 1111 })), 200);
-  await assertSynced("평단만 수정 원가", "cost_basis", "holding_id = $1", [a]);
+  await assertStale("평단만 수정 원가", "cost_basis", "holding_id = $1", [a]);
   covered.add("평단만 수정");
 
   // 수량 수정·보유 추가·자녀 추가(입력 상수)
   await dirty("수량 수정", [["holdings", "id = $1", [b]], ["cost_basis", "holding_id = $1", [b]]]);
   responses["수량 수정"] = await call("수량 수정", holdingsRoute.PATCH(patch("/holdings", { id: b, shares: 15, avg_price: 550 })), 200);
-  await assertSynced("수량 수정", "holdings", "id = $1", [b], ["shares"]);
-  await assertSynced("수량 수정 원가", "cost_basis", "holding_id = $1", [b]);
+  await assertStale("수량 수정", "holdings", "id = $1", [b]);
+  await assertStale("수량 수정 원가", "cost_basis", "holding_id = $1", [b]);
   await dirty("보유 추가", []);
   const e = await call(
     "보유 추가",
@@ -476,21 +498,21 @@ async function runWrites(ids: Ids, mode: Mode) {
     201
   );
   responses["보유 추가"] = e;
-  await assertSynced("보유 추가", "holdings", "id = $1", [e.id]);
-  await assertSynced("보유 추가 원가", "cost_basis", "holding_id = $1", [e.id]);
+  await assertStale("보유 추가", "holdings", "id = $1", [e.id]);
+  await assertStale("보유 추가 원가", "cost_basis", "holding_id = $1", [e.id]);
   await dirty("자녀 추가", [["child_holdings", "child_id = $1", [CHILD]]]);
   responses["자녀 추가"] = await call(
     "자녀 추가",
     childHoldingsRoute.POST(post(`/children/${CHILD}/holdings`, { code: "K00002", name: "자녀 종목 2", shares: 3, avgPrice: 1000, currentPrice: 1100 }), { params: Promise.resolve({ id: CHILD }) } as never),
     201
   );
-  await assertSynced("자녀 추가", "child_holdings", "child_id = $1 AND code = 'K00002'", [CHILD]);
+  await assertStale("자녀 추가", "child_holdings", "child_id = $1 AND code = 'K00002'", [CHILD]);
   covered.add("수량 수정").add("보유 추가").add("자녀 추가");
 
   // 현재가
   await dirty("현재가", [["holdings", "id = $1", [a]]]);
   responses["현재가"] = await call("현재가", holdingsRoute.PATCH(patch("/holdings", { id: a, current_price: 1350 })), 200);
-  await assertSynced("현재가", "holdings", "id = $1", [a], ["current_price"]);
+  await assertStale("현재가", "holdings", "id = $1", [a]);
   covered.add("현재가");
 
   // 자녀 수정 — 수량만 보내도 평단·현재가의 옛 컬럼이 L(새 값)으로 맞춰진다
@@ -500,59 +522,123 @@ async function runWrites(ids: Ids, mode: Mode) {
     childHoldingRoute.PATCH(patch(`/children/${CHILD}/holdings/${ids.k1}`, { shares: 7 }), { params: Promise.resolve({ id: CHILD, hid: ids.k1 }) } as never),
     200
   );
-  await assertSynced("자녀 수정", "child_holdings", "id = $1", [ids.k1]);
+  await assertStale("자녀 수정", "child_holdings", "id = $1", [ids.k1]);
   covered.add("자녀 수정");
 
   // 배당 PUT(PATCH) — 금액 수정, 날짜만 수정(금액은 그대로 L(amount_dec)), 세전·세후 PUT(세 값 / 메모만)
   await dirty("배당 PATCH 금액", [["dividends", "id = $1", [ids.d.d1]]]);
   responses["배당 PATCH 금액"] = await call("배당 PATCH 금액", dividendsRoute.PATCH(patch("/dividends", { id: ids.d.d1, amount: 1111 })), 200);
-  await assertSynced("배당 PATCH 금액", "dividends", "id = $1", [ids.d.d1]);
+  await assertStale("배당 PATCH 금액", "dividends", "id = $1", [ids.d.d1]);
   await dirty("배당 PATCH 날짜", [["dividends", "id = $1", [ids.d.d2]]]);
   responses["배당 PATCH 날짜"] = await call("배당 PATCH 날짜", dividendsRoute.PATCH(patch("/dividends", { id: ids.d.d2, date: "2026-10-16" })), 200);
-  await assertSynced("배당 PATCH 날짜", "dividends", "id = $1", [ids.d.d2]);
+  await assertStale("배당 PATCH 날짜", "dividends", "id = $1", [ids.d.d2]);
   await dirty("세전·세후 PATCH 세후", [["dividends", "id = $1", [ids.d.d3]]]);
   responses["세전·세후 PATCH 세후"] = await call("세전·세후 PATCH 세후", dividendsRoute.PATCH(patch("/dividends", { id: ids.d.d3, currency: "KRW", netAmount: "3333" })), 200);
-  await assertSynced("세전·세후 PATCH 세후", "dividends", "id = $1", [ids.d.d3]);
+  await assertStale("세전·세후 PATCH 세후", "dividends", "id = $1", [ids.d.d3]);
   await dirty("세전·세후 PATCH 메모", [["dividends", "id = $1", [ids.d.d4]]]);
   responses["세전·세후 PATCH 메모"] = await call("세전·세후 PATCH 메모", dividendsRoute.PATCH(patch("/dividends", { id: ids.d.d4, currency: "KRW", memo: "메모" })), 200);
-  await assertSynced("세전·세후 PATCH 메모", "dividends", "id = $1", [ids.d.d4]);
+  await assertStale("세전·세후 PATCH 메모", "dividends", "id = $1", [ids.d.d4]);
   covered.add("배당 PUT").add("세전·세후 PUT");
 
   // 배당 POST(덮어쓰기·추가)·batch·세전·세후 POST — 입력 상수
   await dirty("배당 POST 덮어쓰기", [["dividends", "id = $1", [ids.d.d5]]]);
   responses["배당 POST 덮어쓰기"] = await call("배당 POST 덮어쓰기", dividendsRoute.POST(post("/dividends", { holdingId: a, amount: 555, date: "2026-10-09" })), 201);
-  await assertSynced("배당 POST 덮어쓰기", "dividends", "id = $1", [(responses["배당 POST 덮어쓰기"] as { id: string }).id]);
+  await assertStale("배당 POST 덮어쓰기", "dividends", "id = $1", [(responses["배당 POST 덮어쓰기"] as { id: string }).id]);
   await dirty("배당 POST 추가", [["dividends", "holding_id = $1 AND date = '2026-10-09'", [a]]]);
   responses["배당 POST 추가"] = await call(
     "배당 POST 추가",
     dividendsRoute.POST(post("/dividends", { holdingId: a, amount: 556, date: "2026-10-09", mode: "add", requestKey: "contamination-add-1" })),
     201
   );
-  await assertSynced("배당 POST 추가", "dividends", "id = $1", [(responses["배당 POST 추가"] as { id: string }).id]);
+  await assertStale("배당 POST 추가", "dividends", "id = $1", [(responses["배당 POST 추가"] as { id: string }).id]);
   await dirty("배당 batch", [["dividends", "holding_id = $1", [b]]]);
   responses["배당 batch"] = await call("배당 batch", batchRoute.POST(post("/dividends/batch", { items: [{ holdingId: b, amount: 999, date: "2026-11-10", memo: "자동조회" }] })), 200);
-  await assertSynced("배당 batch", "dividends", "user_id = $1 AND date = '2026-11-10'", [U1]);
+  await assertStale("배당 batch", "dividends", "user_id = $1 AND date = '2026-11-10'", [U1]);
   await dirty("세전·세후 POST", [["dividends", "holding_id = $1", [b]]]);
   responses["세전·세후 POST"] = await call("세전·세후 POST", dividendsRoute.POST(post("/dividends", { holdingId: b, date: "2026-11-11", currency: "KRW", netAmount: "1234" })), 201);
-  await assertSynced("세전·세후 POST", "dividends", "user_id = $1 AND date = '2026-11-11'", [U1]);
+  await assertStale("세전·세후 POST", "dividends", "user_id = $1 AND date = '2026-11-11'", [U1]);
   covered.add("배당 POST·batch·가져오기 배당");
 
   // 스냅샷(수익률 요약이 오늘 스냅샷을 쓰고 지난 스냅샷을 읽는다)
   // 지난 스냅샷(수익률 계산이 읽는다)과 보유·원가가 오염된 채로 오늘 스냅샷을 쓴다
   await dirty("스냅샷", [["portfolio_value_snapshots", "user_id = $1", [U1]], ["holdings", "user_id = $1", [U1]], ["cost_basis", "user_id = $1", [U1]]]);
   responses["스냅샷·수익률"] = await returns.getPortfolioReturnSummary(U1, ACC);
-  await assertSynced("스냅샷", "portfolio_value_snapshots", "user_id = $1 AND snapshot_date = (SELECT MAX(snapshot_date) FROM portfolio_value_snapshots WHERE user_id = $1)", [U1]);
+  await assertStale("스냅샷", "portfolio_value_snapshots", "user_id = $1 AND snapshot_date = (SELECT MAX(snapshot_date) FROM portfolio_value_snapshots WHERE user_id = $1)", [U1]);
   covered.add("스냅샷");
 
   return { responses, covered };
 }
 
-/** 전체 초기화(danger) — 맨 마지막(기록·원가를 지운다). 원화 보유의 옛 수량은 0 */
+/** 전체 초기화(danger) — 맨 마지막(기록·원가를 지운다). 새 수량만 0 으로 맞추고 옛 수량은 그대로 둔다 */
 async function runDanger(mode: Mode) {
   await recontaminate(mode, "전체 초기화", [["holdings", "user_id = $1", [U1]]]);
   const response = await call("전체 초기화", dangerPurchasesRoute.DELETE(del("/danger/purchases")), 200);
-  await assertSynced("전체 초기화", "holdings", "user_id = $1", [U1], ["shares"]);
+  await assertStale("전체 초기화", "holdings", "user_id = $1", [U1]);
+  await assertLegacyUntouched("전체 초기화");
   return response;
+}
+
+/**
+ * v9 기대값 검사(§5-5) — 구버전 앱 v9(4529e59 mobile/src/api/records.ts 의 listPurchases·listDividends)와 같은 변환으로
+ * 목록 응답의 옛 필드를 읽어, DB *_dec 에서 계산한 기대값(원화 = ROUND_HALF_UP 정수, 외화 = Number(null) = 0 — 지금 계약)과
+ * 행마다 같은지 본다. 원화 행의 새 값이 0 이 아니면 v9 값도 0 이 아니어야 한다(0·null 로 조용히 바뀐 값이 없다).
+ * 돌려준 값은 옛 컬럼이 NULL 인 원화 행 수 — ⓑ 에서는 모든 원화 행이 그 상태여야 한다.
+ */
+async function assertV9Contract(label: string) {
+  const purchases = await call("v9 GET purchases", purchasesRoute.GET(get("/purchases?limit=100")), 200);
+  type Row = Record<string, unknown>;
+  const v9Records = ((purchases.records ?? []) as Row[]).map((row) => ({
+    id: row.id,
+    totalSpent: Number(row.total_spent),
+    items: ((row.purchase_items ?? []) as Row[]).map((item) => ({
+      id: item.id, quantity: Number(item.quantity), price: Number(item.price_at_purchase), cost: Number(item.cost),
+    })).sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1)),
+  }));
+  const dividendRows = (await (await dividendsRoute.GET(get("/dividends"))).json()) as Row[];
+  const v9Dividends = (Array.isArray(dividendRows) ? dividendRows : []).map((row) => ({ id: row.id, amount: Number(row.amount) }));
+
+  const krw = (dec: string, alias = "") =>
+    `CASE WHEN ${alias ? `${alias}.` : ""}currency_code = mc_legacy_currency_code() THEN ROUND(${alias ? `${alias}.` : ""}${dec})::bigint ELSE 0 END`;
+  const expectedRecords = await rowsOf(
+    `SELECT pr.id::text AS id, ${krw("total_spent_dec", "pr")} AS total,
+            COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'quantity', ${krw("quantity_dec", "pi")},
+                       'price', ${krw("price_dec", "pi")}, 'cost', ${krw("amount_dec", "pi")}) ORDER BY pi.id)
+                      FROM purchase_items pi WHERE pi.record_id = pr.id), '[]'::json) AS items
+     FROM purchase_records pr WHERE pr.user_id = $1 AND pr.account_id = $2`,
+    [U1, ACC]
+  );
+  const want = expectedRecords
+    .map((r) => ({
+      id: r.id,
+      totalSpent: Number(r.total),
+      items: (r.items as Row[]).map((i) => ({ id: i.id, quantity: Number(i.quantity), price: Number(i.price), cost: Number(i.cost) })),
+    }))
+    .sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1));
+  const got = [...v9Records].sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1));
+  assert.ok(want.length > 0, `${label}: 매수 기록이 없다`);
+  assert.deepEqual(got, want, `${label}: v9 매수 목록의 옛 필드가 *_dec 기대값과 다르다`);
+  const expectedDividends = await rowsOf(
+    `SELECT id::text AS id, ${krw("amount_dec")} AS amount FROM dividends WHERE user_id = $1 AND account_id = $2`,
+    [U1, ACC]
+  );
+  const wantDiv = expectedDividends.map((r) => ({ id: r.id, amount: Number(r.amount) })).sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1));
+  const gotDiv = [...v9Dividends].sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1));
+  assert.ok(wantDiv.length > 0, `${label}: 배당이 없다`);
+  assert.deepEqual(gotDiv, wantDiv, `${label}: v9 배당 목록의 amount 가 *_dec 기대값과 다르다`);
+  // 0·null·NaN 으로 조용히 바뀐 값이 없다 — 위 비교가 행마다 DB 기대값과 같음을 보였다. 원화 행은 모두 0 보다 큰 값이어야 한다
+  // (외화 행은 지금 계약대로 Number(null) = 0).
+  const krwIds = new Set((await rowsOf("SELECT id::text AS id FROM purchase_records WHERE user_id = $1 AND currency_code = mc_legacy_currency_code()", [U1])).map((r) => r.id));
+  assert.ok(got.filter((r) => krwIds.has(r.id)).every((r) => Number.isFinite(r.totalSpent) && r.totalSpent > 0), `${label}: 원화 매수 합계가 0·NaN`);
+  assert.ok(gotDiv.every((d) => Number.isFinite(d.amount) && d.amount > 0), `${label}: 0·NaN 배당`);
+  // 옛 컬럼이 NULL 인 원화 행(PR-3b 뒤 새로 생기는 행과 같은 상태) 수
+  const nulls = await one(
+    `SELECT (SELECT COUNT(*)::int FROM purchase_records WHERE user_id = $1 AND currency_code = mc_legacy_currency_code() AND total_spent IS NULL) AS records,
+            (SELECT COUNT(*)::int FROM purchase_items pi JOIN purchase_records pr ON pr.id = pi.record_id
+              WHERE pr.user_id = $1 AND pi.currency_code = mc_legacy_currency_code() AND pi.quantity IS NULL AND pi.cost IS NULL) AS items,
+            (SELECT COUNT(*)::int FROM dividends WHERE user_id = $1 AND currency_code = mc_legacy_currency_code() AND amount IS NULL) AS dividends`,
+    [U1]
+  );
+  return { records: Number(nulls.records), items: Number(nulls.items), dividends: Number(nulls.dividends), totalRecords: want.length, totalDividends: wantDiv.length };
 }
 
 /** §3-3 변환표의 행(경로) — 오염 테스트가 하나도 빠뜨리지 않는지 본다 */
@@ -573,17 +659,47 @@ type Run = {
   danger: unknown;
   decAfterDanger: unknown;
   readsAfterDanger: unknown;
+  /** v9 기대값 검사에서 옛 컬럼이 NULL 이던 원화 행 수(기준 실행은 섞인 상태, ⓑ 는 전부 NULL 인 상태의 검사) */
+  v9Nulls: Awaited<ReturnType<typeof assertV9Contract>>;
 };
 
 async function scenario(mode: Mode): Promise<Run> {
+  beforePath = null;
   await resetUser();
   const ids = await seed();
   const beforeReads = await readAll();
-  if (mode !== "clean") await contaminate(mode, "시드 직후 오염");
+  await contaminate(mode, "시드 직후 오염");
   const afterReads = await readAll();
   const { responses, covered } = await runWrites(ids, mode);
+  await assertLegacyUntouched("마지막 경로");
   const afterWrites = await readAll();
   const dec = await decState();
+  // v9 기대값: 쓰기 경로를 모두 지난 뒤(오염된 행 + 마지막 경로들이 만든 옛 컬럼 NULL 행이 섞인 상태)와, 원화 행 전부를 다시 mode 로
+  await assertV9Contract(`${mode} 쓰기 뒤`);
+  await contaminate(mode, "v9 검사 전 재오염");
+  const v9AfterRecontaminate = await assertV9Contract(`${mode} 재오염 뒤`);
+  let v9Mixed: Awaited<ReturnType<typeof assertV9Contract>> | null = null;
+  if (mode === "synced") {
+    // PR-3b 배포 뒤 운영과 같은 섞인 상태: 기존 행은 옛 = L(새), 배포 뒤 새로 생긴 행(여기서는 11월 4일 이후 기록·11월 7일 이후 배당)은 옛 NULL
+    await withUserTriggersOff(async () => {
+      await db.pool.query("UPDATE purchase_records SET total_spent = NULL WHERE user_id = $1 AND date >= '2026-11-04'", [U1]);
+      await db.pool.query(
+        "UPDATE purchase_items SET quantity = NULL, price_at_purchase = NULL, cost = NULL WHERE record_id IN (SELECT id FROM purchase_records WHERE user_id = $1 AND date >= '2026-11-04')",
+        [U1]
+      );
+      await db.pool.query("UPDATE dividends SET amount = NULL WHERE user_id = $1 AND date >= '2026-11-07'", [U1]);
+    });
+    v9Mixed = await assertV9Contract("synced 혼합(기존 행 L(새) + 새 행 NULL)");
+    await contaminate(mode, "혼합 뒤 되돌림");
+  }
+  if (mode === "null") {
+    assert.deepEqual(
+      [v9AfterRecontaminate.records, v9AfterRecontaminate.dividends],
+      [v9AfterRecontaminate.totalRecords, v9AfterRecontaminate.totalDividends],
+      "ⓑ: v9 검사 대상의 원화 행 옛 컬럼이 모두 NULL"
+    );
+  }
+  beforePath = await legacySnapshot();
   const danger = await runDanger(mode);
   covered.add("전체 초기화");
   const missing = PLAN_PATHS.filter((path) => !covered.has(path));
@@ -599,6 +715,7 @@ async function scenario(mode: Mode): Promise<Run> {
     danger: normalize(danger),
     decAfterDanger: normalize(await decState()),
     readsAfterDanger: normalize(await readAll()),
+    v9Nulls: v9Mixed ?? v9AfterRecontaminate,
   };
 }
 
@@ -627,34 +744,40 @@ function assertSameAsClean(run: Run, clean: Run, label: string) {
 
 let clean: Run | null = null;
 
-test("동기화 트리거·함수가 없다(0005)", { skip }, async () => {
-  const { triggers, functions } = await one(
+test("동기화 트리거·함수가 없고(0005) 실제 0006 이 적용돼 있다(CHECK 0개·DEFAULT 없음·스냅샷 NULL 허용)", { skip }, async () => {
+  const state = await one(
     `SELECT (SELECT COUNT(*)::int FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%') AS triggers,
-            (SELECT COUNT(*)::int FROM pg_proc WHERE proname LIKE 'mc_sync_%_legacy') AS functions`
+            (SELECT COUNT(*)::int FROM pg_proc WHERE proname LIKE 'mc_sync_%_legacy') AS functions,
+            (SELECT max(version) FROM schema_migrations) AS version,
+            (SELECT COUNT(*)::int FROM pg_constraint WHERE conname LIKE '%\\_legacy\\_values\\_present') AS checks,
+            (SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'portfolio_value_snapshots' AND column_name = 'total_value') AS snapshot_nullable,
+            (SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'holdings' AND column_name = 'shares') AS shares_default`
   );
-  assert.deepEqual({ triggers, functions }, { triggers: 0, functions: 0 });
+  assert.deepEqual(state, { triggers: 0, functions: 0, version: "0006", checks: 0, snapshot_nullable: "YES", shares_default: null });
 });
 
-test("기준: 오염 없는 실행 — 쓰기 경로마다 옛 컬럼 = L(새 값)", { skip }, async () => {
-  clean = await scenario("clean");
+test("기준 \"synced\": 원화 행 옛 컬럼 = L(새 값)(PR-1 시절 행) — 쓰기 경로마다 옛 컬럼은 직전 값 그대로, 새 행은 NULL", { skip }, async () => {
+  clean = await scenario("synced");
   // 시드 응답이 실제 값을 담고 있는지(빈 비교가 아닌지)
   const holdings = (clean.before as Record<string, unknown>)["GET /api/holdings"] as Record<string, unknown>[];
   assert.ok(holdings.some((h) => h.code === "A00001" && h.shares === 10 && h.current_price === 1200));
   const purchases = (clean.afterWrites as Record<string, { records: Record<string, unknown>[] }>)["GET /api/purchases"].records;
   assert.ok(purchases.some((r) => r.total_spent === 31_315), "원화 매수 기록 total_spent(30015 + 1300)");
+  // 섞인 상태(기존 행 L(새) + 새 행 NULL)로 v9 검사를 했다 — 두 종류가 모두 있었다
+  const m = clean.v9Nulls;
+  assert.ok(m.records > 0 && m.records < m.totalRecords, `옛 total_spent NULL 기록과 아닌 기록이 섞여 있었다: ${JSON.stringify(m)}`);
+  assert.ok(m.items > 0 && m.dividends > 0 && m.dividends < m.totalDividends, `옛 값 NULL 항목·배당이 섞여 있었다: ${JSON.stringify(m)}`);
 });
 
-test("ⓐ 틀린 비NULL(0003 제약 유지, 옛 = L(새)*7+13, 경로마다 재오염): 조회·쓰기 결과가 오염 없는 실행과 같고 옛 컬럼은 L(새 값)으로 돌아온다", { skip }, async () => {
+test("ⓐ 틀린 비NULL(옛 = L(새)*7+13, 경로마다 재오염): 조회·쓰기 결과가 기준 실행과 같고 옛 컬럼은 오염된 값 그대로", { skip }, async () => {
   assert.ok(clean, "기준 실행이 먼저 돌아야 한다");
-  const { n } = await one("SELECT COUNT(*)::int AS n FROM pg_constraint WHERE conname LIKE '%\\_legacy\\_values\\_present'");
-  assert.equal(n, 7, "0003 CHECK 7개가 그대로 있다");
   const run = await scenario("wrong");
   assertSameAsClean(run, clean!, "ⓐ");
 });
 
-test("ⓑ NULL(실제 0006 적용, 옛 = NULL, 경로마다 재오염): 조회·쓰기 결과가 오염 없는 실행과 같고 옛 컬럼은 L(새 값)으로 돌아온다", { skip }, async () => {
+test("ⓑ NULL(옛 = NULL — PR-3b 뒤 새 행과 같은 상태, 경로마다 재오염): 조회·쓰기 결과가 기준 실행과 같고 옛 컬럼은 NULL 그대로", { skip }, async () => {
   assert.ok(clean, "기준 실행이 먼저 돌아야 한다");
-  await applyMigration0006();
   const run = await scenario("null");
   assertSameAsClean(run, clean!, "ⓑ");
+  assert.ok(run.v9Nulls.records > 0 && run.v9Nulls.items > 0 && run.v9Nulls.dividends > 0, "옛 컬럼 NULL 원화 행으로 v9 검사를 했다");
 });

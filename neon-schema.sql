@@ -128,17 +128,16 @@ CREATE TABLE public.child_holdings (
     user_id uuid NOT NULL,
     code text NOT NULL,
     name text NOT NULL,
-    shares integer DEFAULT 0,
-    avg_price integer DEFAULT 0,
-    current_price integer DEFAULT 0,
+    shares integer,
+    avg_price integer,
+    current_price integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     instrument_id uuid,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
     shares_dec numeric(24,8) NOT NULL,
     avg_price_dec numeric(20,6) NOT NULL,
-    current_price_dec numeric(20,6) NOT NULL,
-    CONSTRAINT child_holdings_legacy_values_present CHECK (((currency_code IS DISTINCT FROM public.mc_legacy_currency_code()) OR ((shares IS NOT NULL) AND (avg_price IS NOT NULL) AND (current_price IS NOT NULL))))
+    current_price_dec numeric(20,6) NOT NULL
 );
 
 --
@@ -161,8 +160,8 @@ CREATE TABLE public.cost_basis (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     holding_id uuid NOT NULL,
-    total_cost integer DEFAULT 0,
-    total_shares integer DEFAULT 0,
+    total_cost integer,
+    total_shares integer,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     account_id uuid,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
@@ -170,7 +169,6 @@ CREATE TABLE public.cost_basis (
     total_shares_dec numeric(24,8) NOT NULL,
     total_settled_krw numeric(20,0),
     total_cost_at_trade_fx_krw numeric(20,0),
-    CONSTRAINT cost_basis_legacy_values_present CHECK (((currency_code IS DISTINCT FROM public.mc_legacy_currency_code()) OR ((total_cost IS NOT NULL) AND (total_shares IS NOT NULL)))),
     CONSTRAINT cost_basis_total_settled_krw_check CHECK (((total_settled_krw IS NULL) OR (total_settled_krw >= (0)::numeric)))
 );
 
@@ -232,7 +230,6 @@ CREATE TABLE public.dividends (
     source_key text,
     CONSTRAINT dividends_amount_basis_check CHECK ((amount_basis = ANY (ARRAY['gross'::text, 'net'::text, 'unknown'::text]))),
     CONSTRAINT dividends_gross_amount_check CHECK (((gross_amount IS NULL) OR (gross_amount >= (0)::numeric))),
-    CONSTRAINT dividends_legacy_values_present CHECK (((currency_code IS DISTINCT FROM public.mc_legacy_currency_code()) OR (amount IS NOT NULL))),
     CONSTRAINT dividends_net_amount_check CHECK (((net_amount IS NULL) OR (net_amount >= (0)::numeric))),
     CONSTRAINT dividends_net_amount_consistency CHECK (((gross_amount IS NULL) OR (withholding_tax IS NULL) OR (net_amount IS NULL) OR ((gross_amount - withholding_tax) = net_amount))),
     CONSTRAINT dividends_pay_fx_rate_check CHECK (((pay_fx_rate IS NULL) OR (pay_fx_rate > (0)::numeric))),
@@ -279,8 +276,8 @@ CREATE TABLE public.holdings (
     name text NOT NULL,
     category text NOT NULL,
     sub_category text NOT NULL,
-    current_price integer DEFAULT 0,
-    shares integer DEFAULT 0,
+    current_price integer,
+    shares integer,
     target_pct numeric(5,2) DEFAULT 0 NOT NULL,
     expense_ratio numeric(5,3) DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -289,8 +286,7 @@ CREATE TABLE public.holdings (
     instrument_id uuid,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
     shares_dec numeric(24,8) NOT NULL,
-    current_price_dec numeric(20,6) NOT NULL,
-    CONSTRAINT holdings_legacy_values_present CHECK (((currency_code IS DISTINCT FROM public.mc_legacy_currency_code()) OR ((shares IS NOT NULL) AND (current_price IS NOT NULL))))
+    current_price_dec numeric(20,6) NOT NULL
 );
 
 --
@@ -405,8 +401,8 @@ CREATE TABLE public.portfolio_value_snapshots (
     user_id uuid NOT NULL,
     account_id uuid NOT NULL,
     snapshot_date date NOT NULL,
-    total_value numeric DEFAULT 0 NOT NULL,
-    total_cost numeric DEFAULT 0 NOT NULL,
+    total_value numeric,
+    total_cost numeric,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
@@ -460,7 +456,6 @@ CREATE TABLE public.purchase_items (
     CONSTRAINT purchase_items_fee_check CHECK (((fee IS NULL) OR (fee >= (0)::numeric))),
     CONSTRAINT purchase_items_fx_rate_check CHECK (((fx_rate IS NULL) OR (fx_rate > (0)::numeric))),
     CONSTRAINT purchase_items_fx_source_check CHECK (((fx_source IS NULL) OR (fx_source ~ '^[a-z][a-z0-9_.:-]{0,63}$'::text))),
-    CONSTRAINT purchase_items_legacy_values_present CHECK (((currency_code IS DISTINCT FROM public.mc_legacy_currency_code()) OR ((quantity IS NOT NULL) AND (price_at_purchase IS NOT NULL) AND (cost IS NOT NULL)))),
     CONSTRAINT purchase_items_settled_krw_check CHECK (((settled_krw IS NULL) OR (settled_krw >= (0)::numeric)))
 );
 
@@ -472,14 +467,13 @@ CREATE TABLE public.purchase_records (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     date date DEFAULT CURRENT_DATE NOT NULL,
-    total_spent integer DEFAULT 0,
+    total_spent integer,
     total_value_after bigint DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     account_id uuid,
     currency_code text DEFAULT public.mc_legacy_currency_code() NOT NULL,
     total_spent_dec numeric(20,4) NOT NULL,
-    fx_missing boolean,
-    CONSTRAINT purchase_records_legacy_values_present CHECK (((currency_code IS DISTINCT FROM public.mc_legacy_currency_code()) OR (total_spent IS NOT NULL)))
+    fx_missing boolean
 );
 
 --
@@ -526,7 +520,6 @@ CREATE TABLE public.sell_items (
     CONSTRAINT sell_items_fee_check CHECK (((fee IS NULL) OR (fee >= (0)::numeric))),
     CONSTRAINT sell_items_fx_rate_check CHECK (((fx_rate IS NULL) OR (fx_rate > (0)::numeric))),
     CONSTRAINT sell_items_fx_source_check CHECK (((fx_source IS NULL) OR (fx_source ~ '^[a-z][a-z0-9_.:-]{0,63}$'::text))),
-    CONSTRAINT sell_items_legacy_values_present CHECK (((currency_code IS DISTINCT FROM public.mc_legacy_currency_code()) OR ((quantity IS NOT NULL) AND (price IS NOT NULL)))),
     CONSTRAINT sell_items_settled_krw_check CHECK (((settled_krw IS NULL) OR (settled_krw >= (0)::numeric))),
     CONSTRAINT sell_items_tax_check CHECK (((tax IS NULL) OR (tax >= (0)::numeric)))
 );
@@ -1510,6 +1503,7 @@ INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VA
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0003', 'legacy_columns_nullable', '3d2ac9f0d3b344b2cadc91f7aee27fa4975458f142c5f56b519266b353b36f5a', '597d61fe5369d8f124b43082a009e141b4b38c07fcbb68e409e64c52cc13a026') ON CONFLICT DO NOTHING;
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0004', 'trade_fx_cost_and_value_fx_missing', 'd7b30142d98a4744ffaa8f2f457a65138d2ae5a5bd7431a5ba627ba838d7a82b', '0a7f10f1846d8e89c5b8568a3252c4e625c6607d271ae006d25e9cdde7122c94') ON CONFLICT DO NOTHING;
 INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0005', 'drop_legacy_sync_triggers', '7d0feb5c0cabf5579139873d686df8a38f771ff38328a129895ee0cdbd8575fd', 'b557ea95a26df7bc86efb5ba260aec9a2f0096050609f1ea4b5edc3da4ca1712') ON CONFLICT DO NOTHING;
+INSERT INTO public.schema_migrations (version, name, checksum, down_checksum) VALUES ('0006', 'legacy_columns_unmaintained', '46091528ff6f089cee1686e8109d06bfa39389a434dcf49f7240e62602b2e8f3', '8d0e15fcdb7659395d2559e35d7fdec71967f9a30847ac64c16db887f7f24dfc') ON CONFLICT DO NOTHING;
 
 -- pg_dump 머리의 세션 설정(search_path 등)을 되돌린다 — 같은 연결로 이어서 쿼리하는 경우를 위해.
 RESET ALL;

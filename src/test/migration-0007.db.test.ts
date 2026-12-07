@@ -14,6 +14,7 @@
 //   - 기준 함수 public.update_updated_at() 가 없으면 아는 이름의 트리거도 모르는 트리거로 본다(NULL 비교로 빠지지 않는다)
 //   - public 한정: search_path 앞쪽 스키마의 같은 이름 mc_legacy_currency_code() 를 쓰지 않는다
 //   - public 한정: 실행기 이력도 public.schema_migrations 에만 남는다(앞쪽 스키마에 이력 표를 만들지 않고, public 전체 이력·체크섬이 맞다)
+//     앞쪽 스키마에 같은 이름의 빈 이력 표가 이미 있어도 실행기는 public 이력만 읽고·쓰고·지운다(앞쪽 표는 0행 그대로)
 //   - 오염 뒤 되돌리기(계획 §5-3 을 DB 안에서): 0007 적용 → 이 PR 코드(API 라우트·스냅샷)로 값을 바꾸는 쓰기 → 0007 down → 0006 down →
 //     0005 down 뒤 원화 옛 = ROUND(새) 불일치 0, 외화 옛 값 NULL, 스냅샷 옛 값은 0자리 표기, CHECK 7·트리거 8·함수 8, 옛 컬럼
 //     DEFAULT·NOT NULL·타입·CHECK 식이 0004 정의와 같고(물리적 컬럼 순서만 다르다), down 동안 updated_at 이 바뀌지 않는다
@@ -566,6 +567,38 @@ test("public 한정: search_path 앞쪽 스키마에 같은 이름의 표가 있
     await q("RESET search_path");
     await q("DROP SCHEMA shadow0007 CASCADE");
   }
+  assert.deepEqual(await definitions(), def0006);
+});
+
+test("public 한정: search_path 앞쪽 스키마에 같은 이름의 이력 표가 이미 있어도 실행기는 public 이력만 읽고·쓰고·지운다", { skip }, async () => {
+  // 앞쪽 스키마에 빈 schema_migrations 가 있으면 CREATE 를 public 으로 한정해도, 읽기·INSERT·DELETE 를 한정하지 않으면 그 빈 표를
+  // 쓴다(읽기: 아무것도 적용 안 된 것으로 봄, INSERT: 0007 이력이 그곳에, DELETE: public 의 0007 이력이 남음).
+  assert.equal(await lastVersion(), "0006");
+  const before = await publicHistory();
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  await q("CREATE SCHEMA shadow0007h");
+  await q("CREATE TABLE shadow0007h.schema_migrations (LIKE public.schema_migrations INCLUDING ALL)");
+  const shadowRows = async () => Number((await one("SELECT COUNT(*)::int AS n FROM shadow0007h.schema_migrations")).n);
+  await q("SET search_path = shadow0007h, public");
+  try {
+    assert.equal(String((await one("SELECT relnamespace::regnamespace::text AS r FROM pg_class WHERE oid = to_regclass('schema_migrations')")).r), "shadow0007h", "이름만 쓰면 앞쪽 이력 표를 가리킨다");
+    await migrateUp(client, { log: silent });
+    assert.deepEqual(
+      await publicHistory(),
+      [...before, { version: "0007", name: "drop_legacy_amount_columns", checksum: sha(UP), down_checksum: sha(DOWN) }],
+      "up 뒤 public 이력 = 0001~0006 + 0007"
+    );
+    assert.equal(await shadowRows(), 0, "up 뒤 앞쪽 이력 표는 여전히 0행");
+    assert.equal(await legacyColumnState(client), "dropped");
+    await migrateDown(client, "0007", { log: silent });
+    assert.deepEqual(await publicHistory(), before, "down 뒤 public 이력 = 0001~0006");
+    assert.equal(await shadowRows(), 0, "down 뒤 앞쪽 이력 표는 여전히 0행");
+    assert.equal(await legacyColumnState(client), "present");
+  } finally {
+    await q("RESET search_path");
+    await q("DROP SCHEMA shadow0007h CASCADE");
+  }
+  assert.equal(await lastVersion(), "0006");
   assert.deepEqual(await definitions(), def0006);
 });
 

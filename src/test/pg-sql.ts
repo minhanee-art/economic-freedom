@@ -108,10 +108,11 @@ export async function createPgTestDb(connectionString: string): Promise<PgTestDb
  * 예전에는 neon-schema.sql(0001~ 본문을 이어 붙인 파일)을 그대로 적용했는데, 이력이 남지 않고 뒤 마이그레이션이
  * 컬럼·제약을 지우면 앞 본문의 사전 검사가 깨져 이 방식으로 바꿨다. neon-schema.sql 은 이제 이 절차의 생성물이다.
  */
-export async function applyTestSchema(pool: PgTestPool): Promise<void> {
+export async function applyTestSchema(pool: PgTestPool, { to }: { to?: string } = {}): Promise<void> {
   const client = await pool.connect();
   try {
-    await bootstrapSchema(client, { to: testSchemaTarget() });
+    // to 를 주면 그 버전에 고정한다(옛 컬럼이 있어야 하는 테스트). 아니면 TEST_SCHEMA_TO, 그것도 없으면 마지막 버전까지.
+    await bootstrapSchema(client, { to: to ?? testSchemaTarget() });
   } finally {
     client.release();
   }

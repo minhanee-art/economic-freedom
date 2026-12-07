@@ -2,6 +2,7 @@
 //   node state.mjs dec  <OUT>   새 컬럼(*_dec) 전부 — 행 id·시각 없이 값만, 정렬해서(두 코드의 쓰기 결과 비교용)
 //   node state.mjs legacy <OUT> 옛 컬럼 상태 요약 — 원화 행 옛 ≠ ROUND(새) 수, 원화 행 옛 NULL 수, 외화 행 옛 값 있음 수,
 //                               0003 CHECK 수, 마지막 마이그레이션
+//   node state.mjs a34 <OUT>    계획 부록 A-3(원화 *_dec 소수)·A-4(int4 범위 밖, 스냅샷 2^53 초과) 행 수
 import { writeFileSync } from "node:fs";
 import pg from "pg";
 
@@ -59,8 +60,27 @@ if (mode === "dec") {
   Object.assign(result, meta);
   const sum = (key) => Object.values(result.tables).reduce((n, t) => n + t[key], 0);
   result.total = { krw_rows: sum("krw_rows"), krw_mismatch: sum("krw_mismatch"), krw_null: sum("krw_null"), foreign_not_null: sum("foreign_not_null") };
+} else if (mode === "a34") {
+  // 계획 부록 A-3(원화 *_dec 소수)·A-4(원화 int4 범위 밖, 스냅샷 2^53 초과) — 0006 down 사전 검사가 보는 것과 같다
+  const krw = "WHERE currency_code = mc_legacy_currency_code()";
+  const frac = (cols) => cols.map((c) => `${c} <> trunc(${c})`).join(" OR ");
+  const big = (cols, limit = 2147483647) => cols.map((c) => `abs(${c}) > ${limit}`).join(" OR ");
+  const decs = Object.fromEntries(Object.entries(LEGACY).map(([t, pairs]) => [t, pairs.map(([, dec]) => dec)]));
+  result = { a3: {}, a4: {} };
+  for (const [table, cols] of Object.entries(decs)) {
+    const where = table === "portfolio_value_snapshots" ? "" : krw;
+    const [row] = await q(`SELECT COUNT(*) FILTER (WHERE ${frac(cols)})::int AS a3,
+                                  COUNT(*) FILTER (WHERE ${table === "portfolio_value_snapshots" ? big(cols, 9007199254740991) : big(cols)})::int AS a4
+                           FROM ${table} ${where}`);
+    result.a3[table] = row.a3;
+    result.a4[table] = row.a4;
+  }
+  result.total = {
+    a3: Object.values(result.a3).reduce((n, v) => n + v, 0),
+    a4: Object.values(result.a4).reduce((n, v) => n + v, 0),
+  };
 } else {
-  console.error("사용법: node state.mjs dec|legacy <OUT>");
+  console.error("사용법: node state.mjs dec|legacy|a34 <OUT>");
   process.exit(2);
 }
 await client.end();

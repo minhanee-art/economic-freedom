@@ -103,28 +103,28 @@ async function seedUser(userId: string, email: string, passwordHash: string | nu
     INSERT INTO portfolio_accounts (user_id, name, telegram_chat_id) VALUES (${userId}, ${"내 계좌"}, ${"12345"}) RETURNING id
   `;
   const [holding] = await db.sql`
-    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares, shares_dec, current_price_dec)
-    VALUES (${userId}, ${acc.id}, ${"069500"}, ${"KODEX 200"}, ${"국내주식"}, ${"국내ETF"}, ${10}, ${10}, ${0}) RETURNING id
+    INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, shares_dec, current_price_dec)
+    VALUES (${userId}, ${acc.id}, ${"069500"}, ${"KODEX 200"}, ${"국내주식"}, ${"국내ETF"}, ${10}, ${0}) RETURNING id
   `;
   await db.sql`
-    INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares, total_cost_dec, total_shares_dec)
-    VALUES (${userId}, ${acc.id}, ${holding.id}, ${100000}, ${10}, ${100000}, ${10})
+    INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost_dec, total_shares_dec)
+    VALUES (${userId}, ${acc.id}, ${holding.id}, ${100000}, ${10})
   `;
   const [record] = await db.sql`
-    INSERT INTO purchase_records (user_id, account_id, total_spent, total_spent_dec) VALUES (${userId}, ${acc.id}, ${100000}, ${100000}) RETURNING id
+    INSERT INTO purchase_records (user_id, account_id, total_spent_dec) VALUES (${userId}, ${acc.id}, ${100000}) RETURNING id
   `;
   await db.sql`
-    INSERT INTO purchase_items (record_id, holding_id, code, name, quantity, price_at_purchase, cost, quantity_dec, price_dec, amount_dec)
-    VALUES (${record.id}, ${holding.id}, ${"069500"}, ${"KODEX 200"}, ${10}, ${10000}, ${100000}, ${10}, ${10000}, ${100000})
+    INSERT INTO purchase_items (record_id, holding_id, code, name, quantity_dec, price_dec, amount_dec)
+    VALUES (${record.id}, ${holding.id}, ${"069500"}, ${"KODEX 200"}, ${10}, ${10000}, ${100000})
   `;
-  await db.sql`INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec) VALUES (${userId}, ${acc.id}, ${holding.id}, ${500}, ${500})`;
+  await db.sql`INSERT INTO dividends (user_id, account_id, holding_id, amount_dec) VALUES (${userId}, ${acc.id}, ${holding.id}, ${500})`;
   await db.sql`INSERT INTO watchlist (user_id, account_id, name) VALUES (${userId}, ${acc.id}, ${`관심${n}`})`;
   await db.sql`INSERT INTO dividend_calendar (user_id, account_id, date, stock, type) VALUES (${userId}, ${acc.id}, ${"2026-12-01"}, ${"KODEX 200"}, ${"지급"})`;
-  await db.sql`INSERT INTO sell_items (user_id, account_id, holding_id, code, name, quantity, price, date, quantity_dec, price_dec) VALUES (${userId}, ${acc.id}, ${holding.id}, ${"069500"}, ${"KODEX 200"}, ${1}, ${10000}, ${"2026-11-01"}, ${1}, ${10000})`;
+  await db.sql`INSERT INTO sell_items (user_id, account_id, holding_id, code, name, date, quantity_dec, price_dec) VALUES (${userId}, ${acc.id}, ${holding.id}, ${"069500"}, ${"KODEX 200"}, ${"2026-11-01"}, ${1}, ${10000})`;
   const [child] = await db.sql`INSERT INTO children (user_id, name, birth_date) VALUES (${userId}, ${"자녀"}, ${"2020-01-01"}) RETURNING id`;
   await db.sql`INSERT INTO child_gifts (child_id, user_id, date, amount) VALUES (${child.id}, ${userId}, ${"2026-01-01"}, ${1000000})`;
-  await db.sql`INSERT INTO child_holdings (child_id, user_id, code, name, shares, shares_dec, avg_price_dec, current_price_dec) VALUES (${child.id}, ${userId}, ${"069500"}, ${"KODEX 200"}, ${3}, ${3}, ${0}, ${0})`;
-  const [snapshot] = await db.sql`INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost, total_value_dec, total_cost_dec) VALUES (${userId}, ${acc.id}, ${"2026-11-25"}, ${110000}, ${100000}, ${110000}, ${100000}) RETURNING id`;
+  await db.sql`INSERT INTO child_holdings (child_id, user_id, code, name, shares_dec, avg_price_dec, current_price_dec) VALUES (${child.id}, ${userId}, ${"069500"}, ${"KODEX 200"}, ${3}, ${0}, ${0})`;
+  const [snapshot] = await db.sql`INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value_dec, total_cost_dec) VALUES (${userId}, ${acc.id}, ${"2026-11-25"}, ${110000}, ${100000}) RETURNING id`;
   const [fx] = await db.sql`
     INSERT INTO fx_rates (base_currency, quote_currency, rate, rate_kind, source, rate_date)
     VALUES (${"USD"}, ${"KRW"}, ${"1324.4"}, ${"base_rate"}, ${`test_${n}`}, ${"2026-11-25"}) RETURNING id

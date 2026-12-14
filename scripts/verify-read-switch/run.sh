@@ -44,7 +44,8 @@ docker exec "$CONTAINER" pg_restore --no-owner --no-acl -U postgres -d equiv /tm
 docker exec "$CONTAINER" rm -f /tmp/restore.dump
 
 export EQUIV_DB_URL="postgres://postgres:${PASS}@127.0.0.1:${PORT}/equiv"
-node "$ROOT/scripts/migrate.mjs" up --database-url-env EQUIV_DB_URL | tail -3
+# 기준 코드(BASE_REF, PR-1 시절)는 옛 INTEGER 컬럼을 읽고 쓴다 — 0007(옛 컬럼 삭제) 전 0006 까지만 올린다(MIGRATE_TO 로 바꿀 수 있다).
+node "$ROOT/scripts/migrate.mjs" up --to "${MIGRATE_TO:-0006}" --database-url-env EQUIV_DB_URL | tail -3
 docker exec "$CONTAINER" psql -U postgres -d equiv -Atc \
   "SELECT 'users=' || (SELECT count(*) FROM users) || ' accounts=' || (SELECT count(*) FROM portfolio_accounts)
           || ' holdings=' || (SELECT count(*) FROM holdings) || ' dividends=' || (SELECT count(*) FROM dividends)

@@ -67,21 +67,13 @@ const PERIODS: { key: ReturnPeriodKey; label: string; days: number }[] = [
 
 let schemaReady: Promise<void> | null = null;
 
+/**
+ * 스냅샷 조회 인덱스를 보장한다. 표 portfolio_value_snapshots 는 scripts/schema/base.sql + 마이그레이션이 만든다
+ * (0001 이 total_*_dec·currency_code·fx_missing 을 더했고 0007 이 옛 total_value·total_cost 를 지웠다). 예전의 런타임
+ * CREATE TABLE(옛 컬럼 NOT NULL, *_dec 없음)은 어느 마이그레이션 상태와도 맞지 않는 표를 만들어 지웠다.
+ */
 export async function ensurePortfolioReturnSchema(): Promise<void> {
   schemaReady ??= (async () => {
-    await sql`
-      CREATE TABLE IF NOT EXISTS portfolio_value_snapshots (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        account_id UUID NOT NULL REFERENCES portfolio_accounts(id) ON DELETE CASCADE,
-        snapshot_date DATE NOT NULL,
-        total_value NUMERIC NOT NULL DEFAULT 0,
-        total_cost NUMERIC NOT NULL DEFAULT 0,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        UNIQUE (user_id, account_id, snapshot_date)
-      )
-    `;
     await sql`
       CREATE INDEX IF NOT EXISTS idx_portfolio_value_snapshots_lookup
       ON portfolio_value_snapshots(user_id, account_id, snapshot_date DESC)

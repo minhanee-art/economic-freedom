@@ -98,43 +98,43 @@ beforeEach(async () => {
 
   // 원화: 10주 × 10,000원, 원가 90,000원 (앱의 이중 기록처럼 옛·새 컬럼에 같은 값 — 0005 뒤에는 동기화 트리거가 없다)
   [{ id: krwHolding }] = (await q(
-    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct,
+    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, target_pct,
                            current_price_dec, shares_dec)
-     VALUES ($1, $2, '069500', 'KODEX 200', '주식', '국장', 10000, 10, 50, 10000, 10) RETURNING id`, [U1, ACC]
+     VALUES ($1, $2, '069500', 'KODEX 200', '주식', '국장', 50, 10000, 10) RETURNING id`, [U1, ACC]
   )) as { id: string }[];
   await q(
-    "INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares, total_cost_dec, total_shares_dec) VALUES ($1, $2, $3, 90000, 10, 90000, 10)",
+    "INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost_dec, total_shares_dec) VALUES ($1, $2, $3, 90000, 10)",
     [U1, ACC, krwHolding]
   );
   // USD: 2.5주 × $120.25, 원가 $250, 결제액 320,000원(수수료 포함), 거래 당시 환율 원가 317,000원
   [{ id: usdHolding }] = (await q(
-    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, target_pct,
+    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, target_pct,
                            currency_code, current_price_dec, shares_dec)
-     VALUES ($1, $2, 'SCHD', 'Schwab', '주식', '배당', 0, 0, 50, 'USD', 120.25, 2.5) RETURNING id`, [U1, ACC]
+     VALUES ($1, $2, 'SCHD', 'Schwab', '주식', '배당', 50, 'USD', 120.25, 2.5) RETURNING id`, [U1, ACC]
   )) as { id: string }[];
   await q(
-    `INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares, currency_code, total_cost_dec, total_shares_dec,
+    `INSERT INTO cost_basis (user_id, account_id, holding_id, currency_code, total_cost_dec, total_shares_dec,
                              total_settled_krw, total_cost_at_trade_fx_krw)
-     VALUES ($1, $2, $3, 0, 0, 'USD', 250, 2.5, 320000, 317000)`, [U1, ACC, usdHolding]
+     VALUES ($1, $2, $3, 'USD', 250, 2.5, 320000, 317000)`, [U1, ACC, usdHolding]
   );
   // 다른 계좌의 USD: 1주 × $100, 원가 $90, 결제액 모름
   [{ id: usdNoSettled }] = (await q(
-    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, current_price, shares, currency_code, current_price_dec, shares_dec)
-     VALUES ($1, $2, 'VOO', 'Vanguard', '주식', '미국', 0, 0, 'USD', 100, 1) RETURNING id`, [U1, ACC2]
+    `INSERT INTO holdings (user_id, account_id, code, name, category, sub_category, currency_code, current_price_dec, shares_dec)
+     VALUES ($1, $2, 'VOO', 'Vanguard', '주식', '미국', 'USD', 100, 1) RETURNING id`, [U1, ACC2]
   )) as { id: string }[];
   await q(
-    `INSERT INTO cost_basis (user_id, account_id, holding_id, total_cost, total_shares, currency_code, total_cost_dec, total_shares_dec)
-     VALUES ($1, $2, $3, 0, 0, 'USD', 90, 1)`, [U1, ACC2, usdNoSettled]
+    `INSERT INTO cost_basis (user_id, account_id, holding_id, currency_code, total_cost_dec, total_shares_dec)
+     VALUES ($1, $2, $3, 'USD', 90, 1)`, [U1, ACC2, usdNoSettled]
   );
   // 배당: 원화 5,000원 / USD $10 지급일 환율 1290.5 / USD $3 환율 정보 없음(현재 환율로 환산)
-  await q("INSERT INTO dividends (user_id, account_id, holding_id, amount, amount_dec, date) VALUES ($1, $2, $3, 5000, 5000, CURRENT_DATE - 10)", [U1, ACC, krwHolding]);
+  await q("INSERT INTO dividends (user_id, account_id, holding_id, amount_dec, date) VALUES ($1, $2, $3, 5000, CURRENT_DATE - 10)", [U1, ACC, krwHolding]);
   await q(
-    `INSERT INTO dividends (user_id, account_id, holding_id, amount, date, currency_code, amount_dec, pay_fx_rate)
-     VALUES ($1, $2, $3, 0, CURRENT_DATE - 20, 'USD', 10, 1290.5)`, [U1, ACC, usdHolding]
+    `INSERT INTO dividends (user_id, account_id, holding_id, date, currency_code, amount_dec, pay_fx_rate)
+     VALUES ($1, $2, $3, CURRENT_DATE - 20, 'USD', 10, 1290.5)`, [U1, ACC, usdHolding]
   );
   await q(
-    `INSERT INTO dividends (user_id, account_id, holding_id, amount, date, currency_code, amount_dec)
-     VALUES ($1, $2, $3, 0, CURRENT_DATE - 30, 'USD', 3)`, [U1, ACC2, usdNoSettled]
+    `INSERT INTO dividends (user_id, account_id, holding_id, date, currency_code, amount_dec)
+     VALUES ($1, $2, $3, CURRENT_DATE - 30, 'USD', 3)`, [U1, ACC2, usdNoSettled]
   );
 });
 
@@ -217,8 +217,8 @@ test("스냅샷: 환율이 없으면 fx_missing=true·연결 없음·기간 수�
   const today = todayKst();
   // 어제 완전한 스냅샷(원화 기준)
   await q(
-    `INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value, total_cost, total_value_dec, total_cost_dec)
-     VALUES ($1, $2, $3, 480000, 410000, 480000, 410000)`, [U1, ACC, shiftDate(today, -1)]
+    `INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value_dec, total_cost_dec)
+     VALUES ($1, $2, $3, 480000, 410000)`, [U1, ACC, shiftDate(today, -1)]
   );
 
   fx.mode = "unavailable";
@@ -246,12 +246,11 @@ test("스냅샷: 환율이 없으면 fx_missing=true·연결 없음·기간 수�
   assert.equal(summary.periods.day.valueChange, 10812.5);
   assert.equal(summary.periods.day.returnAmount, 10812.5);
   [snap] = await q(
-    "SELECT id, fx_missing, total_value_dec::text AS v, total_value::text AS legacy FROM portfolio_value_snapshots WHERE account_id = $1 AND snapshot_date = $2",
+    "SELECT id, fx_missing, total_value_dec::text AS v FROM portfolio_value_snapshots WHERE account_id = $1 AND snapshot_date = $2",
     [ACC, today]
   );
   assert.equal(snap.fx_missing, false);
   assert.equal(snap.v, "490813.0000", "원 단위로 반올림해 저장");
-  assert.equal(snap.legacy, null, "옛 컬럼은 쓰지 않는다(PR-3b)");
   const links = await q("SELECT fx_rate_id::text AS id FROM portfolio_value_snapshot_fx_rates WHERE snapshot_id = $1", [snap.id]);
   assert.deepEqual(links.map((l) => l.id), [fx.fxRateId]);
 
@@ -285,14 +284,17 @@ test("환율 조회 실패 뒤 유예 시간 동안은 외부 조회 없이 저�
   assert.deepEqual(fx.calls, ["USD", "USD"]);
 });
 
-test("스냅샷 새 컬럼은 currencies.minor_unit 자릿수로 쓰고 옛 컬럼은 쓰지 않는다(같은 계좌·날짜 동시 요청도 연결이 하나)", { skip }, async () => {
+test("스냅샷 새 컬럼은 currencies.minor_unit 자릿수로 쓰고 옛 컬럼 없이 저장한다(0007, 같은 계좌·날짜 동시 요청도 연결이 하나)", { skip }, async () => {
   const today = todayKst();
   await Promise.all([returns.getPortfolioReturnSummary(U1, ACC), returns.getPortfolioReturnSummary(U1, ACC)]);
   const [snap] = await q(
-    "SELECT id, total_value::text AS legacy, total_value_dec::text AS v FROM portfolio_value_snapshots WHERE account_id = $1 AND snapshot_date = $2",
+    "SELECT id, total_value_dec::text AS v FROM portfolio_value_snapshots WHERE account_id = $1 AND snapshot_date = $2",
     [ACC, today]
   );
-  assert.equal(snap.legacy, null, "옛 컬럼은 쓰지 않는다(PR-3b)");
+  const legacyCols = await q(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'portfolio_value_snapshots' AND column_name IN ('total_value', 'total_cost')"
+  );
+  assert.deepEqual(legacyCols, [], "옛 컬럼 total_value·total_cost 는 0007 로 없어졌다");
   assert.equal(snap.v, "490813.0000", "원화 minor_unit 0 → money.ts 규칙(ROUND_HALF_UP)으로 원 단위");
   assert.equal((await q("SELECT 1 FROM portfolio_value_snapshot_fx_rates WHERE snapshot_id = $1", [snap.id])).length, 1);
 });

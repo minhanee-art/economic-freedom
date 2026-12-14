@@ -1,6 +1,8 @@
 // 쓰기 경로 통합 테스트(옛 dual-write.db.test.ts — 옛 INTEGER 컬럼 정리 PR-3b 에서 이중 기록이 없어져 이름을 바꿨다)
-// 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, 0006 까지)를 적용하고 실제 API 라우트를 호출해
-//   - 모든 쓰기 경로가 새 NUMERIC 컬럼(*_dec)에만 쓰고 옛 INTEGER 컬럼 16개는 쓰지 않는지(경로마다 "옛 컬럼은 모두 NULL")
+// 실제 Postgres 에 테스트 스키마(applyTestSchema: base.sql + 마이그레이션 실행기, 기본은 0007 까지 — TEST_SCHEMA_TO=0006 이면
+// 0006 까지)를 적용하고 실제 API 라우트를 호출해
+//   - 모든 쓰기 경로가 새 NUMERIC 컬럼(*_dec)에만 쓰고 옛 INTEGER 컬럼 16개는 쓰지 않는지(경로마다 0006 스키마에서는
+//     "옛 컬럼은 모두 NULL", 0007 스키마에서는 "옛 컬럼 없음" — 앱 코드는 0007 적용 전·후 어느 쪽에서도 돌아야 한다)
 //   - 새 값이 PR-3b 전과 같은지(아래 기대값은 이중 기록 때의 단언을 그대로 둔 것이다 — 새 컬럼 값은 바뀌지 않는다)
 //   - 매도·매수 삭제 뒤 원가(원본 통화 원가·제거 원가·원화 결제액 합)가 money.ts 로 계산한 값과 같은지
 //   - 같은 종목·같은 날 배당 여러 건, 자동 조회 재입력·가져오기 재실행 중복 방지, 0002 전(예전 방식) 동작
@@ -14,7 +16,7 @@ import { readFileSync } from "node:fs";
 import test, { after, before, beforeEach, mock } from "node:test";
 
 import { authRequest } from "@/test/api-helpers";
-import { applyTestSchema, createPgTestDb, type PgTestDb } from "@/test/pg-sql";
+import { LEGACY_AMOUNT_COLUMNS, applyTestSchema, createPgTestDb, legacyColumnState, testSchemaTarget, type PgTestDb } from "@/test/pg-sql";
 import { Dec, multiply, roundTo, toDecimalString } from "@/lib/money";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -106,12 +108,15 @@ after(async () => {
   await db.pool.end();
 });
 
-test("동기화 트리거·함수가 없다(0005 — 직접 쓰기만 검사)", { skip }, async () => {
+test("동기화 트리거·함수가 없다(0005 — 직접 쓰기만 검사), 옛 컬럼은 TEST_SCHEMA_TO 대로(기본 0007 뒤 없음)", { skip }, async () => {
   const { triggers, functions } = await one(
     `SELECT (SELECT COUNT(*)::int FROM pg_trigger WHERE tgname LIKE 'trg_mc_sync_%') AS triggers,
             (SELECT COUNT(*)::int FROM pg_proc WHERE proname LIKE 'mc_sync_%_legacy') AS functions`
   );
   assert.deepEqual({ triggers, functions }, { triggers: 0, functions: 0 });
+  // 어느 스키마에서 도는지 고정한다 — TEST_SCHEMA_TO=0006 이면 옛 컬럼이 있고(0007 전), 기본이면 없다(0007 뒤)
+  const target = testSchemaTarget();
+  assert.equal(await legacyColumnState(db.pool), target !== null && target < "0007" ? "present" : "dropped");
 });
 
 beforeEach(async () => {
@@ -132,21 +137,19 @@ async function rowsOf(text: string, values: unknown[] = []) {
   return (await db.pool.query(text, values)).rows as Record<string, unknown>[];
 }
 
-/** 모든 금액 표에서 옛 컬럼에 값이 있는 행 수(0 이어야 한다 — 앱은 옛 컬럼을 쓰지 않는다). 지어낸 환율·결제액도 없어야 한다. */
+/**
+ * 앱이 옛 컬럼을 쓰지 않는지 — 0007 전 스키마(TEST_SCHEMA_TO=0006)에서는 모든 금액 표의 옛 컬럼이 NULL(값 있는 행 0),
+ * 0007 뒤 스키마(기본)에서는 옛 컬럼이 아예 없다. 지어낸 환율·결제액도 없어야 한다.
+ */
 async function assertNoLegacyWrites(step: string) {
-  const checks: [string, string][] = [
-    ["holdings", "shares IS NOT NULL OR current_price IS NOT NULL"],
-    ["cost_basis", "total_cost IS NOT NULL OR total_shares IS NOT NULL"],
-    ["purchase_records", "total_spent IS NOT NULL"],
-    ["purchase_items", "quantity IS NOT NULL OR price_at_purchase IS NOT NULL OR cost IS NOT NULL"],
-    ["sell_items", "quantity IS NOT NULL OR price IS NOT NULL"],
-    ["dividends", "amount IS NOT NULL"],
-    ["child_holdings", "shares IS NOT NULL OR avg_price IS NOT NULL OR current_price IS NOT NULL"],
-    ["portfolio_value_snapshots", "total_value IS NOT NULL OR total_cost IS NOT NULL"],
-  ];
-  for (const [table, cond] of checks) {
-    const { n, total } = await one(`SELECT COUNT(*) FILTER (WHERE ${cond})::int AS n, COUNT(*)::int AS total FROM ${table}`);
-    assert.equal(n, 0, `${step}: ${table} 옛 컬럼에 값이 있다(${n}/${total}행)`);
+  if ((await legacyColumnState(db.pool)) === "present") {
+    const byTable = new Map<string, string[]>();
+    for (const [table, column] of LEGACY_AMOUNT_COLUMNS) byTable.set(table, [...(byTable.get(table) ?? []), column]);
+    for (const [table, columns] of byTable) {
+      const cond = columns.map((c) => `${c} IS NOT NULL`).join(" OR ");
+      const { n, total } = await one(`SELECT COUNT(*) FILTER (WHERE ${cond})::int AS n, COUNT(*)::int AS total FROM ${table}`);
+      assert.equal(n, 0, `${step}: ${table} 옛 컬럼에 값이 있다(${n}/${total}행)`);
+    }
   }
   const { n: made } = await one(
     "SELECT COUNT(*)::int AS n FROM purchase_items WHERE fx_rate IS NOT NULL OR settled_krw IS NOT NULL OR fee IS NOT NULL OR fx_source IS NOT NULL"
@@ -205,8 +208,8 @@ test("보유 추가(POST)·수정(PATCH 현재가·수량+평단·평단만) —
   await assertNoLegacyWrites("보유 추가");
   let cb = await costBasis(holdingId);
   assert.deepEqual(cb, { total_cost_dec: "12350.0000", total_shares_dec: "10.00000000", total_settled_krw: null });
-  const h = await one("SELECT current_price, current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
-  assert.deepEqual(h, { current_price: null, current_price_dec: "1501.000000" });
+  const h = await one("SELECT current_price_dec::text FROM holdings WHERE id = $1", [holdingId]);
+  assert.deepEqual(h, { current_price_dec: "1501.000000" });
 
   await call("현재가", holdingsRoute.PATCH(patch("/holdings", { id: holdingId, current_price: 1777.4 })), 200);
   await assertNoLegacyWrites("현재가 수정");
@@ -243,8 +246,8 @@ test("일괄 매수(purchases POST)·즉시 매수 — 새 컬럼만 쓴다, 0�
   );
   assert.ok(body.recordId);
   await assertNoLegacyWrites("일괄 매수");
-  const rec = await one("SELECT total_spent, total_spent_dec::text FROM purchase_records WHERE id = $1", [body.recordId]);
-  assert.deepEqual(rec, { total_spent: null, total_spent_dec: "30715.0000" });
+  const rec = await one("SELECT total_spent_dec::text FROM purchase_records WHERE id = $1", [body.recordId]);
+  assert.deepEqual(rec, { total_spent_dec: "30715.0000" });
   const ha = await one("SELECT current_price_dec::text, shares_dec::text FROM holdings WHERE id = $1", [a]);
   assert.deepEqual(ha, { current_price_dec: "10000.000000", shares_dec: "3.00000000" });
   const hb = await one("SELECT current_price_dec::text FROM holdings WHERE id = $1", [b]);
@@ -710,7 +713,7 @@ test("0002 down 은 같은 종목·같은 날 배당이 여러 건이면 아무�
 test("매수 기록 전체 초기화(danger)·자녀 보유·스냅샷 — 새 컬럼만 쓴다", { skip }, async () => {
   const holdingId = await createHolding("069500", 5, 1000, 1200);
   await call("초기화", dangerPurchasesRoute.DELETE(authRequest("DELETE", { url: `${URL_BASE}/danger/purchases` })), 200);
-  assert.deepEqual(await one("SELECT shares, shares_dec::text FROM holdings WHERE id = $1", [holdingId]), { shares: null, shares_dec: "0.00000000" });
+  assert.deepEqual(await one("SELECT shares_dec::text FROM holdings WHERE id = $1", [holdingId]), { shares_dec: "0.00000000" });
   await assertNoLegacyWrites("초기화");
 
   await db.sql`INSERT INTO children (id, user_id, name, birth_date) VALUES (${CHILD}, ${U1}, ${"첫째"}, ${"2020-01-01"})`;
@@ -727,14 +730,14 @@ test("매수 기록 전체 초기화(danger)·자녀 보유·스냅샷 — 새 �
     200
   );
   assert.deepEqual(
-    await one("SELECT shares, shares_dec::text, avg_price_dec::text FROM child_holdings WHERE id = $1", [created.id]),
-    { shares: null, shares_dec: "3.00000000", avg_price_dec: "50000.000000" }
+    await one("SELECT shares_dec::text, avg_price_dec::text FROM child_holdings WHERE id = $1", [created.id]),
+    { shares_dec: "3.00000000", avg_price_dec: "50000.000000" }
   );
 
   await createHolding("102110", 3, 1000, 1333);
   await returns.getPortfolioReturnSummary(U1, ACC);
-  const snap = await one("SELECT total_value::text, total_value_dec::text, total_cost::text, total_cost_dec::text FROM portfolio_value_snapshots WHERE account_id = $1", [ACC]);
-  assert.deepEqual(snap, { total_value: null, total_value_dec: "3999.0000", total_cost: null, total_cost_dec: "3000.0000" });
+  const snap = await one("SELECT total_value_dec::text, total_cost_dec::text FROM portfolio_value_snapshots WHERE account_id = $1", [ACC]);
+  assert.deepEqual(snap, { total_value_dec: "3999.0000", total_cost_dec: "3000.0000" });
   await assertNoLegacyWrites("자녀·스냅샷");
 });
 

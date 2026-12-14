@@ -3,6 +3,9 @@
 //   node state.mjs legacy <OUT> 옛 컬럼 상태 요약 — 원화 행 옛 ≠ ROUND(새) 수, 원화 행 옛 NULL 수, 외화 행 옛 값 있음 수,
 //                               0003 CHECK 수, 마지막 마이그레이션
 //   node state.mjs a34 <OUT>    계획 부록 A-3(원화 *_dec 소수)·A-4(int4 범위 밖, 스냅샷 2^53 초과) 행 수
+//   node state.mjs schema <OUT> 옛 컬럼 정의 요약 — 마지막 마이그레이션, 옛 컬럼 수(16 또는 0), 그중 NOT NULL·DEFAULT 0 인 수,
+//                               0003 CHECK 수, 동기화 트리거·함수 수(0007 뒤에도 돈다)
+//   node state.mjs stamps <OUT> updated_at 이 있는 표의 id=updated_at 지문(되돌리기 동안 바뀌지 않아야 한다)
 import { writeFileSync } from "node:fs";
 import pg from "pg";
 
@@ -79,8 +82,24 @@ if (mode === "dec") {
     a3: Object.values(result.a3).reduce((n, v) => n + v, 0),
     a4: Object.values(result.a4).reduce((n, v) => n + v, 0),
   };
+} else if (mode === "schema") {
+  const pairs = Object.entries(LEGACY).flatMap(([t, cols]) => cols.map(([c]) => `('${t}', '${c}')`)).join(", ");
+  const [row] = await q(`SELECT (SELECT max(version) FROM schema_migrations) AS version,
+    (SELECT COUNT(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND (table_name, column_name) IN (${pairs})) AS legacy_columns,
+    (SELECT COUNT(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND (table_name, column_name) IN (${pairs}) AND is_nullable = 'NO') AS not_null,
+    (SELECT COUNT(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND (table_name, column_name) IN (${pairs}) AND column_default = '0') AS default_zero,
+    (SELECT COUNT(*)::int FROM pg_constraint WHERE contype = 'c' AND conname LIKE '%\\_legacy\\_values\\_present') AS checks,
+    (SELECT COUNT(*)::int FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'trg\\_mc\\_sync\\_%' AND tgenabled = 'O') AS triggers,
+    (SELECT COUNT(*)::int FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace WHERE ns.nspname = 'public' AND p.proname LIKE 'mc\\_sync\\_%\\_legacy') AS functions`);
+  result = row;
+} else if (mode === "stamps") {
+  result = {};
+  for (const table of ["holdings", "cost_basis", "child_holdings", "portfolio_value_snapshots"]) {
+    const [row] = await q(`SELECT COUNT(*)::int AS n, md5(COALESCE(string_agg(id || '=' || updated_at::text, ',' ORDER BY id), '')) AS h FROM ${table}`);
+    result[table] = `${row.n}:${row.h}`;
+  }
 } else {
-  console.error("사용법: node state.mjs dec|legacy|a34 <OUT>");
+  console.error("사용법: node state.mjs dec|legacy|a34|schema|stamps <OUT>");
   process.exit(2);
 }
 await client.end();

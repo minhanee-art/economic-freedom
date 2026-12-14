@@ -33,19 +33,8 @@ export async function ensurePortfolioAccountSchema(): Promise<void> {
       )
     `;
 
-    await sql`
-      CREATE TABLE IF NOT EXISTS sell_items (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        holding_id UUID NOT NULL REFERENCES holdings(id) ON DELETE CASCADE,
-        code TEXT NOT NULL,
-        name TEXT NOT NULL,
-        quantity INTEGER NOT NULL,
-        price INTEGER NOT NULL,
-        date DATE NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `;
+    // sell_items 는 scripts/schema/base.sql + 마이그레이션이 만든다(0001 이 *_dec·currency_code 를 더했고 0007 이 옛 quantity·price 를
+    // 지웠다). 예전의 런타임 CREATE TABLE(옛 컬럼 NOT NULL, *_dec 없음)은 어느 마이그레이션 상태와도 맞지 않는 표를 만들어 지웠다.
 
     await sql`ALTER TABLE holdings ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES portfolio_accounts(id) ON DELETE CASCADE`;
     await sql`ALTER TABLE cost_basis ADD COLUMN IF NOT EXISTS account_id UUID REFERENCES portfolio_accounts(id) ON DELETE CASCADE`;

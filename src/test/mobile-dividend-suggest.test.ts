@@ -21,6 +21,8 @@ import {
   receiptDateError,
   unitPriceCurrencies,
   dateAfterSave,
+  scrollAfterFill,
+  errorsAfterHoldingChange,
   type SuggestFill,
   type SuggestLoadOutcome,
 } from "../../mobile/src/utils/dividend-suggest";
@@ -182,14 +184,13 @@ test("[재점검 2] 수령일이 비면 빈 값 문구, 형식 오류 문구는 
 });
 
 test("[재점검 1] 채운 뒤: 세전 칸이 화면 위쪽에 오는 스크롤 위치, 채움 안내 문장(화면·낭독 공용)", () => {
-  // 칸의 위치(본문 열 기준) + 본문 위 여백 - 위쪽 여유
-  assert.equal(fillScrollY(1900, 16), 1900 + 16 - 12);
-  assert.equal(fillScrollY(0, 16), 4);
-  assert.equal(fillScrollY(-50, 0), 0);
+  // 대상의 위치(스크롤 내용 기준, measureLayout 결과) - 위쪽 여유 12
+  assert.equal(fillScrollY(1900), 1888);
+  assert.equal(fillScrollY(5), 0);
   assert.match(appliedMessage("2026-11-16"), /세전 배당금과 수령일\(지급일 2026-11-16\)을 채웠습니다/);
   assert.match(appliedMessage(null), /지급일 미상이라 수령일을 비웠습니다/);
   const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
-  for (const s of ["fillScrollY(", "isReduceMotionEnabled(", "scrollTo("]) assert.ok(screen.includes(s), s);
+  for (const s of ["scrollAfterFill(", "isReduceMotionEnabled(", "scrollTo(", "measureLayout(", "getInnerViewRef("]) assert.ok(screen.includes(s), s);
   const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
   for (const s of ["appliedMessage(", "announceForAccessibility(", "accessibilityLiveRegion"]) assert.ok(comp.includes(s), s);
 });
@@ -225,4 +226,37 @@ test("[최종] 사용자가 직접 넣거나 고친 수령일은 저장 뒤에�
   assert.equal(dateAfterSave(markUserEdited(newSuggestFill("aapl", "acc-1"), "gross"), "2025-11-13", today), today);
   const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
   assert.ok(screen.includes("dateAfterSave("), "저장 성공 경로가 이 판정을 쓴다");
+});
+
+// ── 채우기 뒤 스크롤(앱) ───────────────────────────────────────
+test("[스크롤] 저장해 둔 위치가 아니라, 채운 뒤 다음 프레임에 잰 실제 위치로 스크롤한다(목록이 열려 칸이 밀려도)", async () => {
+  const order: string[] = [];
+  // 목록을 열기 전 위치 516 → 목록이 열린 지금 실제 위치 1840(채운 뒤 안내가 그려지면 확정)
+  let actualY = 516;
+  actualY = 1840;
+  const scrolled: { y: number; animated: boolean }[] = [];
+  await scrollAfterFill({
+    nextFrame: async () => { order.push("frame"); },
+    measureY: async () => { order.push("measure"); return actualY; },
+    reduceMotion: async () => false,
+    scrollTo: (y, animated) => { order.push("scroll"); scrolled.push({ y, animated }); },
+  });
+  assert.deepEqual(order, ["frame", "measure", "scroll"], "그린 뒤 재고 나서 스크롤");
+  assert.deepEqual(scrolled, [{ y: 1828, animated: true }]);
+});
+
+test("[스크롤] 모션 줄이기면 애니메이션 없이, 잴 수 없으면 스크롤하지 않는다", async () => {
+  const scrolled: { y: number; animated: boolean }[] = [];
+  const base = { nextFrame: async () => {}, scrollTo: (y: number, animated: boolean) => { scrolled.push({ y, animated }); } };
+  await scrollAfterFill({ ...base, measureY: async () => 700, reduceMotion: async () => true });
+  await scrollAfterFill({ ...base, measureY: async () => null, reduceMotion: async () => false });
+  assert.deepEqual(scrolled, [{ y: 688, animated: false }]);
+});
+
+test("[스크롤] 종목이 바뀌면 수령일 오류를 지운다(다른 칸 오류는 그대로)", () => {
+  assert.deepEqual(errorsAfterHoldingChange({ date: "수령일을 입력해 주세요.", gross: "x" }), { date: undefined, gross: "x", holding: undefined });
+  assert.deepEqual(errorsAfterHoldingChange({ holding: "배당을 받은 종목을 골라주세요." }), { date: undefined, holding: undefined });
+  const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
+  assert.ok(screen.includes("errorsAfterHoldingChange("));
+  assert.ok(!screen.includes("grossY"), "저장해 둔 위치를 쓰지 않는다");
 });

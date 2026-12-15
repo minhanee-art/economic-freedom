@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 import { Text } from "@/components/AppText";
 import { fetchUsDividendSuggestions, type UsDividendSuggestion } from "@/api/records";
@@ -43,6 +43,7 @@ export function UsDividendSuggest({
   disabled,
   onApply,
   onAuthError,
+  appliedRef,
 }: {
   holding: Holding;
   token: string | null;
@@ -54,6 +55,8 @@ export function UsDividendSuggest({
   /** 고른 제안으로 입력 칸을 채운다(저장하지 않는다) */
   onApply: (row: UsDividendSuggestion & { grossTotal: string }) => void;
   onAuthError: (err: unknown, sentToken: string) => Promise<boolean>;
+  /** 채움 안내 영역 — 화면이 채운 뒤 이 위치를 재서 스크롤한다 */
+  appliedRef?: Ref<View>;
 }) {
   const quantity = holding.sharesDec && !/^0*(\.0*)?$/.test(holding.sharesDec) ? holding.sharesDec : null;
   // 조회 조건(보유·수량·통화·자릿수)이 바뀌면 이전 목록(옛 수량 기준 합계)은 보이지 않는다 — 다시 불러와야 한다.
@@ -144,13 +147,11 @@ export function UsDividendSuggest({
         </>
       ) : null}
       {/* 채움 안내: 라이브 영역은 채우기 전부터 둔다(나중에 붙인 영역은 낭독기가 놓칠 수 있다). 비어 있을 때는 자리를 차지하지 않게 숨긴다. */}
-      <Text
-        accessibilityLiveRegion="polite"
-        aria-live="polite"
-        style={[type.caption, appliedRow && !appliedRow.payDate ? styles.unknown : null, appliedRow ? null : styles.hiddenLive]}
-      >
-        {appliedRow ? appliedMessage(appliedRow.payDate) : ""}
-      </Text>
+      <View ref={appliedRef} style={appliedRow ? null : styles.hiddenLive}>
+        <Text accessibilityLiveRegion="polite" aria-live="polite" style={[type.caption, appliedRow && !appliedRow.payDate ? styles.unknown : null]}>
+          {appliedRow ? appliedMessage(appliedRow.payDate) : ""}
+        </Text>
+      </View>
     </Card>
   );
 }

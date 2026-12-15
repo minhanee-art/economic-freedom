@@ -139,9 +139,32 @@ export function receiptDateError(value: string, validate: (value: string) => str
   return value.trim() === "" ? "수령일을 입력해 주세요." : validate(value);
 }
 
-/** 채운 뒤 스크롤 위치: 세전 칸의 본문 열 안 위치 + 본문 위 여백 - 위쪽 여유(12). 화면 위쪽에 오면 그 아래 수령일 칸도 함께 보인다. */
-export function fillScrollY(fieldY: number, contentPaddingTop: number): number {
-  return Math.max(0, fieldY + contentPaddingTop - 12);
+/** 채운 뒤 스크롤 위치: 대상(채움 안내)의 스크롤 내용 기준 y - 위쪽 여유(12). 안내 아래로 세전 칸·수령일 칸이 이어진다. */
+export function fillScrollY(yInContent: number): number {
+  return Math.max(0, yInContent - 12);
+}
+
+/**
+ * 채우기 뒤 스크롤 흐름. 저장해 둔 위치를 쓰지 않는다 — 제안 목록이 열리면 칸이 밀리는데 onLayout 은 위치만 바뀔 때
+ * 다시 불리지 않을 수 있다(Expo 웹에서 확인). 채움 안내가 그려진 뒤(nextFrame) 그 자리에서 실제 위치를 재서(measureY:
+ * measureLayout, ScrollView 내용 기준) 스크롤한다. 잴 수 없으면 움직이지 않는다. 모션 줄이기면 애니메이션 없이.
+ */
+export async function scrollAfterFill(deps: {
+  nextFrame: () => Promise<void>;
+  measureY: () => Promise<number | null>;
+  reduceMotion: () => Promise<boolean>;
+  scrollTo: (y: number, animated: boolean) => void;
+}): Promise<void> {
+  await deps.nextFrame();
+  const y = await deps.measureY();
+  if (y === null) return;
+  const reduce = await deps.reduceMotion();
+  deps.scrollTo(fillScrollY(y), !reduce);
+}
+
+/** 종목이 바뀌면 이전 종목에서 난 수령일 오류(와 종목 오류)는 지운다. 다른 칸 오류는 그대로 둔다. */
+export function errorsAfterHoldingChange<E extends { date?: string; holding?: string }>(errors: E): E {
+  return { ...errors, date: undefined, holding: undefined };
 }
 
 /** 채움 안내 — 화면에 보이는 문장과 낭독 문장이 같다 */

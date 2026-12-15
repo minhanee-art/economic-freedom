@@ -145,7 +145,9 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
         // touch-pan-y: 세로 스크롤은 브라우저에 맡기고 가로 끌기만 차트가 받는다
         className={cn(
           "h-55 touch-pan-y select-none **:outline-none",
-          !pointerFocus && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          pointerFocus
+            ? "outline-none"
+            : "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         )}
       >
         {/* 첫 측정 전 기본 크기(-1)가 recharts 경고를 내므로 양수 초기값을 준다. 높이는 h-55(220px)로 고정이다 */}

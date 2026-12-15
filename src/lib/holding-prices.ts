@@ -11,15 +11,18 @@ import { krwInput } from "@/lib/krw-input";
 import { roundTo, toDecimalString } from "@/lib/money";
 import { BASE_CURRENCY } from "@/lib/valuation";
 
-/** 저장되는 단가 문자열(통화별 자릿수 반올림). 스냅샷 평가에도 같은 값을 쓰면 저장 뒤 화면 경로와 값이 같다. */
+/** 저장되는 단가 문자열(통화별 자릿수 반올림) */
 export function normalizeLivePrice(currencyCode: string, price: string): string {
   return currencyCode === BASE_CURRENCY.code ? krwInput(price).dec : toDecimalString(roundTo(price, PRICE_SCALE));
 }
 
 export type LivePriceItem = { id: string; accountId: string; currencyCode: string; price: string };
 
-/** 저장한 보유 수를 돌려준다. 외화 입력이 닫혀 있으면 외화 보유는 저장하지 않는다. */
-export async function storeLiveHoldingPrices(userId: string, items: LivePriceItem[]): Promise<number> {
+/**
+ * 실제로 저장된 보유만 돌려준다(holding_id → 저장된 단가, UPDATE … RETURNING 기준). 넘긴 보유가 빠져 있으면 저장되지 않은 것이다:
+ * 외화 입력이 닫혀 있음, 보유가 지워졌거나 다른 계좌·통화로 바뀜, 외화 시세가 0 이하. UPDATE 가 실패하면 던진다(한 트랜잭션이라 하나도 저장되지 않는다).
+ */
+export async function storeLiveHoldingPrices(userId: string, items: LivePriceItem[]): Promise<Map<string, string>> {
   const base = items.filter((i) => i.currencyCode === BASE_CURRENCY.code);
   const foreign = items.filter((i) => i.currencyCode !== BASE_CURRENCY.code && Number(i.price) > 0);
   const foreignOn = foreign.length > 0 && (await foreignWritesEnabled());
@@ -29,7 +32,7 @@ export async function storeLiveHoldingPrices(userId: string, items: LivePriceIte
       UPDATE holdings h SET current_price_dec = v.price::numeric
       FROM unnest(${base.map((i) => i.id)}::uuid[], ${base.map((i) => i.accountId)}::uuid[], ${base.map((i) => normalizeLivePrice(i.currencyCode, i.price))}::text[]) AS v(id, account_id, price)
       WHERE h.id = v.id AND h.user_id = ${userId} AND h.account_id = v.account_id AND h.currency_code = mc_legacy_currency_code()
-      RETURNING h.id
+      RETURNING h.id, h.current_price_dec::text AS price
     `);
   }
   if (foreignOn) {
@@ -37,10 +40,12 @@ export async function storeLiveHoldingPrices(userId: string, items: LivePriceIte
       UPDATE holdings h SET current_price_dec = v.price::numeric
       FROM unnest(${foreign.map((i) => i.id)}::uuid[], ${foreign.map((i) => i.accountId)}::uuid[], ${foreign.map((i) => normalizeLivePrice(i.currencyCode, i.price))}::text[]) AS v(id, account_id, price)
       WHERE h.id = v.id AND h.user_id = ${userId} AND h.account_id = v.account_id AND h.currency_code <> mc_legacy_currency_code()
-      RETURNING h.id
+      RETURNING h.id, h.current_price_dec::text AS price
     `);
   }
-  if (queries.length === 0) return 0;
+  const stored = new Map<string, string>();
+  if (queries.length === 0) return stored;
   const results = (await sql.transaction(queries)) as Record<string, unknown>[][];
-  return results.reduce((n, r) => n + r.length, 0);
+  for (const row of results.flat()) stored.set(String(row.id), String(row.price));
+  return stored;
 }

@@ -258,8 +258,6 @@ export type LoadOptions = {
   /** 배당도 읽어 기준 통화로 환산한다 */
   dividends?: boolean | "last-year";
   fxResolver?: FxResolver;
-  /** holding_id → 저장된 현재가 대신 쓸 단가(원본 통화) */
-  priceOverrides?: ReadonlyMap<string, string>;
 };
 
 /** 읽은 행을 평가한다(환율 조회 포함). 계좌 하나 또는 여러 계좌의 행을 받는다. */
@@ -267,9 +265,7 @@ export async function valueRows(
   holdingRows: HoldingRow[],
   costRows: CostBasisRow[],
   dividendRows: DividendRow[],
-  fxResolver?: FxResolver,
-  /** holding_id → 저장된 현재가 대신 쓸 단가(원본 통화). 크론이 방금 받은 시세를 넘길 때 쓴다. */
-  priceOverrides?: ReadonlyMap<string, string>
+  fxResolver?: FxResolver
 ): Promise<PortfolioValuation> {
   const currencies = new Set<string>(holdingRows.map((h) => h.currency_code));
   for (const d of dividendRows) {
@@ -287,7 +283,7 @@ export async function valueRows(
       {
         currencyCode: row.currency_code,
         shares: row.shares_dec,
-        currentPrice: priceOverrides?.get(row.id) ?? row.current_price_dec,
+        currentPrice: row.current_price_dec,
         costOriginal: cb ? cb.total_cost_dec : null,
         costShares: cb ? cb.total_shares_dec : null,
         settledBase: cb ? cb.total_settled_krw : null,
@@ -344,7 +340,7 @@ export async function loadValuation(userId: string, accountId: string | null, op
     readCostBasisRows(userId, accountId),
     options.dividends ? readDividendRows(userId, accountId, options.dividends === "last-year") : Promise.resolve([] as DividendRow[]),
   ]);
-  return valueRows(holdingRows, costRows, dividendRows, options.fxResolver, options.priceOverrides);
+  return valueRows(holdingRows, costRows, dividendRows, options.fxResolver);
 }
 
 /** 보유·배당이 없는 계좌의 평가 결과 */

@@ -8,22 +8,31 @@
 // - 환율은 하드코딩하지 않고 환율 모듈(getFxRateWithFallback)로 구한다. 환율이 없는 외화 보유는 원화 합계에서 뺀다.
 // - 계좌별로 나눠 보고한다(원가 JOIN 에 account_id 포함). ?accountId=<id> 로 한 계좌만 보낼 수 있다.
 // - 금액 계산·합산은 money.ts / valuation.ts(Decimal).
-// - 리포트와 함께 계좌별 오늘(KST) 평가 스냅샷을 저장한다(portfolio_value_snapshots). 화면 방문 경로와 같은 함수
-//   (recordDailyPortfolioSnapshot → loadValuation)로 계산하고 방금 받은 시세만 덮어쓴다.
-//   · 계좌의 보유 중 하나라도 시세를 못 받아 저장된 현재가로 대신했으면 그 계좌는 저장하지 않는다(틀린 값이 기록으로 굳는 것이 빈 날보다 나쁘다).
+// - 리포트와 함께 계좌별 오늘(KST) 평가 스냅샷을 저장한다(portfolio_value_snapshots). "저장된 현재가"로만 쓴다:
+//   1) 받은 시세를 holdings.current_price_dec 에 먼저 저장한다(화면 갱신 경로와 같은 규칙 — src/lib/holding-prices.ts).
+//      UPDATE … RETURNING 으로 실제로 저장된 보유를 확인한다.
+//   2) 화면 방문 경로와 완전히 같은 함수(recordDailyPortfolioSnapshot → loadValuation, 값 덮어쓰기 없음)로 계좌마다 평가한다.
+//      평가에 들어간 보유(수량 > 0)가 모두 "이번 실행에서 시세를 받아 저장을 확인한 보유"일 때만 쓴다. 그래야 뒤이은 화면 조회가
+//      같은 날 줄을 다시 써도 같은 값이다. 하나라도 아니면(시세 못 받음·외화 입력 플래그 꺼짐·UPDATE 실패·조회 도중 추가된 보유)
+//      그 계좌는 건너뛰고 이유를 응답에 남긴다(틀린 값이 기록으로 굳는 것이 빈 날보다 나쁘다).
+//      저장 뒤 평가 전에 화면의 시세 갱신이 끼어들어 현재가가 바뀐 경우는 허용한다(그 값도 실시간 시세이고, 저장된 값으로 평가했으니
+//      화면 조회와 어긋나지 않는다). 몇 개였는지만 응답에 남긴다(priceChangedAfterStore).
+//   3) 동시 화면 조회와의 순서는 스냅샷 쓰기 조건(더 늦게 읽은 평가만 덮어씀 — portfolio-returns.ts)이 맞춘다.
+//   · 대상은 사용자의 모든 포트폴리오 계좌다(?accountId= 면 그 계좌). 보유가 없는 계좌(전량 매도·처음부터 빈 계좌)는 화면 경로와
+//     같은 0원 스냅샷을 쓴다(화면 경로도 방문한 계좌는 보유와 상관없이 쓴다). 모두 비면 스냅샷을 쓴 뒤 "보유 종목 없음"(400).
+//   · 계좌별 평가·저장은 병렬이다 — 계좌마다 다른 줄·다른 잠금 키이고, 환율은 위에서 이미 조회해 캐시·진행 중 요청 공유가 된다.
 //   · 스냅샷 저장 실패가 텔레그램 전송을 막지 않고, 전송 실패가 스냅샷 저장을 막지 않는다. 휴장일에도 저장한다(전일 종가 평가).
-//   · 받은 시세는 holdings.current_price_dec 에도 저장한다(화면 갱신 경로와 같은 규칙 — src/lib/holding-prices.ts). 그래야 시세 갱신 없이
-//     불린 화면 방문 경로(/api/portfolio-returns)가 오래된 저장 현재가로 이 스냅샷을 덮어쓰지 않는다. 저장 실패는 스냅샷·전송을 막지 않는다.
+//   · 시세 저장이나 스냅샷 저장이 예외로 실패하거나 전송이 실패하면 500(Vercel 로그에 보이게). 의도적으로 건너뛴 것은 실패가 아니다.
 //   · 대상은 REPORT_USER_ID(또는 REPORT_USER_EMAIL) 한 사용자뿐이다.
 import { NextResponse, type NextRequest } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { sql } from "@/lib/db";
 import { sendTelegramMessage } from "@/lib/telegram";
 import { recordDailyPortfolioSnapshot } from "@/lib/portfolio-returns";
-import { normalizeLivePrice, storeLiveHoldingPrices } from "@/lib/holding-prices";
+import { storeLiveHoldingPrices } from "@/lib/holding-prices";
 import { getKisToken, getKisPrice } from "@/lib/kis";
 import { fetchNaverWorldQuotes } from "@/lib/naver-world-price";
-import { parseMinorUnit, roundToMinorUnit, sumDecimals, toDecimalString, type Dec } from "@/lib/money";
+import { parseDecimal, parseMinorUnit, roundToMinorUnit, sumDecimals, toDecimalString, type Dec } from "@/lib/money";
 import { BASE_CURRENCY, valueHolding, type HoldingValuation } from "@/lib/valuation";
 import { resolveFxSnapshots } from "@/lib/valuation-data";
 
@@ -111,38 +120,72 @@ function pnlPct(v: HoldingValuation): number | null {
   return v.pnlBase.dividedBy(v.costBase).times(100).toNumber();
 }
 
-type SnapshotOutcome = { accountId: string; status: "saved" | "skipped_stale_price" | "failed"; error?: string };
+type SnapshotOutcome = {
+  accountId: string;
+  /** saved = 썼다, superseded = 더 늦게 읽은 평가(화면 조회 등)가 이미 써서 버렸다, skipped = 의도적으로 건너뜀, failed = 예외 */
+  status: "saved" | "superseded" | "skipped" | "failed";
+  /** skipped 이유: holding_changed(시세 조회 뒤 생긴·바뀐 보유) | price_not_received(시세 못 받음) | price_not_stored(현재가 저장 안 됨) */
+  reason?: string;
+  error?: string;
+  /** 저장 뒤 평가 전에 다른 갱신으로 현재가가 바뀐 보유 수(허용) */
+  priceChangedAfterStore?: number;
+};
 
-/** 방금 받은 시세를 보유 현재가로 저장한다. 시세를 못 받은 보유는 건드리지 않는다. 실패해도 던지지 않는다. */
-async function savePrices(userId: string, priced: Priced[]): Promise<{ stored: number; error?: string }> {
+type PriceStore = { stored: number; error?: string };
+
+/** 방금 받은 시세를 보유 현재가로 저장하고, 실제로 저장된 보유(id → 저장된 단가)를 돌려준다. 실패해도 던지지 않는다. */
+async function savePrices(userId: string, priced: Priced[]): Promise<{ result: PriceStore; storedPrices: Map<string, string> }> {
   const items = priced
     .filter((p) => p.live && p.price)
     .map((p) => ({ id: p.row.id, accountId: p.row.account_id, currencyCode: p.row.currency_code, price: p.price as string }));
   try {
-    return { stored: await storeLiveHoldingPrices(userId, items) };
+    const storedPrices = await storeLiveHoldingPrices(userId, items);
+    return { result: { stored: storedPrices.size }, storedPrices };
   } catch (err) {
-    return { stored: 0, error: (err as Error).message };
+    return { result: { stored: 0, error: (err as Error).message }, storedPrices: new Map() };
   }
 }
 
-/** 계좌마다 오늘 스냅샷을 저장한다. 시세를 못 받은 보유가 있는 계좌는 건너뛴다. */
-async function saveSnapshots(userId: string, accountIds: string[], priced: Priced[]): Promise<SnapshotOutcome[]> {
-  const outcomes: SnapshotOutcome[] = [];
-  for (const accountId of accountIds) {
-    const items = priced.filter((p) => p.row.account_id === accountId);
-    if (items.some((p) => !p.live)) {
-      outcomes.push({ accountId, status: "skipped_stale_price" });
-      continue;
-    }
-    const overrides = new Map(items.map((p) => [p.row.id, normalizeLivePrice(p.row.currency_code, p.price as string)]));
-    try {
-      await recordDailyPortfolioSnapshot(userId, accountId, { priceOverrides: overrides });
-      outcomes.push({ accountId, status: "saved" });
-    } catch (err) {
-      outcomes.push({ accountId, status: "failed", error: (err as Error).message });
-    }
-  }
-  return outcomes;
+/**
+ * 계좌마다 오늘 스냅샷을 저장한다(병렬, 계좌별 격리). 평가에 들어간 보유(수량 > 0)가 모두 이번 실행에서 시세를 받아 저장을 확인한
+ * 보유일 때만 쓴다.
+ */
+async function saveSnapshots(
+  userId: string,
+  accountIds: string[],
+  priced: Priced[],
+  storedPrices: ReadonlyMap<string, string>
+): Promise<SnapshotOutcome[]> {
+  const queried = new Set(priced.map((p) => p.row.id));
+  const live = new Set(priced.filter((p) => p.live).map((p) => p.row.id));
+  return Promise.all(
+    accountIds.map(async (accountId): Promise<SnapshotOutcome> => {
+      let priceChangedAfterStore = 0;
+      try {
+        const result = await recordDailyPortfolioSnapshot(userId, accountId, {
+          guard: (holdings) => {
+            const ids = holdings.filter((h) => h.valuation.shares.greaterThan(0)).map((h) => String(h.holding.id));
+            if (ids.some((id) => !queried.has(id))) return "holding_changed";
+            if (ids.some((id) => !live.has(id))) return "price_not_received";
+            if (ids.some((id) => !storedPrices.has(id))) return "price_not_stored";
+            priceChangedAfterStore = holdings.filter((h) => {
+              const stored = storedPrices.get(String(h.holding.id));
+              return stored !== undefined && h.valuation.shares.greaterThan(0) && !parseDecimal(stored).equals(h.valuation.currentPrice);
+            }).length;
+            return null;
+          },
+        });
+        return {
+          accountId,
+          status: result.status,
+          ...(result.reason ? { reason: result.reason } : {}),
+          ...(priceChangedAfterStore > 0 ? { priceChangedAfterStore } : {}),
+        };
+      } catch (err) {
+        return { accountId, status: "failed", error: (err as Error).message };
+      }
+    })
+  );
 }
 
 async function handle(request: NextRequest) {
@@ -158,6 +201,17 @@ async function handle(request: NextRequest) {
   if (accountFilter !== null && !UUID.test(accountFilter)) {
     return NextResponse.json({ error: "accountId 형식이 올바르지 않습니다." }, { status: 400 });
   }
+
+  // 스냅샷 대상 = 사용자의 포트폴리오 계좌 전체(또는 지정 계좌). 보유가 없어도 대상이다.
+  const accountRows = (await sql`
+    SELECT id FROM portfolio_accounts
+    WHERE user_id = ${userId} AND (${accountFilter}::uuid IS NULL OR id = ${accountFilter}::uuid)
+    ORDER BY display_order ASC, created_at ASC
+  `) as unknown as { id: string }[];
+  if (accountFilter !== null && accountRows.length === 0) {
+    return NextResponse.json({ error: "계좌를 찾을 수 없습니다." }, { status: 400 });
+  }
+  const snapshotAccountIds = accountRows.map((a) => String(a.id));
 
   // 보유 종목(수량 > 0) + 같은 계좌의 원가 + 종목 마스터(조회 코드)
   const rows = (await sql`
@@ -178,7 +232,10 @@ async function handle(request: NextRequest) {
   `) as unknown as Row[];
 
   if (!rows.length) {
-    return NextResponse.json({ error: "보유 종목 없음" }, { status: 400 });
+    // 보내지는 않지만 0원 스냅샷은 쓴다(화면 경로와 같다 — 전량 매도 뒤 비교 기준이 매도 전 스냅샷이 되지 않게).
+    const snapshots = await saveSnapshots(userId, snapshotAccountIds, [], new Map());
+    const failed = snapshots.some((o) => o.status === "failed");
+    return NextResponse.json({ error: "보유 종목 없음", snapshots }, { status: failed ? 500 : 400 });
   }
 
   const baseRows = rows.filter((r) => r.currency_code === BASE_CURRENCY.code);
@@ -273,17 +330,18 @@ async function handle(request: NextRequest) {
     .map((fx) => `${fx.currency} ${toDecimalString(fx.rate as string)}원 (${fx.status === "fresh" ? "최신" : "저장값"}, ${fx.asOf})`);
   if (fxNotes.length > 0) msg += `\n💱 환율: ${fxNotes.join(", ")}`;
 
-  // 스냅샷 저장(계좌별 격리) → 텔레그램 전송. 둘은 서로의 실패에 영향받지 않는다.
-  const priceStore = await savePrices(userId, priced);
-  const snapshots = await saveSnapshots(userId, accountIds, priced);
+  // 현재가 저장 → 스냅샷 저장(계좌별 격리) → 텔레그램 전송. 저장 실패가 전송을 막지 않고, 전송 실패가 저장을 막지 않는다.
+  const { result: priceStore, storedPrices } = await savePrices(userId, priced);
+  const snapshots = await saveSnapshots(userId, snapshotAccountIds, priced, storedPrices);
   let telegramError: string | null = null;
   try {
     await sendTelegramMessage(msg, { html: false });
   } catch (err) {
     telegramError = (err as Error).message;
   }
-  const body = { success: telegramError === null, holdings: rows.length, accounts: accountIds.length, snapshots, priceStore, telegramError };
-  return NextResponse.json(body, { status: telegramError === null ? 200 : 500 });
+  const failed = telegramError !== null || priceStore.error !== undefined || snapshots.some((o) => o.status === "failed");
+  const body = { success: !failed, holdings: rows.length, accounts: accountIds.length, snapshots, priceStore, telegramError };
+  return NextResponse.json(body, { status: failed ? 500 : 200 });
 }
 
 export async function GET(request: NextRequest) {

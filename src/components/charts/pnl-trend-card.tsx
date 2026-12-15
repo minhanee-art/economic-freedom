@@ -8,6 +8,8 @@ import { PNL_RANGES, sliceRange, type PnlPoint, type PnlRange } from "./pnl-rang
 /** "투입 vs 평가 추이" 카드: 제목 · 기간 선택 · 차트. today 는 data 를 만들 때 쓴 날짜와 같아야 한다. */
 export function PnlTrendCard({ data, hasForeign, today }: { data: PnlPoint[]; hasForeign: boolean; today: string }) {
   const [range, setRange] = useState<PnlRange>("all");
+  // 선 그리기 애니메이션은 처음 한 번만. 기간을 바꾼 뒤에는 크로스헤어가 선보다 먼저 보이지 않게 바로 그린다
+  const [changed, setChanged] = useState(false);
 
   return (
     <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
@@ -25,7 +27,10 @@ export function PnlTrendCard({ data, hasForeign, today }: { data: PnlPoint[]; ha
               key={option.value}
               type="button"
               aria-pressed={range === option.value}
-              onClick={() => setRange(option.value)}
+              onClick={() => {
+                setRange(option.value);
+                setChanged(true);
+              }}
               className={`border px-2 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
                 range === option.value
                   ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950"
@@ -38,7 +43,7 @@ export function PnlTrendCard({ data, hasForeign, today }: { data: PnlPoint[]; ha
         </div>
       </div>
       {/* 기간을 바꾸면 고른 점을 버리도록 key 로 다시 만든다 */}
-      <LazyPnLAreaChart key={range} data={sliceRange(data, range, today)} />
+      <LazyPnLAreaChart key={range} data={sliceRange(data, range, today)} animate={!changed} />
     </div>
   );
 }

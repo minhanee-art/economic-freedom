@@ -66,8 +66,11 @@ function PointerArea({ times, onPick, onLeave }: { times: number[]; onPick: (ind
 }
 
 /** data 는 날짜순, 날짜당 한 점(sliceRange 의 결과) */
-export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
+export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; animate?: boolean }) {
   const reduceMotion = usePrefersReducedMotion();
+  const animated = animate && !reduceMotion;
+  // 마우스로 누른 뒤의 포커스는 테두리를 숨기고, 키를 누르면 다시 보인다(:focus-visible 은 스크립트 포커스에 첫 클릭부터 켜질 수 있다)
+  const [pointerFocus, setPointerFocus] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
@@ -79,6 +82,7 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
   const shown = active ?? points[points.length - 1];
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    setPointerFocus(false);
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const next = moveIndex(active ? selected : null, event.key, points.length);
     if (next === undefined) return;
@@ -94,12 +98,14 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
   // 누르면 recharts 가 tabindex="-1" 을 준 안쪽 <g> 가 포커스를 가져가므로, 차트가 직접 받는다
   const onMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
+    setPointerFocus(true);
     event.currentTarget.focus({ preventScroll: true });
   };
 
   // 포커스가 차트 밖으로 나갈 때만 해제한다
   const onBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (event.currentTarget.contains(event.relatedTarget)) return;
+    setPointerFocus(false);
     setSelected(null);
     setAnnouncement("");
   };
@@ -132,13 +138,20 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
         aria-label={pnlTrendSummary(data)}
         aria-roledescription="추이 차트"
         aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
+        data-animated={animated}
         onKeyDown={onKeyDown}
         onBlur={onBlur}
         onMouseDown={onMouseDown}
         // touch-pan-y: 세로 스크롤은 브라우저에 맡기고 가로 끌기만 차트가 받는다
-        className="h-55 touch-pan-y select-none **:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className={cn(
+          "h-55 touch-pan-y select-none **:outline-none",
+          pointerFocus
+            ? "outline-none"
+            : "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        )}
       >
-        <ResponsiveContainer width="100%" height="100%">
+        {/* 첫 측정 전 기본 크기(-1)가 recharts 경고를 내므로 양수 초기값을 준다. 높이는 h-55(220px)로 고정이다 */}
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 220 }}>
           <AreaChart data={points} accessibilityLayer={false} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
             <XAxis
               dataKey="time"
@@ -164,7 +177,7 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
               fill="none"
               dot={points.length === 1}
               activeDot={false}
-              isAnimationActive={!reduceMotion}
+              isAnimationActive={animated}
             />
             <Area
               type="monotone"
@@ -176,7 +189,7 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
               fillOpacity={0.12}
               dot={points.length === 1}
               activeDot={false}
-              isAnimationActive={!reduceMotion}
+              isAnimationActive={animated}
             />
             {active && <ReferenceLine x={active.time} stroke="var(--ink-mute)" strokeDasharray="3 3" />}
             {active && <ReferenceLine y={active.value} stroke="var(--ink-mute)" strokeDasharray="3 3" />}

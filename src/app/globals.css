@@ -297,8 +297,9 @@ input,
   --color-zinc-950: oklch(14.1% 0.005 285.823);
 }
 
-/* 차트 축·극좌표 눈금 글자: 테마 토큰을 따라 다크에서도 4.5:1 이상(recharts 의 fill 속성보다 CSS 가 우선) */
-.recharts-cartesian-axis-tick text,
+/* 차트 축·극좌표 눈금 글자: 테마 토큰을 따라 다크에서도 4.5:1 이상(recharts 3 은 fill 을 속성으로 주므로 CSS 가 우선).
+   직교축 글자는 눈금 선을 감싸는 .recharts-cartesian-axis-tick 이 아니라 .recharts-cartesian-axis-tick-label 그룹 안에 있다. */
+.recharts-cartesian-axis-tick-label text,
 .recharts-polar-angle-axis-tick text {
   fill: var(--ink-mute);
 }

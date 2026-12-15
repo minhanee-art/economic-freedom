@@ -78,7 +78,7 @@ test("Nasdaq 제안을 고르면 세전 배당금·날짜(지급일)가 채워�
   assert.match(document.body.textContent ?? "", /세전/);
   assert.match(document.body.textContent ?? "", /지급일 미상/, "Yahoo 행은 지급일 미상으로 보인다");
 
-  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "2025-11-13 배당으로 칸 채우기" }));
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "지급일 2025-11-13 주당 0.26 배당으로 칸 채우기" }));
   assert.equal(value(/세전 배당금/), "3.25");
   assert.equal(value(/세후 배당금/), "", "세후는 채우지 않는다");
   assert.equal(value("날짜"), "2025-11-13");
@@ -93,7 +93,7 @@ test("Yahoo 제안(지급일 미상)은 날짜를 비우고, 지급일 없이 '�
   handler = (call) => (call.url.startsWith("/api/market/us-dividend") ? json({ source: "yahoo", suggestions }) : json({}));
   renderUsd();
   await loadSuggestions();
-  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당락일 2025-08-11 배당으로 칸 채우기" }));
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "지급일 미상(배당락일 2025-08-11) 주당 0.278 배당으로 칸 채우기" }));
   assert.equal(value(/세전 배당금/), "3.48");
   assert.equal(value("날짜"), "", "배당락일을 지급일로 쓰지 않는다");
   assert.match(rtl.screen.getByTestId("us-dividend-applied").textContent ?? "", /지급일 미상/);
@@ -128,4 +128,120 @@ test("원화(국내) 종목에는 제안 패널이 없다", () => {
   rtl.render(React.createElement(DividendClient, { holdings: [aapl, krw], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
   rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: krw.id } });
   assert.equal(rtl.screen.queryByTestId("us-dividend-suggest"), null);
+});
+
+// ── 교차 검토 회귀 ─────────────────────────────────────────────
+const msft = { id: "22222222-0000-4000-8000-000000000002", code: "MSFT", name: "마이크로소프트", category: "주식", shares: null, currency: "USD", shares_dec: "3" };
+const today = () => new Date().toISOString().split("T")[0];
+const fillButtons = () => rtl.screen.getAllByRole("button", { name: /칸 채우기/ });
+const suggestRoute = (rows = suggestions) => (call: Call) =>
+  call.url.startsWith("/api/market/us-dividend") ? json({ source: "nasdaq", suggestions: rows }) : json({});
+
+test("[검토 1] 제안으로 채운 뒤 종목을 바꾸면 채운 금액·날짜·자동 메모가 지워져 다른 종목으로 저장되지 않는다", async () => {
+  handler = suggestRoute();
+  rtl.render(React.createElement(DividendClient, { holdings: [aapl, msft], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  rtl.fireEvent.click(fillButtons()[0]);
+  assert.equal(value(/세전 배당금/), "3.25");
+
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: msft.id } });
+  assert.equal(value(/세전 배당금/), "", "AAPL 제안 금액이 MSFT 에 남지 않는다");
+  assert.equal(value("날짜"), today(), "AAPL 지급일이 남지 않는다(처음 기본값으로)");
+  assert.equal(value("메모 (선택)"), "");
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(writes(), []);
+});
+
+test("[검토 1] 채운 값을 사용자가 고친 칸은 종목을 바꿔도 남긴다(기존 동작: 종목 변경은 환율만 지운다)", async () => {
+  handler = suggestRoute();
+  rtl.render(React.createElement(DividendClient, { holdings: [aapl, msft], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  rtl.fireEvent.click(fillButtons()[0]);
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/세전 배당금/), { target: { value: "4.00" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: msft.id } });
+  assert.equal(value(/세전 배당금/), "4.00");
+  assert.equal(value("날짜"), today(), "고치지 않은 제안 날짜는 지운다");
+});
+
+test("[검토 1] 계좌가 바뀌면(새 목록) 제안으로 채운 값을 지운다", async () => {
+  handler = suggestRoute();
+  const props = { holdings: [aapl], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies };
+  const view = rtl.render(React.createElement(DividendClient, props));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  rtl.fireEvent.click(fillButtons()[0]);
+  const otherAccountAapl = { ...aapl, id: "22222222-0000-4000-8000-000000000009" };
+  view.rerender(React.createElement(DividendClient, { ...props, holdings: [otherAccountAapl], initialDividends: [] }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: otherAccountAapl.id } });
+  assert.equal(value(/세전 배당금/), "");
+  assert.equal(value("날짜"), today());
+});
+
+test("[검토 2] 조회 뒤 보유 수량이 바뀌면 이전 수량 기준 목록을 버린다", async () => {
+  handler = suggestRoute();
+  const props = { holdings: [aapl], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies };
+  const view = rtl.render(React.createElement(DividendClient, props));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  assert.match(document.body.textContent ?? "", /12\.5주/);
+  view.rerender(React.createElement(DividendClient, { ...props, holdings: [{ ...aapl, shares_dec: "20" }] }));
+  // 같은 보유(id)라도 수량이 바뀌면 3.25(12.5주 기준) 목록을 보이지 않는다
+  assert.equal(rtl.screen.queryAllByRole("button", { name: /칸 채우기/ }).length, 0);
+  assert.doesNotMatch(document.body.textContent ?? "", /3\.25/);
+  assert.ok(rtl.screen.getByRole("button", { name: "배당 제안 불러오기" }));
+});
+
+test("[검토 3] 지급일 미상 행이 있으면 아직 지급 전일 수 있다고 알린다", async () => {
+  handler = suggestRoute();
+  renderUsd();
+  await loadSuggestions();
+  assert.match(document.body.textContent ?? "", /아직 지급되지 않았을 수 있습니다/);
+});
+
+test("[검토 4] 같은 지급일의 정규·추가 배당 두 행을 따로 고를 수 있다", async () => {
+  const base = { source: "nasdaq", currency: "USD", exDate: "2025-11-10", payDate: "2025-11-13", basis: "gross" };
+  handler = suggestRoute([
+    { ...base, perShareAmount: "0.42", grossTotal: "5.25" },
+    { ...base, perShareAmount: "0.03", grossTotal: "0.38" },
+  ]);
+  renderUsd();
+  await loadSuggestions();
+  assert.equal(fillButtons().length, 2);
+  assert.notEqual(fillButtons()[0].getAttribute("aria-label"), fillButtons()[1].getAttribute("aria-label"));
+  rtl.fireEvent.click(fillButtons()[1]);
+  assert.equal(value(/세전 배당금/), "0.38");
+});
+
+test("[검토 5] 늦게 온 이전 종목 응답이 지금 종목의 목록을 지우지 않는다", async () => {
+  let releaseAapl: (r: Response) => void = () => {};
+  handler = (call) => {
+    if (!call.url.startsWith("/api/market/us-dividend")) return json({});
+    if (call.url.includes("symbol=AAPL")) return new Promise<Response>((resolve) => (releaseAapl = resolve));
+    return json({ source: "nasdaq", suggestions: [{ ...suggestions[0], grossTotal: "0.78" }] });
+  };
+  rtl.render(React.createElement(DividendClient, { holdings: [aapl, msft], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당 제안 불러오기" }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: msft.id } });
+  await loadSuggestions();
+  releaseAapl(json({ source: "nasdaq", suggestions }));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(fillButtons().length, 1, "MSFT 목록이 남아 있다");
+  assert.match(document.body.textContent ?? "", /0\.78/);
+});
+
+test("[검토 7] 자동 메모는 새 제안으로 바뀌고, 사용자가 고친 메모는 그대로 둔다", async () => {
+  handler = suggestRoute();
+  renderUsd();
+  await loadSuggestions();
+  rtl.fireEvent.click(fillButtons()[0]);
+  assert.match(value("메모 (선택)"), /2025-11-10/);
+  rtl.fireEvent.click(fillButtons()[1]);
+  assert.match(value("메모 (선택)"), /Yahoo.*2025-08-11/, "다른 제안으로 채우면 자동 메모도 새 제안을 가리킨다");
+  rtl.fireEvent.change(rtl.screen.getByLabelText("메모 (선택)"), { target: { value: "특별배당 포함" } });
+  rtl.fireEvent.click(fillButtons()[0]);
+  assert.equal(value("메모 (선택)"), "특별배당 포함");
 });

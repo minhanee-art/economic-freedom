@@ -22,6 +22,7 @@ import {
   STALE_FX_MESSAGE,
   type FxInput,
 } from "@/components/portfolio/foreign-inputs";
+import { UsDividendSuggest, type UsDividendSuggestionRow } from "./us-dividend-suggest";
 
 export interface DividendHoldingOption {
   id: string;
@@ -155,6 +156,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
       setError({ message: decimalError });
       return;
     }
+    // 제안값(지급일 미상)으로 채우면 날짜 칸이 비어 있다 — 배당락일로 대신 채우지 않고 지급일을 받는다
+    if (!date) {
+      setError({ message: "날짜(지급일)를 입력해 주세요." });
+      return;
+    }
     if (!isPositiveDecimal(gross) && !isPositiveDecimal(net)) {
       setError({ message: "세전 또는 세후 배당금 중 하나는 입력해 주세요." });
       return;
@@ -201,6 +207,16 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
     } finally {
       setIsAdding(false);
     }
+  };
+
+  // 미국 종목 배당 제안: 세전 배당금과 날짜(지급일)만 채운다. 세후·환율·입금액은 건드리지 않고, 저장하지 않는다.
+  // 지급일을 모르면(Yahoo) 날짜를 비운다 — 배당락일을 지급일로 쓰지 않는다.
+  const applySuggestion = (row: UsDividendSuggestionRow & { grossTotal: string }) => {
+    setGross(row.grossTotal);
+    const nextDate = row.payDate ?? "";
+    setDate(nextDate);
+    setPayFx((prev) => fxAfterContextChange(prev, { currency: selectedHolding?.currency ?? "", date: nextDate }, false));
+    if (!memo) setMemo(`배당 제안(${row.source === "nasdaq" ? "Nasdaq" : "Yahoo"}, 배당락일 ${row.exDate})`);
   };
 
   const amountError = integerFieldError("배당금액", amount);
@@ -334,6 +350,15 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
 
           {foreignSelected && selectedHolding?.currency ? (
             <div className="sm:col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="foreign-dividend-fields">
+              {/* 미국 종목(USD)만 — 국내 개별 주식은 직접 입력 */}
+              {selectedHolding.currency === "USD" && (
+                <UsDividendSuggest
+                  holding={{ id: selectedHolding.id, code: selectedHolding.code, currency: selectedHolding.currency, shares_dec: selectedHolding.shares_dec }}
+                  minorUnit={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2}
+                  currencies={currencies}
+                  onApply={applySuggestion}
+                />
+              )}
               <DecimalField id="dividend-gross" label={`세전 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={gross} onChange={setGross}
                 maxDecimals={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2} />
               <DecimalField id="dividend-net" label={`세후 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={net} onChange={setNet}

@@ -20,6 +20,8 @@ import {
   fillScrollY,
   receiptDateError,
   unitPriceCurrencies,
+  dateAfterSave,
+  type SuggestFill,
   type SuggestLoadOutcome,
 } from "../../mobile/src/utils/dividend-suggest";
 
@@ -190,4 +192,37 @@ test("[재점검 1] 채운 뒤: 세전 칸이 화면 위쪽에 오는 스크롤 
   for (const s of ["fillScrollY(", "isReduceMotionEnabled(", "scrollTo("]) assert.ok(screen.includes(s), s);
   const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
   for (const s of ["appliedMessage(", "announceForAccessibility(", "accessibilityLiveRegion"]) assert.ok(comp.includes(s), s);
+});
+
+// ── 최종 교차 검토 ─────────────────────────────────────────────
+test("[최종] 흐름: AAPL 제안 지급일을 편집 없이 저장 → MSFT 선택 → 금액만 넣고 저장하면 수령일은 오늘", () => {
+  const today = "2026-12-15";
+  // 화면 상태를 순서대로 흉내 낸다(record-dividend 의 채우기·저장·종목 변경과 같은 함수 호출)
+  let fillState: SuggestFill | null = null;
+  let date = today;
+  let holdingId: string | null = "aapl";
+  // 1) AAPL 제안 채우기
+  fillState = newSuggestFill("aapl", "acc-1");
+  date = "2025-11-13";
+  // 2) 편집 없이 저장 성공 → 화면은 저장 뒤 fill 을 잊는다
+  const saved1 = { holdingId, date };
+  date = dateAfterSave(fillState, date, today);
+  fillState = null;
+  assert.deepEqual(saved1, { holdingId: "aapl", date: "2025-11-13" });
+  // 3) MSFT 선택 — 남은 채움이 없으니 종목 변경 정리는 할 일이 없다
+  holdingId = "msft";
+  assert.equal(isFillStale(fillState, holdingId, "acc-1"), false);
+  // 4) 금액만 넣고 저장
+  const saved2 = { holdingId, date };
+  assert.deepEqual(saved2, { holdingId: "msft", date: today }, "MSFT 에 AAPL 지급일이 들어가지 않는다");
+});
+
+test("[최종] 사용자가 직접 넣거나 고친 수령일은 저장 뒤에도 남는다(기존 동작)", () => {
+  const today = "2026-12-15";
+  assert.equal(dateAfterSave(null, "2025-10-01", today), "2025-10-01", "제안 없이 직접 넣은 날짜");
+  assert.equal(dateAfterSave(markUserEdited(newSuggestFill("aapl", "acc-1"), "date"), "2025-11-14", today), "2025-11-14", "채운 뒤 고친 날짜");
+  // 금액만 고친 경우: 날짜는 여전히 제안 값 → 오늘로
+  assert.equal(dateAfterSave(markUserEdited(newSuggestFill("aapl", "acc-1"), "gross"), "2025-11-13", today), today);
+  const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
+  assert.ok(screen.includes("dateAfterSave("), "저장 성공 경로가 이 판정을 쓴다");
 });

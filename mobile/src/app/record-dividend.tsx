@@ -23,7 +23,7 @@ import type { DividendRecord } from "@/types";
 import { confirmDestructive } from "@/utils/confirm";
 import { formatKRWFull } from "@/utils/format";
 import { baseCurrencyOf, findCurrency, formatFxRate, formatMoney, holdingCurrency, isForeignHolding } from "@/utils/money";
-import { fillScrollY, isFillStale, markUserEdited, newSuggestFill, receiptDateError, resetFilledFields, type SuggestFill } from "@/utils/dividend-suggest";
+import { dateAfterSave, fillScrollY, isFillStale, markUserEdited, newSuggestFill, receiptDateError, resetFilledFields, type SuggestFill } from "@/utils/dividend-suggest";
 import { decimalInputError, FX_RATE_DECIMALS, parseDecimalInput, RequestKeyTracker, parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
 type Errors = { holding?: string; amount?: string; gross?: string; net?: string; date?: string; fxRate?: string; received?: string };
@@ -197,6 +197,8 @@ export default function RecordDividendScreen() {
       await createDividendBreakdown(session.token, selectedAccountId, { ...inputs, addRequestKey: addKey({ kind: "breakdown", ...inputs }) });
       const shown = n?.ok ? `세후 ${formatMoney(n.value, currencyCode, summary?.currencies, base)}` : g?.ok ? `세전 ${formatMoney(g.value, currencyCode, summary?.currencies, base)}` : "";
       setDone(`${holding.name} 배당 수령 ${shown}을 기록했습니다.`);
+      // 제안이 채운 뒤 손대지 않은 수령일은 오늘로(다음 종목에 이전 지급일이 남지 않게), 직접 넣은 날짜는 그대로 — dateAfterSave
+      setDate(dateAfterSave(fill, date, todayString()));
       setFill(null);
       setGross("");
       setNet("");

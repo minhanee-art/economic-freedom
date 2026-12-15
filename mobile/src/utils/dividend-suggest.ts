@@ -150,3 +150,11 @@ export function appliedMessage(payDate: string | null): string {
     ? `세전 배당금과 수령일(지급일 ${payDate})을 채웠습니다. 확인한 뒤 '기록 저장'을 눌러주세요.`
     : "세전 배당금을 채웠습니다. 지급일 미상이라 수령일을 비웠습니다 — 실제 지급일을 적어주세요.";
 }
+
+/**
+ * 저장에 성공한 뒤 남길 수령일. 제안이 채운 뒤 사용자가 손대지 않은 날짜는 그 보유의 지급일이라 기본값(오늘)으로 돌린다 —
+ * 남기면 다음에 다른 종목을 금액만 넣어 저장할 때 이전 종목의 지급일이 들어간다. 사용자가 직접 넣거나 고친 날짜는 그대로 둔다(기존 동작).
+ */
+export function dateAfterSave(fill: SuggestFill | null, date: string, today: string): string {
+  return fill?.owned.date ? today : date;
+}

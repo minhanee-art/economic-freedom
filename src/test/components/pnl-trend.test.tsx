@@ -189,3 +189,54 @@ test("PnLAreaChart: 고정 줄은 기본으로 마지막 점, 키보드로 옮�
   assert.match(readout(), /2026-12-15/);
   assert.equal(live(), "");
 });
+
+test("PnLAreaChart: 첫 측정 전에도 recharts 크기 경고를 내지 않는다", async () => {
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(" "));
+  try {
+    await drawChart();
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(warnings.filter((w) => w.includes("should be greater than 0")), []);
+});
+
+test("PnLAreaChart: 키보드 좌우 이동은 전체 범위의 점을 하나씩 빠짐없이 지난다", async () => {
+  const dense = Array.from({ length: 40 }, (_, i) => ({
+    date: i < 30 ? `2025-0${1 + Math.floor(i / 10)}-${String((i % 10) + 1).padStart(2, "0")}` : `2026-12-${String(i - 29 + 5).padStart(2, "0")}`,
+    invested: 1_000_000 + i * 10_000,
+    value: 1_000_000 + i * 10_000,
+  }));
+  rtl.render(<PnLAreaChart data={dense} />);
+  const chart = await rtl.screen.findByRole("application");
+  rtl.fireEvent.keyDown(chart, { key: "Home" });
+  assert.match(readout(), new RegExp(dense[0].date));
+  for (let i = 1; i < dense.length; i++) {
+    rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+    assert.match(readout(), new RegExp(dense[i].date), `${i}번째 점`);
+  }
+  for (let i = dense.length - 2; i >= 0; i--) {
+    rtl.fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    assert.match(readout(), new RegExp(dense[i].date), `${i}번째 점(되돌아가기)`);
+  }
+});
+
+test("PnlTrendCard: 기간을 바꾼 차트는 선 그리기 애니메이션 없이 바로 그린다", async () => {
+  rtl.render(<PnlTrendCard data={data} hasForeign={false} today={TODAY} />);
+  await rtl.screen.findByRole("application");
+  assert.equal((await rtl.screen.findByRole("application")).getAttribute("data-animated"), "true");
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "1년" }));
+  const chart = await rtl.screen.findByRole("application");
+  assert.equal(chart.getAttribute("data-animated"), "false");
+});
+
+test("PnLAreaChart: 누르고 있는 동안은 포커스 테두리를 쓰지 않고, 키를 누르면 돌아온다", async () => {
+  const { area, chart, press } = await drawChart();
+  const ring = () => chart.className.includes("focus-visible:outline-2");
+  assert.equal(ring(), true);
+  rtl.fireEvent.mouseDown(area);
+  assert.equal(ring(), false);
+  press("ArrowLeft");
+  assert.equal(ring(), true);
+});

@@ -1,0 +1,44 @@
+"use client";
+
+import { useState } from "react";
+import { InfoTip } from "@/components/ui/info-tip";
+import { LazyPnLAreaChart } from "./lazy";
+import { PNL_RANGES, sliceRange, type PnlPoint, type PnlRange } from "./pnl-range";
+
+/** "투입 vs 평가 추이" 카드: 제목 · 기간 선택 · 차트. today 는 data 를 만들 때 쓴 날짜와 같아야 한다. */
+export function PnlTrendCard({ data, hasForeign, today }: { data: PnlPoint[]; hasForeign: boolean; today: string }) {
+  const [range, setRange] = useState<PnlRange>("all");
+
+  return (
+    <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="text-base font-bold tracking-tight text-ink">
+          투입 vs 평가 추이
+          <InfoTip label="추이 차트 설명" align="start">
+            과거 구간은 당시 시세가 없어 투입원금 기준선으로 그리고, 평가금액은 현재 시점 한 점만 보여 줍니다.
+            {hasForeign && " 외화 매수 기록은 원화 투입액이 없어 과거 구간에서 빠지고, 현재 시점에만 원화로 환산해 들어갑니다."}
+          </InfoTip>
+        </h2>
+        <div role="group" aria-label="차트 기간" className="flex flex-wrap gap-1">
+          {PNL_RANGES.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={range === option.value}
+              onClick={() => setRange(option.value)}
+              className={`border px-2 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                range === option.value
+                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950"
+                  : "border-zinc-200 bg-white text-zinc-500 hover:border-indigo-200 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* 기간을 바꾸면 고른 점을 버리도록 key 로 다시 만든다 */}
+      <LazyPnLAreaChart key={range} data={sliceRange(data, range, today)} />
+    </div>
+  );
+}

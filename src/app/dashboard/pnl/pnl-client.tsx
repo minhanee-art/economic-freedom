@@ -1,7 +1,9 @@
 "use client";
 
 import { ValuationNotice, type ValuationNoticeData } from "@/components/portfolio/valuation-notice";
-import { LazyPnLAreaChart } from "@/components/charts/lazy";
+import { buildChartData } from "@/components/charts/pnl-range";
+import { PnlTrendCard } from "@/components/charts/pnl-trend-card";
+import { todayKstDateKey } from "@/lib/record-validation";
 import type { Holding, CostBasis, PurchaseRecord } from "@/types";
 import type { CSSProperties } from "react";
 import { formatKRW, formatKRWFull, formatPercent, formatPnlKRW, pnlTextClass, cn } from "@/lib/utils";
@@ -124,7 +126,8 @@ function PnLView({
   });
 
   // 추이 차트 데이터
-  const chartData = buildChartData(purchaseRecords, holdings, costBases);
+  const today = todayKstDateKey(); // 데이터 생성과 기간 계산이 같은 날짜를 쓴다
+  const chartData = buildChartData(purchaseRecords, holdings, costBases, today);
 
   const isEmpty = pnlList.length === 0;
   // 외화 보유가 있을 때만 원본 통화 보기·손익 3분할을 보인다
@@ -209,18 +212,7 @@ function PnLView({
       ) : (
         <>
           {/* 추이 차트 */}
-          {chartData.length >= 2 && (
-            <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
-              <h2 className="mb-3 text-base font-bold tracking-tight text-ink">
-                투입 vs 평가 추이
-                <InfoTip label="추이 차트 설명" align="start">
-                  과거 구간은 당시 시세가 없어 투입원금 기준선으로 그리고, 평가금액은 현재 시점 한 점만 보여 줍니다.
-                  {hasForeign && " 외화 매수 기록은 원화 투입액이 없어 과거 구간에서 빠지고, 현재 시점에만 원화로 환산해 들어갑니다."}
-                </InfoTip>
-              </h2>
-              <LazyPnLAreaChart data={chartData} />
-            </div>
-          )}
+          {chartData.length >= 2 && <PnlTrendCard data={chartData} hasForeign={hasForeign} today={today} />}
 
           {/* 자산군별 손익 요약 */}
           <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
@@ -335,49 +327,4 @@ function PnLView({
       )}
     </div>
   );
-}
-
-/** 매수 기록 기반 추이 데이터 생성 */
-function buildChartData(
-  records: PurchaseRecord[],
-  holdings: Holding[],
-  costBases: CostBasis[]
-) {
-  if (records.length === 0) return [];
-
-  // 과거 시점의 실제 시장 평가금액은 당시 시세가 없어 복원할 수 없다.
-  // 따라서 과거 구간은 투입원금(원가) 기준선으로 표시하고, 실제 평가금액은
-  // 아래에서 현재 시점 한 점으로만 추가한다(여기서 손익 괴리가 드러난다).
-  let cumulativeCost = 0;
-  const data = [...records]
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((r) => {
-      cumulativeCost += r.total_spent;
-      return {
-        date: r.date,
-        invested: cumulativeCost,
-        value: cumulativeCost,
-      };
-    });
-
-  // 현재 시점 추가
-  const currentValue = holdings.reduce(
-    (s, h) => s + h.current_price * h.shares,
-    0
-  );
-  const totalInvested = costBases.reduce((s, cb) => s + cb.total_cost, 0);
-
-  if (totalInvested > 0) {
-    const today = new Date().toISOString().split("T")[0];
-    const lastDate = data[data.length - 1]?.date;
-    if (lastDate !== today) {
-      data.push({
-        date: today,
-        invested: totalInvested,
-        value: currentValue,
-      });
-    }
-  }
-
-  return data;
 }

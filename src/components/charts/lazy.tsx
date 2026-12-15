@@ -20,7 +20,8 @@ export const LazyCategoryPieChart = dynamic(
 
 export const LazyPnLAreaChart = dynamic(
   () => import("./pnl-area-chart").then((m) => m.PnLAreaChart),
-  { ssr: false, loading: () => <ChartPlaceholder height="h-55" /> }
+  // 고정 줄(h-24 / md:h-12) + 차트(h-55)
+  { ssr: false, loading: () => <ChartPlaceholder height="h-79 md:h-67" /> }
 );
 
 export const LazyDividendBarChart = dynamic(

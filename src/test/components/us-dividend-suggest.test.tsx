@@ -291,3 +291,55 @@ test("[2차 1] 사용자가 같은 글자로 다시 친 메모는 다른 제안�
   rtl.fireEvent.click(fillButtons()[1]);
   assert.equal(value("메모 (선택)"), autoMemo);
 });
+
+// ── 화면 점검 회귀 ─────────────────────────────────────────────
+test("[화면 2] 안내 조사: '10주로', '12.5주로' — '주으로' 가 아니다", async () => {
+  handler = suggestRoute();
+  for (const [h, shares] of [[{ ...aapl, shares_dec: "10" }, "10"], [aapl, "12.5"]] as const) {
+    rtl.cleanup();
+    rtl.render(React.createElement(DividendClient, { holdings: [h], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+    rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: h.id } });
+    await loadSuggestions();
+    const text = document.body.textContent ?? "";
+    assert.match(text, new RegExp(`지금 보유 수량 ${shares.replace(".", "\\.")}주로 계산한`));
+    assert.doesNotMatch(text, /주으로/);
+  }
+});
+
+test("[화면 1] 좁은 화면: 날짜는 줄바꿈되지 않는 덩어리이고, 행은 좁으면 세로(금액·버튼은 아래 줄), sm 이상은 가로", async () => {
+  handler = suggestRoute();
+  renderUsd();
+  await loadSuggestions();
+  const rows = rtl.screen.getByTestId("us-dividend-suggest").querySelectorAll("li");
+  assert.equal(rows.length, 2);
+  for (const li of rows) {
+    const cls = li.className.split(/\s+/);
+    assert.ok(cls.includes("flex-col") && cls.includes("sm:flex-row") && cls.includes("sm:items-center"), li.className);
+  }
+  // 날짜가 들어간 조각은 모두 whitespace-nowrap 안에 통째로 있다
+  const nowrap = [...rows[0].querySelectorAll(".whitespace-nowrap")].map((el) => el.textContent);
+  assert.ok(nowrap.includes("지급일 2025-11-13"), JSON.stringify(nowrap));
+  assert.ok(nowrap.includes("배당락일 2025-11-10"), JSON.stringify(nowrap));
+  const yahooNowrap = [...rows[1].querySelectorAll(".whitespace-nowrap")].map((el) => el.textContent);
+  assert.ok(yahooNowrap.includes("지급일 미상") && yahooNowrap.includes("배당락일 2025-08-11"), JSON.stringify(yahooNowrap));
+});
+
+test("[화면 3] 날짜 없이 '배당금 추가'를 누르면 날짜 칸 아래에 안내가 보이고 날짜 칸으로 포커스가 간다", async () => {
+  handler = suggestRoute();
+  renderUsd();
+  await loadSuggestions();
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: /지급일 미상.*칸 채우기/ }));
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await new Promise((r) => setTimeout(r, 20));
+  const dateInput = rtl.screen.getByLabelText("날짜") as HTMLInputElement;
+  const describedBy = dateInput.getAttribute("aria-describedby");
+  assert.ok(describedBy, "날짜 칸이 안내를 가리킨다");
+  assert.equal(document.getElementById(describedBy!)?.textContent, "날짜(지급일)를 입력해 주세요.");
+  assert.equal(dateInput.getAttribute("aria-invalid"), "true");
+  assert.equal(document.activeElement, dateInput, "날짜 칸으로 포커스가 간다(화면도 그리로 스크롤된다)");
+  assert.deepEqual(writes(), []);
+  // 날짜를 넣으면 칸 아래 안내는 사라진다
+  rtl.fireEvent.change(dateInput, { target: { value: "2025-08-14" } });
+  assert.equal(dateInput.getAttribute("aria-invalid"), null);
+  assert.equal(document.getElementById(describedBy!), null);
+});

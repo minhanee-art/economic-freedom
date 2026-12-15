@@ -90,7 +90,7 @@ export function UsDividendSuggest({
       {view.status === "ready" && (
         <>
           <p className="text-xs text-ink-mute">
-            제안 금액은 출처의 주당 배당금 × 지금 보유 수량{quantity ? ` ${quantity}주` : ""}으로 계산한 <strong>세전</strong> 금액입니다.
+            제안 금액은 출처의 주당 배당금 × {quantity ? `지금 보유 수량 ${quantity}주로` : "지금 보유 수량으로"} 계산한 <strong>세전</strong> 금액입니다.
             세후 금액·실제 입금액은 출처에 없으니 직접 확인해 적어 주세요. 그때의 보유 수량과 다를 수 있습니다.
           </p>
           {view.rows.some((r) => !r.payDate) && (
@@ -101,16 +101,25 @@ export function UsDividendSuggest({
           {!quantity && <p className="text-xs text-caution">보유 수량을 알 수 없어 금액을 계산하지 못했습니다. 주당 금액만 참고하세요.</p>}
           <ul className="divide-y divide-hairline border border-hairline bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
             {view.rows.map((row, index) => (
-              <li key={`${index}-${row.source}-${row.exDate}-${row.perShareAmount}`} className="flex items-center gap-3 px-3 py-2">
+              <li key={`${index}-${row.source}-${row.exDate}-${row.perShareAmount}`} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:gap-3">
+                {/* 좁은 화면(sm 미만)에서는 글 영역을 한 줄 전체로 쓰고 금액·버튼은 아래 줄로. 날짜 조각은 줄바꿈하지 않는다
+                    (브라우저는 '2026-11-16' 의 하이픈 뒤에서 줄을 바꿀 수 있다). */}
                 <div className="min-w-0 flex-1 text-xs tabular-nums">
                   <p className="text-ink">
-                    {row.payDate ? `지급일 ${row.payDate}` : <span className="font-semibold text-caution">지급일 미상</span>} · 배당락일 {row.exDate}
+                    {row.payDate ? (
+                      <span className="whitespace-nowrap">{`지급일 ${row.payDate}`}</span>
+                    ) : (
+                      <span className="whitespace-nowrap font-semibold text-caution">지급일 미상</span>
+                    )}
+                    {" · "}
+                    <span className="whitespace-nowrap">{`배당락일 ${row.exDate}`}</span>
                   </p>
                   <p className="text-ink-mute">
                     주당 {formatUnitPrice(row.perShareAmount, holding.currency, currencies)} · {SOURCE_LABEL[row.source] ?? row.source}
                   </p>
                 </div>
-                <span className="text-sm font-semibold tabular-nums text-ink">{row.grossTotal ? `세전 ${fmt(row.grossTotal)}` : "—"}</span>
+                <div className="flex items-center justify-between gap-3 sm:justify-end">
+                <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink">{row.grossTotal ? `세전 ${fmt(row.grossTotal)}` : "—"}</span>
                 <button
                   type="button"
                   disabled={!row.grossTotal}
@@ -124,6 +133,7 @@ export function UsDividendSuggest({
                 >
                   채우기
                 </button>
+                </div>
               </li>
             ))}
           </ul>

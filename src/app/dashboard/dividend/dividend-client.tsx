@@ -2,7 +2,7 @@
 
 import { josa } from "@/lib/josa";
 import { LazyDividendBarChart } from "@/components/charts/lazy";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { formatKRWFull, formatKRW, missingFields } from "@/lib/utils";
 import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { InlineError, failureMessage } from "@/components/dashboard/inline-error";
@@ -85,6 +85,7 @@ function isForeignHolding(h: HoldingOption | undefined): boolean {
 }
 
 const defaultDate = () => new Date().toISOString().split("T")[0];
+const DATE_REQUIRED_MESSAGE = "날짜(지급일)를 입력해 주세요.";
 
 /**
  * 미국 종목 배당 제안으로 채운 칸(어느 보유의 것인지와 함께). owned: 칸별로 '제안이 채운 뒤 사용자가 아직 손대지 않았는가'.
@@ -112,6 +113,12 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
   const [receivedKrw, setReceivedKrw] = useState("");
   const [addAsNew, setAddAsNew] = useState(false);
   const [fill, setFill] = useState<SuggestFill | null>(null);
+  // 날짜(지급일) 없이 외화 배당을 저장하려 했을 때: 위 요약 오류와 함께 날짜 칸 아래에도 보이고 날짜 칸으로 포커스를 옮긴다
+  // (소수 칸 오류와 같은 방식 — 칸 아래 안내 + 위 요약). 날짜를 넣으면 지운다.
+  const [dateMissing, setDateMissing] = useState(false);
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  // 날짜가 들어오면(직접 입력·제안·종목 변경으로 기본값 복원) 칸 아래 안내는 사라진다
+  const showDateMissing = dateMissing && !date;
   // 제안으로 채운 값은 그 보유의 값이다 — 종목이 바뀌거나 계좌가 바뀌면(목록이 새로 와 종목 선택이 풀린다) 지운다.
   // 단, 채운 뒤 사용자가 한 번이라도 편집한 칸은 사용자 값이라 남긴다: 기존 화면도 종목을 바꿀 때 사용자가 친 금액·날짜·메모는 두고
   // 다른 통화 기준인 환율만 지운다(아래 select onChange). 렌더 중 조정(이전 값과 비교) 방식이라 effect 를 쓰지 않는다.
@@ -183,7 +190,10 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
     }
     // 제안값(지급일 미상)으로 채우면 날짜 칸이 비어 있다 — 배당락일로 대신 채우지 않고 지급일을 받는다
     if (!date) {
-      setError({ message: "날짜(지급일)를 입력해 주세요." });
+      setError({ message: DATE_REQUIRED_MESSAGE });
+      setDateMissing(true);
+      // 버튼보다 한참 위(요약 오류)만으로는 누른 사람이 못 볼 수 있다 — 날짜 칸으로 포커스(브라우저가 그 칸으로 스크롤한다)
+      dateInputRef.current?.focus();
       return;
     }
     if (!isPositiveDecimal(gross) && !isPositiveDecimal(net)) {
@@ -422,8 +432,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
           <div>
             <label htmlFor="dividend-form-3" className="block text-xs text-ink-mute mb-1">날짜</label>
             <input id="dividend-form-3"
+              ref={dateInputRef}
               type="date"
               value={date}
+              aria-invalid={showDateMissing ? true : undefined}
+              aria-describedby={showDateMissing ? "dividend-form-3-error" : undefined}
               onChange={(e) => {
                 setDate(e.target.value);
                 userEdited("date");
@@ -432,6 +445,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               }}
               className="w-full h-10 border border-hairline bg-white px-3 text-sm tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />
+            <IntegerFieldError id="dividend-form-3-error" error={showDateMissing ? DATE_REQUIRED_MESSAGE : null} />
           </div>
 
           <div>

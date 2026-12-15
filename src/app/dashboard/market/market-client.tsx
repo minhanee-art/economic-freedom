@@ -36,6 +36,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
   const [news, setNews] = useState<NewsItem[]>([]);
   const [indices, setIndices] = useState<IndexData[]>([]);
   const [loadingNews, setLoadingNews] = useState(true);
+  const [newsFailed, setNewsFailed] = useState(false);
   const [loadingIndices, setLoadingIndices] = useState(true);
   const [newsQuery, setNewsQuery] = useState("연금");
   // 새로 조회한 시세(화면 표시용, 저장하지 않는다 — 저장은 홈의 '시세 새로고침')
@@ -87,8 +88,10 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
       const res = await fetch(`/api/market/news?q=${encodeURIComponent(query)}`);
       const data = await res.json();
       setNews(data.news ?? []);
+      setNewsFailed(!res.ok || Boolean(data.error));
     } catch {
-      // ignore
+      setNews([]);
+      setNewsFailed(true);
     }
     setLoadingNews(false);
   };
@@ -245,7 +248,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
           </div>
         ) : news.length === 0 ? (
           <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
-            뉴스를 찾을 수 없습니다.
+            {newsFailed ? "뉴스를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요." : "뉴스를 찾을 수 없습니다."}
           </p>
         ) : (
           <div className="space-y-2">

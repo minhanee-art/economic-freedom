@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
-import { createDividend, createDividendBreakdown, deleteDividend, listDividends } from "@/api/records";
+import { createDividend, createDividendBreakdown, deleteDividend, listDividends, type UsDividendSuggestion } from "@/api/records";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows } from "@/components/Card";
 import { ChoiceGroup } from "@/components/Choice";
 import { DividendAutoFetch } from "@/components/DividendAutoFetch";
+import { UsDividendSuggest } from "@/components/UsDividendSuggest";
 import { DateField, TextField } from "@/components/Field";
 import { FxRateField, loadedFxMatches, type FxLoadedFor, type FxSource } from "@/components/FxRateField";
 import { EmojiLine, EmojiList } from "@/components/InfoTip";
@@ -290,6 +291,19 @@ export default function RecordDividendScreen() {
     return parts.filter(Boolean).join(" · ");
   }
 
+  // 미국 종목 배당 제안: 세전 배당금과 수령일(지급일)만 채운다. 세후·환율·입금액은 건드리지 않고, 저장하지 않는다.
+  // 지급일을 모르면(Yahoo) 수령일을 비운다 — 배당락일을 지급일로 쓰지 않는다(비운 채로는 저장이 막힌다).
+  const applySuggestion = (row: UsDividendSuggestion & { grossTotal: string }) => {
+    setDone("");
+    setGross(row.grossTotal);
+    clearError("gross");
+    clearError("net");
+    const nextDate = row.payDate ?? "";
+    if (nextDate !== date) clearLoadedFx();
+    setDate(nextDate);
+    clearError("date");
+  };
+
   const handleAutoSaved = async (message: string) => {
     setError("");
     setDone(message);
@@ -326,8 +340,22 @@ export default function RecordDividendScreen() {
       {noHoldings ? null : (
         <>
           {foreignBlocked ? <Notice tone="caution">해외 종목 입력이 아직 열리지 않았습니다. 이 종목의 배당은 웹이나 다음 앱 버전에서 기록할 수 있습니다.</Notice> : null}
-          {/* 분배금 자동 조회는 국내 ETF 전용(원화)이라 해외 종목에서는 보이지 않는다 */}
-          {foreign ? null : (
+          {/* 분배금 자동 조회는 국내 ETF 전용(원화)이라 해외 종목에서는 보이지 않는다. 미국 종목(USD)은 배당 제안(칸 채우기만)을 쓴다. */}
+          {foreign ? (
+            holding && breakdownMode && !foreignBlocked && currencyCode === "USD" && currencyInfo ? (
+              <UsDividendSuggest
+                holding={holding}
+                token={session?.token ?? null}
+                currencyCode={currencyCode}
+                minorUnit={currencyInfo.minorUnit}
+                currencies={summary?.currencies}
+                base={base}
+                disabled={isSubmitting || deletingId !== null}
+                onApply={applySuggestion}
+                onAuthError={handleAuthErrors}
+              />
+            ) : null
+          ) : (
           <DividendAutoFetch
             holding={holding}
             token={session?.token ?? null}

@@ -10,7 +10,8 @@
 // - 금액 계산·합산은 money.ts / valuation.ts(Decimal).
 // - 리포트와 함께 계좌별 오늘(KST) 평가 스냅샷을 저장한다(portfolio_value_snapshots). "저장된 현재가"로만 쓴다:
 //   1) 받은 시세를 holdings.current_price_dec 에 먼저 저장한다(화면 갱신 경로와 같은 규칙 — src/lib/holding-prices.ts).
-//      UPDATE … RETURNING 으로 실제로 저장된 보유를 확인한다.
+//      UPDATE … RETURNING 으로 실제로 저장된 보유를 확인한다. 시세를 조회한 종목(보유 code·instrument 연결·quote_code)이 저장 시점에도
+//      같은 보유만 저장한다 — 조회 도중 종목코드가 바뀐 보유는 저장되지 않아 그 계좌 스냅샷도 건너뛴다(price_not_stored).
 //   2) 화면 방문 경로와 완전히 같은 함수(recordDailyPortfolioSnapshot → loadValuation, 값 덮어쓰기 없음)로 계좌마다 평가한다.
 //      평가에 들어간 보유(수량 > 0)가 모두 "이번 실행에서 시세를 받아 저장을 확인한 보유"일 때만 쓴다. 그래야 뒤이은 화면 조회가
 //      같은 날 줄을 다시 써도 같은 값이다. 하나라도 아니면(시세 못 받음·외화 입력 플래그 꺼짐·UPDATE 실패·조회 도중 추가된 보유)
@@ -66,6 +67,7 @@ type Row = {
   total_shares_dec: string | null;
   total_settled_krw: string | null;
   quote_code: string | null;
+  instrument_id: string | null;
 };
 
 type Priced = { row: Row; price: string | null; live: boolean };
@@ -140,7 +142,16 @@ type PriceStore = { stored: number; error?: string };
 async function savePrices(userId: string, priced: Priced[]): Promise<{ result: PriceStore; storedPrices: Map<string, string> }> {
   const items = priced
     .filter((p) => p.live && p.price)
-    .map((p) => ({ id: p.row.id, accountId: p.row.account_id, currencyCode: p.row.currency_code, price: p.price as string }));
+    .map((p) => ({
+      id: p.row.id,
+      accountId: p.row.account_id,
+      currencyCode: p.row.currency_code,
+      price: p.price as string,
+      // 시세를 조회할 때 쓴 종목 식별값 — 저장 시점에도 같아야 저장된다(holding-prices.ts)
+      code: p.row.code,
+      instrumentId: p.row.instrument_id,
+      quoteCode: p.row.quote_code,
+    }));
   try {
     const storedPrices = await storeLiveHoldingPrices(userId, items);
     return { result: { stored: storedPrices.size }, storedPrices };
@@ -230,7 +241,7 @@ async function handle(request: NextRequest) {
            h.current_price_dec::text AS current_price_dec,
            cb.total_cost_dec::text AS total_cost_dec, cb.total_shares_dec::text AS total_shares_dec,
            cb.total_settled_krw::text AS total_settled_krw,
-           i.quote_code
+           i.quote_code, h.instrument_id
     FROM holdings h
     JOIN portfolio_accounts pa ON pa.id = h.account_id AND pa.user_id = h.user_id
     LEFT JOIN cost_basis cb ON cb.holding_id = h.id AND cb.user_id = h.user_id AND cb.account_id = h.account_id

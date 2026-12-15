@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DB 통합 테스트 실행 — 일회용 Postgres를 띄우고 실제 SQL로 검증한다.
 #   - src/test/portfolio-returns.db.test.ts (getPortfolioReturnSummary)
-#   - src/test/cron-portfolio-snapshot.db.test.ts (크론 평일 스냅샷 — 저장 확인된 현재가로만 씀·플래그 OFF/UPDATE 실패/조회 중 추가 보유는 건너뜀·빈 계좌 0원·전량 매도 외화는 fx_missing 아님·계좌 목록 실패 격리·실패 시 500·알려진 경합 한계)
+#   - src/test/cron-portfolio-snapshot.db.test.ts (크론 평일 스냅샷 — 저장 확인된 현재가로만 씀·플래그 OFF/UPDATE 실패/조회 중 추가 보유는 건너뜀·빈 계좌 0원·전량 매도 외화는 fx_missing 아님·계좌 목록 실패 격리·시세 조회 중 종목이 바뀐 보유는 저장 안 함·실패 시 500·알려진 경합 한계)
 #   - src/test/account-delete.db.test.ts   (DELETE /api/me 계정 삭제)
 #   - src/test/auth-hardening.db.test.ts   (세션 버전 토큰 폐기, Google 첫 연결 선점 차단, 계좌 지정 소유권)
 #   - src/test/pension.db.test.ts          (연금 설계 테이블·쿼리, 배우자 총급여 구간 컬럼 보장)

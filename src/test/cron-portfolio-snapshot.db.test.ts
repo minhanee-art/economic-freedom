@@ -20,6 +20,7 @@ const H_USD = "88888888-8888-4888-8888-888888888888";
 const H_LATE = "99999999-9999-4999-8999-999999999999";
 const ACCOUNT_3 = "33333333-3333-4333-8333-555555555555";
 const INSTRUMENT_USD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const INSTRUMENT_USD_2 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const FX_A = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const FX_B = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
@@ -34,6 +35,8 @@ let telegramFails = false;
 let worldQuotes: Record<string, { price: string; currency: string }> = {};
 /** KIS 시세를 돌려주기 직전에 부른다(시세 조회 도중의 쓰기를 흉내 낸다) */
 let onKisPrice: ((code: string) => Promise<void>) | null = null;
+/** 네이버 해외 시세를 돌려주기 직전에 부른다 */
+let onWorldQuotes: (() => Promise<void>) | null = null;
 /** 이 정규식에 맞는 sql 문장은 예외를 낸다 */
 let failSql: RegExp | null = null;
 /** false 면 기본 환율 조회가 실패한다(저장값도 없음 → unavailable) */
@@ -79,10 +82,13 @@ before(async () => {
   });
   mock.module("@/lib/naver-world-price", {
     namedExports: {
-      fetchNaverWorldQuotes: async (codes: string[]) => ({
+      fetchNaverWorldQuotes: async (codes: string[]) => {
+        if (onWorldQuotes) await onWorldQuotes();
+        return {
         quotes: Object.fromEntries(codes.filter((c) => worldQuotes[c]).map((c) => [c, worldQuotes[c]])),
         errors: {},
-      }),
+        };
+      },
     },
   });
   mock.module("@/lib/fx", {
@@ -115,7 +121,7 @@ after(async () => {
 
 async function cleanup() {
   await db.sql`DELETE FROM users WHERE id = ${USER}`;
-  await db.sql`DELETE FROM instruments WHERE id = ${INSTRUMENT_USD}`;
+  await db.sql`DELETE FROM instruments WHERE id IN (${INSTRUMENT_USD}, ${INSTRUMENT_USD_2})`;
   await db.sql`DELETE FROM fx_rates WHERE id IN (${FX_A}, ${FX_B})`;
 }
 
@@ -125,6 +131,7 @@ async function seed() {
   telegramFails = false;
   worldQuotes = {};
   onKisPrice = null;
+  onWorldQuotes = null;
   failSql = null;
   fxAvailable = true;
   valuationData.clearFxFailureGrace();
@@ -223,15 +230,17 @@ test("크론이 계좌마다 오늘(KST) 스냅샷 한 줄을 쓰고 텔레그�
 });
 
 test("같은 날 두 번 돌려도 한 줄이고 값이 같다", { skip }, async () => {
-  await call();
+  assert.equal((await call()).status, 200);
   const before = await snapshots();
-  await call();
+  assert.equal(before.length, 2); // 계좌마다 한 줄 — 빈 결과끼리 같아서 통과하지 않게
+  assert.equal((await call()).status, 200);
   assert.deepEqual(await snapshots(), before);
 });
 
 test("화면 방문 경로가 같은 입력(같은 현재가)에서 쓴 값과 크론 값이 같다", { skip }, async () => {
-  await call();
+  assert.equal((await call()).status, 200);
   const fromCron = await snapshots();
+  assert.equal(fromCron.length, 2);
   await db.sql`DELETE FROM portfolio_value_snapshots WHERE user_id = ${USER}`;
   await db.sql`UPDATE holdings SET current_price_dec = 42000 WHERE id = ${H_A}`;
   await db.sql`UPDATE holdings SET current_price_dec = 23000 WHERE id = ${H_B}`;
@@ -242,7 +251,7 @@ test("화면 방문 경로가 같은 입력(같은 현재가)에서 쓴 값과 �
 });
 
 test("?accountId= 로 한 계좌만 돌리면 그 계좌만 저장한다", { skip }, async () => {
-  await call(`?accountId=${ACCOUNT_2}`);
+  assert.equal((await call(`?accountId=${ACCOUNT_2}`)).status, 200);
   const rows = await snapshots();
   assert.deepEqual(rows.map((r) => r.account_id), [ACCOUNT_2]);
 });
@@ -278,8 +287,9 @@ test("스냅샷 저장이 실패해도 텔레그램 리포트는 나가고, 응�
 });
 
 test("크론 뒤 화면 방문 경로(getPortfolioReturnSummary)를 불러도 그날 스냅샷 값이 바뀌지 않는다", { skip }, async () => {
-  await call();
+  assert.equal((await call()).status, 200);
   const afterCron = await snapshots();
+  assert.equal(afterCron.length, 2);
   await lib.getPortfolioReturnSummary(USER, ACCOUNT);
   await lib.getPortfolioReturnSummary(USER, ACCOUNT_2);
   assert.deepEqual(await snapshots(), afterCron);
@@ -289,7 +299,7 @@ test("크론 뒤 화면 방문 경로(getPortfolioReturnSummary)를 불러도 �
 
 test("시세를 못 받은 보유의 저장 현재가는 그대로이고, 받은 보유만 저장된다", { skip }, async () => {
   livePrices["360750"] = null;
-  await call();
+  assert.equal((await call()).status, 200);
   const prices = Object.fromEntries(
     ((await db.sql`SELECT id, current_price_dec::text AS p FROM holdings WHERE user_id = ${USER}`) as unknown as { id: string; p: string }[]).map((r) => [r.id, Number(r.p)])
   );
@@ -352,18 +362,20 @@ test("외화 입력 플래그가 켜져 있으면 USD 현재가를 저장하고 
 test("알려진 한계: 화면 조회가 크론의 현재가 저장 전에 읽고 크론 스냅샷 뒤에 쓰면 그날 줄은 옛 값이 되고, 화면을 다시 열면 고쳐진다", { skip }, async () => {
   process.env.FOREIGN_WRITES_ENABLED = "1";
   await seedUsd();
-  let cronRan = false;
   // 화면 경로의 환율 조회는 보유·원가를 읽은 뒤, 스냅샷을 쓰기 전에 불린다 — 그 사이에 크론을 끝까지 돌린다.
+  // (환율 조회 안에서 던진 예외는 resolveFxSnapshots 가 삼키므로 확인은 바깥에서 한다.)
+  let cronStatus: number | null = null;
+  let cronValue: number | null = null;
   const screenFx = async (currency: string) => {
-    if (!cronRan) {
-      cronRan = true;
-      const res = await call();
-      assert.equal(res.status, 200);
-      assert.equal(Number((await snapshots()).find((r) => r.account_id === ACCOUNT_2)!.v), 700_000 + 20 * 1000);
+    if (cronStatus === null) {
+      cronStatus = (await call()).status;
+      cronValue = Number((await snapshots()).find((r) => r.account_id === ACCOUNT_2)?.v);
     }
     return fakeFx(FX_B)(currency);
   };
   await lib.getPortfolioReturnSummary(USER, ACCOUNT_2, { fxResolver: screenFx });
+  assert.equal(cronStatus, 200);
+  assert.equal(cronValue, 700_000 + 20 * 1000); // 크론은 새 시세로 썼다
   // 스냅샷 upsert 는 무조건 갱신(main 과 같다) — 늦게 도착한 화면의 옛 평가가 남는다.
   assert.equal(Number((await snapshots()).find((r) => r.account_id === ACCOUNT_2)!.v), 600_000 + 10 * 1000);
   // 그날 화면을 다시 열면 크론이 저장한 새 현재가로 다시 계산된다.
@@ -372,7 +384,7 @@ test("알려진 한계: 화면 조회가 크론의 현재가 저장 전에 읽�
 });
 
 test("같은 날 화면을 다시 방문하면 그때의 현재가로 갱신된다(마지막으로 읽은 값이 남는다)", { skip }, async () => {
-  await call();
+  assert.equal((await call()).status, 200);
   await db.sql`UPDATE holdings SET current_price_dec = 80000 WHERE id = ${H_C}`;
   await lib.getPortfolioReturnSummary(USER, ACCOUNT_2);
   assert.equal(Number((await snapshots()).find((r) => r.account_id === ACCOUNT_2)!.v), 800_000);
@@ -455,7 +467,7 @@ test("[재검토3] 수량이 0 이어도 원가가 남은 외화 보유가 환�
   worldQuotes = {};
   await db.sql`UPDATE holdings SET shares_dec = 0 WHERE id = ${H_USD}`; // 원가 $9 는 남김
   fxAvailable = false;
-  await call();
+  assert.equal((await call()).status, 200);
   assert.equal((await snapshots()).find((r) => r.account_id === ACCOUNT_2)!.fx_missing, true);
 });
 
@@ -463,7 +475,7 @@ test("[재검토3] 수량이 있는 외화 보유가 환율이 없어 빠지면 
   process.env.FOREIGN_WRITES_ENABLED = "1";
   await seedUsd();
   fxAvailable = false;
-  await call();
+  assert.equal((await call()).status, 200);
   const row = (await snapshots()).find((r) => r.account_id === ACCOUNT_2)!;
   assert.equal(row.fx_missing, true);
   assert.equal(Number(row.v), 700_000);
@@ -491,4 +503,60 @@ test("[재검토4] 모든 계좌가 비어 있고 계좌 목록 조회가 실패
   const body = (await res.json()) as { error: string; snapshotError: string | null };
   assert.equal(body.error, "보유 종목 없음");
   assert.ok(body.snapshotError);
+});
+
+test("[종목확인] 시세 조회 중 같은 보유의 종목코드가 바뀌면 이전 종목 시세를 저장하지 않고 그 계좌를 건너뛴다", { skip }, async () => {
+  onKisPrice = async (code) => {
+    if (code !== "069500") return;
+    onKisPrice = null;
+    // 화면에서 종목코드를 고친다(PATCH /api/holdings — 같은 id). 다른 계좌라 005930 이 겹쳐도 된다.
+    await db.sql`UPDATE holdings SET code = '005930', current_price_dec = 70000 WHERE id = ${H_A}`;
+  };
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT].status, "skipped");
+  assert.equal(o[ACCOUNT].reason, "price_not_stored");
+  assert.equal(o[ACCOUNT_2].status, "saved");
+  const [a] = await db.sql`SELECT code, current_price_dec::text AS p FROM holdings WHERE id = ${H_A}`;
+  assert.equal(a.code, "005930");
+  assert.equal(Number(a.p), 70_000); // 069500 의 시세 42,000 이 들어가지 않았다
+  const [b] = await db.sql`SELECT current_price_dec::text AS p FROM holdings WHERE id = ${H_B}`;
+  assert.equal(Number(b.p), 23_000); // 같은 계좌의 다른 보유는 저장된다
+  assert.deepEqual((await snapshots()).map((r) => r.account_id), [ACCOUNT_2]);
+});
+
+test("[종목확인] 시세 조회 중 외화 보유의 종목 연결(instrument)이 바뀌면 저장하지 않고 건너뛴다", { skip }, async () => {
+  process.env.FOREIGN_WRITES_ENABLED = "1";
+  await seedUsd();
+  await db.sql`
+    INSERT INTO instruments (id, ticker, quote_source, quote_code, market, currency_code, name)
+    VALUES (${INSTRUMENT_USD_2}, 'MSFT', 'naver_world', 'MSFT.O', 'NASDAQ', 'USD', 'Microsoft')`;
+  onWorldQuotes = async () => {
+    onWorldQuotes = null;
+    await db.sql`UPDATE holdings SET instrument_id = ${INSTRUMENT_USD_2}, code = 'MSFT', current_price_dec = 400 WHERE id = ${H_USD}`;
+  };
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT_2].status, "skipped");
+  assert.equal(o[ACCOUNT_2].reason, "price_not_stored");
+  const [u] = await db.sql`SELECT current_price_dec::text AS p FROM holdings WHERE id = ${H_USD}`;
+  assert.equal(Number(u.p), 400);
+});
+
+test("[종목확인] 시세 조회 중 연결된 종목의 조회 코드(quote_code)가 바뀌어도 저장하지 않고 건너뛴다", { skip }, async () => {
+  process.env.FOREIGN_WRITES_ENABLED = "1";
+  await seedUsd();
+  onWorldQuotes = async () => {
+    onWorldQuotes = null;
+    await db.sql`UPDATE instruments SET quote_code = 'AAPL.K' WHERE id = ${INSTRUMENT_USD}`;
+  };
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT_2].status, "skipped");
+  assert.equal(o[ACCOUNT_2].reason, "price_not_stored");
+  const [u] = await db.sql`SELECT current_price_dec::text AS p FROM holdings WHERE id = ${H_USD}`;
+  assert.equal(Number(u.p), 10);
 });

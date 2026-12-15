@@ -1,14 +1,14 @@
 // 계좌별 포트폴리오 기간 수익률 스냅샷/계산
 // 다중 통화(PR4): 현재 평가는 새 NUMERIC 컬럼과 환율로 원화(기준 통화) 환산해 구한다(src/lib/valuation-data.ts).
-// - 스냅샷은 기준 통화로 저장한다(currency_code = 기준 통화). 환율이 없어 뺀 외화 보유가 있으면 fx_missing = true.
+// - 스냅샷은 기준 통화로 저장한다(currency_code = 기준 통화). 환율이 없어 뺀 외화 보유가 합계를 바꿀 수 있을 때만 fx_missing = true
+//   (수량이 있거나, 원가·결제액이 남아 있거나, 값이 비어 모르는 보유). 전량 매도해 수량·원가가 모두 0 인 외화 보유는 환율이
+//   없어도 평가액·원가에 0 을 더할 뿐이라 불완전으로 보지 않는다(그 0원 행이 기간 수익률의 비교 기준이 될 수 있게).
 // - 평가에 쓴 환율은 portfolio_value_snapshot_fx_rates 에 연결한다(같은 날 다시 쓰면 연결을 바꾼다).
-// - 같은 날 줄은 "더 늦게 읽은 평가"만 덮어쓴다(낙관적 조건). 평가할 행을 읽기 전에 DB 시각(now())을 잡아 updated_at 에 넣고,
-//   기존 줄의 updated_at 이 그보다 이전일 때만 갱신한다. 읽은 뒤에 더 새로 읽은 쓰기가 먼저 끝났으면 이쪽(오래된 읽기)을 버린다.
-//   → updated_at 은 "그 값을 계산하려고 읽기 시작한 DB 시각"이다(쓴 시각보다 조금 이르다). 환율 연결 교체도 이긴 쪽만 한다.
 // - 현재 평가나 비교 스냅샷이 불완전(fx_missing)하면 그 기간 수익률은 계산하지 않는다(excludedReason = "fx_missing").
 import { sql } from "@/lib/db";
 import { parseDecimal, parseMinorUnit, roundToMinorUnit, toDecimalString, type Dec } from "@/lib/money";
 import { BASE_CURRENCY } from "@/lib/valuation";
+import type { HoldingValuation } from "@/lib/valuation";
 import { loadValuation, type FxResolver, type ValuedHolding } from "@/lib/valuation-data";
 import { ensureTelegramLinkSchema, toTelegramLinkStatus } from "@/lib/telegram-link";
 
@@ -60,8 +60,7 @@ type CurrentTotals = {
   totalCost: Dec;
   incomplete: boolean;
   fxRateIds: string[];
-  /** 평가할 행을 읽기 전에 잡은 DB 시각(now()::text — 마이크로초까지 그대로 돌려보낸다) */
-  readAt: string;
+  /** 평가에 들어간 보유(크론이 저장 전에 확인한다) */
   holdings: ValuedHolding[];
 };
 
@@ -72,8 +71,8 @@ type CurrentTotals = {
 export type SnapshotGuard = (holdings: readonly ValuedHolding[]) => string | null;
 
 export type DailySnapshotResult = {
-  /** saved = 썼다, superseded = 더 늦게 읽은 평가가 이미 있어 버렸다, skipped = guard 가 막았다 */
-  status: "saved" | "superseded" | "skipped";
+  /** saved = 썼다, skipped = guard 가 막았다 */
+  status: "saved" | "skipped";
   reason?: string;
   snapshotDate: string;
   totalValue: string;
@@ -157,7 +156,7 @@ export async function getPortfolioReturnSummary(
 }
 
 /**
- * 오늘(KST) 스냅샷 한 줄을 저장한다 — 화면 방문 경로(getPortfolioReturnSummary)와 같은 평가·반올림·fx_missing·쓰기 조건.
+ * 오늘(KST) 스냅샷 한 줄을 저장한다 — 화면 방문 경로(getPortfolioReturnSummary)와 같은 평가·반올림·fx_missing·upsert.
  * 저장된 현재가(holdings.current_price_dec)로만 평가한다(값을 덮어쓸 수단이 없다 — 그래야 뒤이은 화면 조회가 같은 값을 쓴다).
  * guard 가 이유를 돌려주면 쓰지 않는다. 같은 날 다시 불러도 한 줄이다(upsert).
  */
@@ -177,8 +176,8 @@ export async function recordDailyPortfolioSnapshot(
   };
   const reason = options.guard?.(current.holdings) ?? null;
   if (reason !== null) return { status: "skipped", reason, ...result };
-  const written = await upsertPortfolioSnapshot(userId, accountId, snapshotDate, current);
-  return { status: written ? "saved" : "superseded", ...result };
+  await upsertPortfolioSnapshot(userId, accountId, snapshotDate, current);
+  return { status: "saved", ...result };
 }
 
 export function formatReturnReport(summary: PortfolioReturnSummary): string {
@@ -243,9 +242,6 @@ function buildPeriodReturn(
 
 /** 계좌의 현재 평가(원화 환산). 환율이 없어 뺀 외화 보유가 있으면 incomplete. */
 async function getCurrentPortfolioTotals(userId: string, accountId: string, fxResolver?: FxResolver): Promise<CurrentTotals> {
-  // 읽기 전에 잡는다 — 이 시각 뒤에 끝난 쓰기는 이번 읽기에 보였을 수도, 안 보였을 수도 있다(그래서 이 시각이 "가장 이른 경우"다).
-  const [clock] = await sql`SELECT now()::text AS read_at`;
-  const readAt = String(clock.read_at);
   const valuation = await loadValuation(userId, accountId, { fxResolver });
   const fxRateIds = new Set<string>();
   for (const { valuation: v } of valuation.holdings) {
@@ -254,11 +250,22 @@ async function getCurrentPortfolioTotals(userId: string, accountId: string, fxRe
   return {
     totalValue: valuation.totals.marketValueBase,
     totalCost: valuation.totals.costBase,
-    incomplete: valuation.totals.incomplete,
+    incomplete: valuation.holdings.some(({ valuation: v }) => excludedButMatters(v)),
     fxRateIds: [...fxRateIds].sort(),
-    readAt,
     holdings: valuation.holdings,
   };
+}
+
+/**
+ * 합계에서 빠진 보유가 합계를 바꿀 수 있는지. 값이 비어 모르는 행, 수량이 있는 행, 원가(원본·결제액·거래 당시 환율 원가)가 남은 행은 true.
+ * 수량·원가가 모두 0 인(전량 매도한) 외화 보유는 환율이 있어도 평가액·원가에 0 을 더하므로 false.
+ * (공용 평가의 totals.incomplete·화면의 제외 안내 개수는 그대로 둔다 — 스냅샷 fx_missing 에만 쓴다.)
+ */
+function excludedButMatters(v: HoldingValuation): boolean {
+  if (v.included) return false;
+  if (v.dataMissing) return true;
+  const nonZero = (d: HoldingValuation["settledBase"]) => d !== null && !d.isZero();
+  return !v.shares.isZero() || !v.costOriginal.isZero() || nonZero(v.settledBase) || nonZero(v.costAtTradeFxBase);
 }
 
 /** 기준 통화의 currencies.minor_unit (프로세스마다 한 번 읽는다. 표에 없으면 BASE_CURRENCY 설정값) */
@@ -274,13 +281,12 @@ function getBaseMinorUnit(): Promise<number> {
   return baseMinorUnit;
 }
 
-/** 썼으면 true, 더 늦게 읽은 평가가 이미 같은 날 줄을 써서 버렸으면 false. */
 async function upsertPortfolioSnapshot(
   userId: string,
   accountId: string,
   snapshotDate: string,
   current: CurrentTotals
-): Promise<boolean> {
+): Promise<void> {
   // 새 컬럼(*_dec)만 쓴다 — 기준 통화의 currencies.minor_unit 자릿수로 money.ts 규칙(ROUND_HALF_UP)에 맞춰 한 번만 반올림한다.
   // 옛 컬럼(total_value·total_cost)은 쓰지 않는다(0006 이 NOT NULL·DEFAULT 를 풀었다 — 0007 에서 지운다).
   const minorUnit = await getBaseMinorUnit();
@@ -288,27 +294,20 @@ async function upsertPortfolioSnapshot(
   const cost = { dec: toDecimalString(roundToMinorUnit(current.totalCost, minorUnit)) };
   // 스냅샷 쓰기와 환율 연결 교체를 한 트랜잭션에서, (사용자, 계좌, 날짜) 단위 advisory lock 으로 직렬화한다 —
   // 같은 계좌·날짜의 동시 요청이 서로의 연결을 지우거나 다른 평가의 연결을 남기지 않게.
-  // 잠금은 쓰기만 직렬화한다(읽기는 그 전에 끝났다). 그래서 updated_at(= 읽기 시각) 조건으로 오래된 읽기의 쓰기를 버린다:
-  //   - 줄을 새로 만들 때는 늘 쓴다. 이미 있으면 기존 updated_at < 이번 readAt 일 때만 갱신한다.
-  //   - 환율 연결은 스냅샷 줄의 updated_at 이 이번 readAt 과 같을 때만(= 이번 쓰기가 이겼을 때만) 바꾼다.
-  //   - readAt 은 요청마다 새로 잡으므로 같은 요청의 재시도·같은 날 재방문은 더 늦은 시각으로 이긴다.
-  //     NOW() 는 트랜잭션 시작 시각이라 잠금을 기다린 시간과 무관하지만, 여기서는 쓰지 않는다(시각은 읽기 전에 따로 잡았다).
   const lockKey = `portfolio_value_snapshot:${userId}:${accountId}:${snapshotDate}`;
-  const results = (await sql.transaction([
+  await sql.transaction([
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`,
     sql`
       INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date,
-                                             total_value_dec, total_cost_dec, currency_code, fx_missing, updated_at)
+                                             total_value_dec, total_cost_dec, currency_code, fx_missing)
       VALUES (${userId}, ${accountId}, ${snapshotDate}, ${value.dec}, ${cost.dec},
-              ${BASE_CURRENCY.code}, ${current.incomplete}, ${current.readAt}::timestamptz)
+              ${BASE_CURRENCY.code}, ${current.incomplete})
       ON CONFLICT (user_id, account_id, snapshot_date)
       DO UPDATE SET total_value_dec = EXCLUDED.total_value_dec,
                     total_cost_dec = EXCLUDED.total_cost_dec,
                     currency_code = EXCLUDED.currency_code,
                     fx_missing = EXCLUDED.fx_missing,
-                    updated_at = EXCLUDED.updated_at
-      WHERE portfolio_value_snapshots.updated_at < EXCLUDED.updated_at
-      RETURNING id
+                    updated_at = NOW()
     `,
     // 평가에 쓴 환율 연결을 이번 평가로 바꾼다(원화만 있으면 연결 없음). 스냅샷은 (사용자, 계좌, 날짜)로 찾는다.
     sql`
@@ -316,7 +315,6 @@ async function upsertPortfolioSnapshot(
       USING portfolio_value_snapshots s
       WHERE l.snapshot_id = s.id
         AND s.user_id = ${userId} AND s.account_id = ${accountId} AND s.snapshot_date = ${snapshotDate}
-        AND s.updated_at = ${current.readAt}::timestamptz
         AND NOT (l.fx_rate_id::text = ANY(${current.fxRateIds}::text[]))
     `,
     sql`
@@ -325,11 +323,9 @@ async function upsertPortfolioSnapshot(
       FROM portfolio_value_snapshots s
       CROSS JOIN unnest(${current.fxRateIds}::uuid[]) AS r(fx_rate_id)
       WHERE s.user_id = ${userId} AND s.account_id = ${accountId} AND s.snapshot_date = ${snapshotDate}
-        AND s.updated_at = ${current.readAt}::timestamptz
       ON CONFLICT DO NOTHING
     `,
-  ])) as Record<string, unknown>[][];
-  return results[1].length > 0;
+  ]);
 }
 
 async function getSnapshotOnOrBefore(

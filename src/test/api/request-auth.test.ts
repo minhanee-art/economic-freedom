@@ -16,8 +16,6 @@ const db = createFakeSql();
 // 토큰 폐기 확인용 users.session_version — 표에 없는 사용자는 삭제된 사용자
 const versions = new Map<string, number>();
 function ownerAwareHandler(query: string, values: unknown[]) {
-  // 수익률 스냅샷이 평가 전에 잡는 DB 시각(portfolio-returns.ts — 더 늦게 읽은 평가만 덮어쓴다)
-  if (query === "SELECT now()::text AS read_at") return [{ read_at: "2026-12-15 07:00:00.000001+00" }];
   const version = answerSessionVersion(query, values, versions);
   if (version) return version;
   if (query.includes("COUNT(*)")) return [{ count: values.includes(USER_A) ? 1 : 0 }];

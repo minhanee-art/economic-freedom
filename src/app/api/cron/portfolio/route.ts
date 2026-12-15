@@ -17,12 +17,15 @@
 //      그 계좌는 건너뛰고 이유를 응답에 남긴다(틀린 값이 기록으로 굳는 것이 빈 날보다 나쁘다).
 //      저장 뒤 평가 전에 화면의 시세 갱신이 끼어들어 현재가가 바뀐 경우는 허용한다(그 값도 실시간 시세이고, 저장된 값으로 평가했으니
 //      화면 조회와 어긋나지 않는다). 몇 개였는지만 응답에 남긴다(priceChangedAfterStore).
-//   3) 동시 화면 조회와의 순서는 스냅샷 쓰기 조건(더 늦게 읽은 평가만 덮어씀 — portfolio-returns.ts)이 맞춘다.
+//   · 알려진 한계(고치지 않음): 화면 조회(/api/portfolio-returns)가 이 크론의 현재가 저장 "전"에 옛 현재가를 읽고, 크론의 스냅샷
+//     저장 "뒤"에 쓰면 그날 줄은 옛 현재가 기준 값이 된다(스냅샷 upsert 는 화면·크론 모두 무조건 갱신, advisory lock 은 쓰기만
+//     직렬화한다). 평일 16:00 크론과 같은 순간의 화면 조회에서만 생기고, 그날 화면을 다시 열면 저장된 새 현재가로 다시 계산돼 고쳐진다.
 //   · 대상은 사용자의 모든 포트폴리오 계좌다(?accountId= 면 그 계좌). 보유가 없는 계좌(전량 매도·처음부터 빈 계좌)는 화면 경로와
 //     같은 0원 스냅샷을 쓴다(화면 경로도 방문한 계좌는 보유와 상관없이 쓴다). 모두 비면 스냅샷을 쓴 뒤 "보유 종목 없음"(400).
 //   · 계좌별 평가·저장은 병렬이다 — 계좌마다 다른 줄·다른 잠금 키이고, 환율은 위에서 이미 조회해 캐시·진행 중 요청 공유가 된다.
 //   · 스냅샷 저장 실패가 텔레그램 전송을 막지 않고, 전송 실패가 스냅샷 저장을 막지 않는다. 휴장일에도 저장한다(전일 종가 평가).
-//   · 시세 저장이나 스냅샷 저장이 예외로 실패하거나 전송이 실패하면 500(Vercel 로그에 보이게). 의도적으로 건너뛴 것은 실패가 아니다.
+//   · 스냅샷 준비(계좌 목록 조회 포함)부터 저장까지의 예외는 격리한다 — 그날 스냅샷은 쓰지 않고 이유를 남기며 리포트는 보낸다.
+//   · 시세 저장이나 스냅샷 준비·저장이 예외로 실패하거나 전송이 실패하면 500(Vercel 로그에 보이게). 의도적으로 건너뛴 것은 실패가 아니다.
 //   · 대상은 REPORT_USER_ID(또는 REPORT_USER_EMAIL) 한 사용자뿐이다.
 import { NextResponse, type NextRequest } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
@@ -122,8 +125,8 @@ function pnlPct(v: HoldingValuation): number | null {
 
 type SnapshotOutcome = {
   accountId: string;
-  /** saved = 썼다, superseded = 더 늦게 읽은 평가(화면 조회 등)가 이미 써서 버렸다, skipped = 의도적으로 건너뜀, failed = 예외 */
-  status: "saved" | "superseded" | "skipped" | "failed";
+  /** saved = 썼다, skipped = 의도적으로 건너뜀, failed = 예외 */
+  status: "saved" | "skipped" | "failed";
   /** skipped 이유: holding_changed(시세 조회 뒤 생긴·바뀐 보유) | price_not_received(시세 못 받음) | price_not_stored(현재가 저장 안 됨) */
   reason?: string;
   error?: string;
@@ -203,15 +206,22 @@ async function handle(request: NextRequest) {
   }
 
   // 스냅샷 대상 = 사용자의 포트폴리오 계좌 전체(또는 지정 계좌). 보유가 없어도 대상이다.
-  const accountRows = (await sql`
-    SELECT id FROM portfolio_accounts
-    WHERE user_id = ${userId} AND (${accountFilter}::uuid IS NULL OR id = ${accountFilter}::uuid)
-    ORDER BY display_order ASC, created_at ASC
-  `) as unknown as { id: string }[];
-  if (accountFilter !== null && accountRows.length === 0) {
+  // 이 조회는 스냅샷 전용이라 실패해도 리포트는 보낸다(그날 스냅샷은 쓰지 않고 snapshotError 로 남긴다 → 500).
+  let snapshotAccountIds: string[] | null = null;
+  let snapshotError: string | null = null;
+  try {
+    const accountRows = (await sql`
+      SELECT id FROM portfolio_accounts
+      WHERE user_id = ${userId} AND (${accountFilter}::uuid IS NULL OR id = ${accountFilter}::uuid)
+      ORDER BY display_order ASC, created_at ASC
+    `) as unknown as { id: string }[];
+    snapshotAccountIds = accountRows.map((a) => String(a.id));
+  } catch (err) {
+    snapshotError = `계좌 목록 조회 실패: ${(err as Error).message}`;
+  }
+  if (accountFilter !== null && snapshotAccountIds !== null && snapshotAccountIds.length === 0) {
     return NextResponse.json({ error: "계좌를 찾을 수 없습니다." }, { status: 400 });
   }
-  const snapshotAccountIds = accountRows.map((a) => String(a.id));
 
   // 보유 종목(수량 > 0) + 같은 계좌의 원가 + 종목 마스터(조회 코드)
   const rows = (await sql`
@@ -233,9 +243,9 @@ async function handle(request: NextRequest) {
 
   if (!rows.length) {
     // 보내지는 않지만 0원 스냅샷은 쓴다(화면 경로와 같다 — 전량 매도 뒤 비교 기준이 매도 전 스냅샷이 되지 않게).
-    const snapshots = await saveSnapshots(userId, snapshotAccountIds, [], new Map());
-    const failed = snapshots.some((o) => o.status === "failed");
-    return NextResponse.json({ error: "보유 종목 없음", snapshots }, { status: failed ? 500 : 400 });
+    const snapshots = snapshotAccountIds === null ? [] : await saveSnapshots(userId, snapshotAccountIds, [], new Map());
+    const failed = snapshotError !== null || snapshots.some((o) => o.status === "failed");
+    return NextResponse.json({ error: "보유 종목 없음", snapshots, snapshotError }, { status: failed ? 500 : 400 });
   }
 
   const baseRows = rows.filter((r) => r.currency_code === BASE_CURRENCY.code);
@@ -332,15 +342,16 @@ async function handle(request: NextRequest) {
 
   // 현재가 저장 → 스냅샷 저장(계좌별 격리) → 텔레그램 전송. 저장 실패가 전송을 막지 않고, 전송 실패가 저장을 막지 않는다.
   const { result: priceStore, storedPrices } = await savePrices(userId, priced);
-  const snapshots = await saveSnapshots(userId, snapshotAccountIds, priced, storedPrices);
+  const snapshots = snapshotAccountIds === null ? [] : await saveSnapshots(userId, snapshotAccountIds, priced, storedPrices);
   let telegramError: string | null = null;
   try {
     await sendTelegramMessage(msg, { html: false });
   } catch (err) {
     telegramError = (err as Error).message;
   }
-  const failed = telegramError !== null || priceStore.error !== undefined || snapshots.some((o) => o.status === "failed");
-  const body = { success: !failed, holdings: rows.length, accounts: accountIds.length, snapshots, priceStore, telegramError };
+  const failed =
+    telegramError !== null || priceStore.error !== undefined || snapshotError !== null || snapshots.some((o) => o.status === "failed");
+  const body = { success: !failed, holdings: rows.length, accounts: accountIds.length, snapshots, snapshotError, priceStore, telegramError };
   return NextResponse.json(body, { status: failed ? 500 : 200 });
 }
 

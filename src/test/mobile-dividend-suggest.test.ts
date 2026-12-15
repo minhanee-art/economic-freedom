@@ -16,6 +16,10 @@ import {
   runSuggestLoad,
   suggestContextKey,
   suggestRowLines,
+  appliedMessage,
+  fillScrollY,
+  receiptDateError,
+  unitPriceCurrencies,
   type SuggestLoadOutcome,
 } from "../../mobile/src/utils/dividend-suggest";
 
@@ -138,14 +142,52 @@ test("연결 확인: 앱 화면이 판정 함수를 쓴다", () => {
 });
 
 test("[화면 1] 앱 제안 행: 날짜는 각자 짧은 한 줄(다른 정보와 한 줄에 섞지 않는다) — 좁은 화면에서 하이픈 뒤 줄바꿈 방지", () => {
-  const lines = suggestRowLines({ source: "nasdaq", payDate: "2026-11-16", exDate: "2026-11-12", perShareAmount: "0.27", currency: "USD" });
-  assert.deepEqual(lines, { when: "지급일 2026-11-16", exDate: "배당락일 2026-11-12", detail: "주당 0.27 USD · Nasdaq" });
-  const yahoo = suggestRowLines({ source: "yahoo", payDate: null, exDate: "2026-12-09", perShareAmount: "0.28", currency: "USD" });
-  assert.deepEqual(yahoo, { when: "지급일 미상", exDate: "배당락일 2026-12-09", detail: "주당 0.28 USD · Yahoo" });
+  const lines = suggestRowLines({ source: "nasdaq", payDate: "2026-11-16", exDate: "2026-11-12" }, "$0.27");
+  assert.deepEqual(lines, { when: "지급일 2026-11-16", exDate: "배당락일 2026-11-12", detail: "주당 $0.27 · Nasdaq" });
+  const yahoo = suggestRowLines({ source: "yahoo", payDate: null, exDate: "2026-12-09" }, "$0.28");
+  assert.deepEqual(yahoo, { when: "지급일 미상", exDate: "배당락일 2026-12-09", detail: "주당 $0.28 · Yahoo" });
   // 날짜 줄은 짧다(본문 글자 약 14px 기준 390px 화면의 글 영역 약 250px 안)
   for (const line of [lines.when, lines.exDate, yahoo.exDate]) assert.ok(line.length <= 16, line);
   assert.doesNotMatch(lines.detail, /\d{4}-\d{2}-\d{2}/);
   const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
   assert.ok(comp.includes("suggestRowLines("), "앱 화면이 이 함수로 행을 그린다");
   assert.doesNotMatch(comp, /주으로/);
+});
+
+// ── 화면 재점검 ─────────────────────────────────────────────────
+const usd = { code: "USD", minorUnit: 2, symbol: "$" };
+
+test("[재점검 3] 주당 금액도 금액과 같은 통화 표시 함수로 — 통화 자릿수를 넘는 소수는 그 자릿수까지(최대 6) 넓혀 넘긴다", () => {
+  assert.deepEqual(unitPriceCurrencies([usd], "USD", "0.267"), [{ ...usd, minorUnit: 3 }]);
+  assert.deepEqual(unitPriceCurrencies([usd], "USD", "0.27"), [usd], "자릿수 안이면 그대로");
+  assert.deepEqual(unitPriceCurrencies([usd], "USD", "0.2"), [usd], "통화 자릿수보다 줄이지 않는다");
+  assert.deepEqual(unitPriceCurrencies([usd], "USD", "0.123456789"), [{ ...usd, minorUnit: 6 }]);
+  assert.equal(unitPriceCurrencies(undefined, "USD", "0.267"), undefined, "통화 정보가 없으면 그대로(함수가 코드 표기로 그린다)");
+  const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
+  assert.ok(comp.includes("unitPriceCurrencies("), "주당 금액을 formatMoney + unitPriceCurrencies 로 그린다");
+  assert.doesNotMatch(comp, /\$\{row\.perShareAmount\} \$\{row\.currency\}/, "'0.27 USD' 같은 원문 표기를 쓰지 않는다");
+});
+
+test("[재점검 2] 수령일이 비면 빈 값 문구, 형식 오류 문구는 형식이 틀렸을 때만", () => {
+  const formatCheck = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? null : "날짜를 YYYY-MM-DD 형식으로 입력해주세요.");
+  assert.equal(receiptDateError("", formatCheck), "수령일을 입력해 주세요.");
+  assert.equal(receiptDateError("   ", formatCheck), "수령일을 입력해 주세요.");
+  assert.equal(receiptDateError("2026-1", formatCheck), "날짜를 YYYY-MM-DD 형식으로 입력해주세요.");
+  assert.equal(receiptDateError("2026-12-11", formatCheck), null);
+  const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
+  assert.ok(!/const dateError = validateDate\(date\)/.test(screen), "저장 경로가 빈 값 문구를 먼저 본다");
+  assert.ok(screen.includes("receiptDateError("));
+});
+
+test("[재점검 1] 채운 뒤: 세전 칸이 화면 위쪽에 오는 스크롤 위치, 채움 안내 문장(화면·낭독 공용)", () => {
+  // 칸의 위치(본문 열 기준) + 본문 위 여백 - 위쪽 여유
+  assert.equal(fillScrollY(1900, 16), 1900 + 16 - 12);
+  assert.equal(fillScrollY(0, 16), 4);
+  assert.equal(fillScrollY(-50, 0), 0);
+  assert.match(appliedMessage("2026-11-16"), /세전 배당금과 수령일\(지급일 2026-11-16\)을 채웠습니다/);
+  assert.match(appliedMessage(null), /지급일 미상이라 수령일을 비웠습니다/);
+  const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
+  for (const s of ["fillScrollY(", "isReduceMotionEnabled(", "scrollTo("]) assert.ok(screen.includes(s), s);
+  const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
+  for (const s of ["appliedMessage(", "announceForAccessibility(", "accessibilityLiveRegion"]) assert.ok(comp.includes(s), s);
 });

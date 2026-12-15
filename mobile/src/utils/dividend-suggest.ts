@@ -105,7 +105,7 @@ const SOURCE_NAME: Record<string, string> = { nasdaq: "Nasdaq", yahoo: "Yahoo" }
  * 제안 행의 글 줄. 날짜는 각자 짧은 한 줄로 둔다 — 다른 정보와 한 줄에 섞으면 좁은 화면에서 줄이 넘쳐
  * '2026-11-' / '16' 처럼 하이픈 뒤에서 꺾일 수 있다.
  */
-export function suggestRowLines(row: { source: string; payDate: string | null; exDate: string; perShareAmount: string; currency: string }): {
+export function suggestRowLines(row: { source: string; payDate: string | null; exDate: string }, perShareText: string): {
   when: string;
   exDate: string;
   detail: string;
@@ -113,6 +113,40 @@ export function suggestRowLines(row: { source: string; payDate: string | null; e
   return {
     when: row.payDate ? `지급일 ${row.payDate}` : "지급일 미상",
     exDate: `배당락일 ${row.exDate}`,
-    detail: `주당 ${row.perShareAmount} ${row.currency} · ${SOURCE_NAME[row.source] ?? row.source}`,
+    // perShareText: 금액과 같은 통화 표시 함수(formatMoney + unitPriceCurrencies)로 만든 문자열
+    detail: `주당 ${perShareText} · ${SOURCE_NAME[row.source] ?? row.source}`,
   };
+}
+
+/** 주당 금액 표시 자릿수 상한(웹 formatUnitPrice 와 같다) */
+const UNIT_PRICE_MAX_DECIMALS = 6;
+
+/**
+ * 주당 금액을 금액과 같은 통화 표시 함수(formatMoney)로 그리기 위한 통화 정보. formatMoney 는 통화 자릿수(USD 2)로
+ * 반올림하므로, 값의 소수가 더 길면(0.267) 그 자릿수까지(최대 6) 넓힌 통화 정보를 넘긴다 — 0.27 로 보이면 합계와 검산이 맞지 않는다.
+ */
+export function unitPriceCurrencies<C extends { code: string; minorUnit: number }>(currencies: C[] | undefined, code: string, value: string): C[] | undefined {
+  if (!currencies) return currencies;
+  const dot = value.indexOf(".");
+  const frac = dot < 0 ? 0 : value.slice(dot + 1).replace(/0+$/, "").length;
+  return currencies.map((c) =>
+    c.code === code && frac > c.minorUnit ? { ...c, minorUnit: Math.min(UNIT_PRICE_MAX_DECIMALS, frac) } : c
+  );
+}
+
+/** 수령일 오류: 비었으면 빈 값 문구, 아니면 형식 검사(validateDate) 결과 */
+export function receiptDateError(value: string, validate: (value: string) => string | null): string | null {
+  return value.trim() === "" ? "수령일을 입력해 주세요." : validate(value);
+}
+
+/** 채운 뒤 스크롤 위치: 세전 칸의 본문 열 안 위치 + 본문 위 여백 - 위쪽 여유(12). 화면 위쪽에 오면 그 아래 수령일 칸도 함께 보인다. */
+export function fillScrollY(fieldY: number, contentPaddingTop: number): number {
+  return Math.max(0, fieldY + contentPaddingTop - 12);
+}
+
+/** 채움 안내 — 화면에 보이는 문장과 낭독 문장이 같다 */
+export function appliedMessage(payDate: string | null): string {
+  return payDate
+    ? `세전 배당금과 수령일(지급일 ${payDate})을 채웠습니다. 확인한 뒤 '기록 저장'을 눌러주세요.`
+    : "세전 배당금을 채웠습니다. 지급일 미상이라 수령일을 비웠습니다 — 실제 지급일을 적어주세요.";
 }

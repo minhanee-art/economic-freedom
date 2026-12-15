@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 import { Text } from "@/components/AppText";
 import { fetchUsDividendSuggestions, type UsDividendSuggestion } from "@/api/records";
 import { Button } from "@/components/Button";
@@ -8,7 +8,16 @@ import { InfoTip } from "@/components/InfoTip";
 import { FormError, Notice } from "@/components/Parts";
 import { colors, radius, spacing, type } from "@/styles/theme";
 import type { CurrencyInfo, Holding } from "@/types";
-import { fillLabel, hasUnknownPayDate, LatestRequest, runSuggestLoad, suggestContextKey, suggestRowLines } from "@/utils/dividend-suggest";
+import {
+  appliedMessage,
+  fillLabel,
+  hasUnknownPayDate,
+  LatestRequest,
+  runSuggestLoad,
+  suggestContextKey,
+  suggestRowLines,
+  unitPriceCurrencies,
+} from "@/utils/dividend-suggest";
 import { formatMoney } from "@/utils/money";
 
 
@@ -103,7 +112,9 @@ export function UsDividendSuggest({
           <View style={styles.list}>
             {view.rows.map((row, index) => {
               // 날짜는 각자 짧은 한 줄(좁은 화면에서 하이픈 뒤에서 꺾이지 않게) — suggestRowLines
-              const lines = suggestRowLines(row);
+              // 주당 금액도 세전 금액과 같은 통화 표시 함수로(같은 행에 '0.27 USD' 와 '$2.70' 이 섞이지 않게). 소수 자릿수는 넓혀 넘긴다.
+              const perShare = formatMoney(row.perShareAmount, row.currency, unitPriceCurrencies(currencies, row.currency, row.perShareAmount), base);
+              const lines = suggestRowLines(row, perShare);
               return (
               <View key={`${index}-${row.source}-${row.exDate}-${row.perShareAmount}`} style={[styles.row, index > 0 && styles.rowDivider]}>
                 <View style={styles.rowMain}>
@@ -122,6 +133,8 @@ export function UsDividendSuggest({
                     if (!row.grossTotal) return;
                     setApplied({ key: contextKey, row });
                     onApply({ ...row, grossTotal: row.grossTotal });
+                    // iOS 는 라이브 영역을 읽지 않는다 — 채움 안내를 직접 읽힌다(Android·웹은 아래 라이브 영역이 읽는다)
+                    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(appliedMessage(row.payDate));
                   }}
                 />
               </View>
@@ -130,13 +143,14 @@ export function UsDividendSuggest({
           </View>
         </>
       ) : null}
-      {appliedRow ? (
-        <Notice tone={appliedRow.payDate ? "plain" : "caution"}>
-          {appliedRow.payDate
-            ? `세전 배당금과 수령일(지급일 ${appliedRow.payDate})을 채웠습니다. 확인한 뒤 '기록 저장'을 눌러주세요.`
-            : "세전 배당금을 채웠습니다. 지급일 미상이라 수령일을 비웠습니다 — 실제 지급일을 적어주세요."}
-        </Notice>
-      ) : null}
+      {/* 채움 안내: 라이브 영역은 채우기 전부터 둔다(나중에 붙인 영역은 낭독기가 놓칠 수 있다). 비어 있을 때는 자리를 차지하지 않게 숨긴다. */}
+      <Text
+        accessibilityLiveRegion="polite"
+        aria-live="polite"
+        style={[type.caption, appliedRow && !appliedRow.payDate ? styles.unknown : null, appliedRow ? null : styles.hiddenLive]}
+      >
+        {appliedRow ? appliedMessage(appliedRow.payDate) : ""}
+      </Text>
     </Card>
   );
 }
@@ -144,6 +158,7 @@ export function UsDividendSuggest({
 const styles = StyleSheet.create({
   tabular: { fontVariant: ["tabular-nums"] },
   unknown: { color: colors.caution },
+  hiddenLive: { position: "absolute", width: 1, height: 1, overflow: "hidden", opacity: 0 },
   list: {
     overflow: "hidden",
     borderRadius: radius.sm,

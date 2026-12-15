@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, View, type TextInput } from "react-native";
+import { AccessibilityInfo, StyleSheet, View, type ScrollView, type TextInput } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
 import { createDividend, createDividendBreakdown, deleteDividend, listDividends, type UsDividendSuggestion } from "@/api/records";
@@ -23,7 +23,7 @@ import type { DividendRecord } from "@/types";
 import { confirmDestructive } from "@/utils/confirm";
 import { formatKRWFull } from "@/utils/format";
 import { baseCurrencyOf, findCurrency, formatFxRate, formatMoney, holdingCurrency, isForeignHolding } from "@/utils/money";
-import { isFillStale, markUserEdited, newSuggestFill, resetFilledFields, type SuggestFill } from "@/utils/dividend-suggest";
+import { fillScrollY, isFillStale, markUserEdited, newSuggestFill, receiptDateError, resetFilledFields, type SuggestFill } from "@/utils/dividend-suggest";
 import { decimalInputError, FX_RATE_DECIMALS, parseDecimalInput, RequestKeyTracker, parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
 type Errors = { holding?: string; amount?: string; gross?: string; net?: string; date?: string; fxRate?: string; received?: string };
@@ -71,6 +71,9 @@ export default function RecordDividendScreen() {
   const [recordsError, setRecordsError] = useState("");
   const submitLock = useRef(false);
   const dateRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  // 세전 배당금 칸의 위치(본문 열 기준) — 제안을 채운 뒤 그 칸으로 스크롤한다
+  const grossY = useRef<number | null>(null);
 
   // 배당 제안으로 채운 값 — 종목·계좌가 바뀌면 다른 보유의 값이 되므로 지운다(사용자가 고친 칸은 둔다: 기존 화면도 종목을 바꿀 때
   // 사용자가 적은 금액·날짜는 두고 환율만 지운다). 렌더 중 조정(이전 값과 비교)이라 effect 를 쓰지 않는다.
@@ -170,7 +173,8 @@ export default function RecordDividendScreen() {
     }
     const kErr = k ? decimalInputError("원화 입금액", k, 0) : null;
     if (kErr) found.received = kErr;
-    const dateError = validateDate(date);
+    // 빈 수령일은 빈 값 문구, 형식 오류 문구는 형식이 틀렸을 때만
+    const dateError = receiptDateError(date, validateDate);
     if (dateError) found.date = dateError;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -228,7 +232,8 @@ export default function RecordDividendScreen() {
     const found: Errors = {};
     if (!holding) found.holding = "배당을 받은 종목을 골라주세요.";
     if (won === null) found.amount = amount ? "금액은 1원 이상의 정수로 입력해주세요." : "수령 금액을 입력해주세요.";
-    const dateError = validateDate(date);
+    // 빈 수령일은 빈 값 문구, 형식 오류 문구는 형식이 틀렸을 때만
+    const dateError = receiptDateError(date, validateDate);
     if (dateError) found.date = dateError;
     setErrors(found);
     if (Object.keys(found).length > 0 || !holding || won === null) return;
@@ -318,6 +323,15 @@ export default function RecordDividendScreen() {
     setDate(nextDate);
     clearError("date");
     if (holding) setFill(newSuggestFill(holding.id, selectedAccountId));
+    // 채운 칸은 긴 제안 목록 아래(화면 밖)에 있다 — 세전 칸이 화면 위쪽에 오게 스크롤한다(지급일 미상이면 바로 아래 수령일 칸도
+    // 함께 보인다). 모션 줄이기를 켰으면 애니메이션 없이. 입력 칸 포커스는 옮기지 않는다 — 키보드가 올라와 화면을 가린다.
+    // 채움 안내는 제안 카드의 라이브 영역(iOS 는 직접 낭독)이 읽는다.
+    const y = grossY.current;
+    if (y !== null) {
+      AccessibilityInfo.isReduceMotionEnabled()
+        .catch(() => false)
+        .then((reduce) => scrollRef.current?.scrollTo({ y: fillScrollY(y, spacing.lg), animated: !reduce }));
+    }
   };
 
   const handleAutoSaved = async (message: string) => {
@@ -328,7 +342,7 @@ export default function RecordDividendScreen() {
   };
 
   return (
-    <AppShell refreshing={isLoading} onRefresh={refresh}>
+    <AppShell refreshing={isLoading} onRefresh={refresh} scrollRef={scrollRef}>
       <EmojiList>
         <EmojiLine emoji="💸" size="sm">이미 받은 배당을 기록합니다.</EmojiLine>
         <EmojiLine emoji="🔎" size="sm">ETF는 종목을 고르면 분배금 조회 가능</EmojiLine>
@@ -385,6 +399,8 @@ export default function RecordDividendScreen() {
           {breakdownMode && !foreignBlocked ? (
             <>
               {foreign ? <Text style={type.caption}>{`해외 종목(${currencyCode}) — 금액은 ${currencyCode}로 적습니다. 아는 칸만 적으세요.`}</Text> : null}
+              {/* 위치 기록용(본문 열 기준 y) — 제안을 채운 뒤 이 칸으로 스크롤한다 */}
+              <View onLayout={(e) => { grossY.current = e.nativeEvent.layout.y; }}>
               <TextField
                 label={`세전 배당금(${currencyCode})`}
                 info="세금을 떼기 전 금액입니다. 모르면 비워 두세요."
@@ -395,6 +411,7 @@ export default function RecordDividendScreen() {
                 onChangeText={(t) => { setGross(t); setFill((f) => markUserEdited(f, "gross")); clearError("gross"); clearError("net"); }}
                 error={errors.gross}
               />
+              </View>
               <TextField
                 label={`세후 배당금(${currencyCode})`}
                 info="세금을 뗀 뒤 받은 금액입니다. 모르면 비워 두세요. 세전과 세후 중 하나는 있어야 합니다."

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import {
   AreaChart,
   Area,
@@ -17,7 +17,7 @@ import {
 import { cn, formatKRW, formatKRWAxis, formatPercent, formatPnlKRW, pnlTextClass } from "@/lib/utils";
 import { CHART_MUTED } from "@/lib/colors";
 import { pnlTrendSummary } from "./chart-summary";
-import { dateToTime, formatTick, moveIndex, nearestIndex, pointDifference, timeTicks, type PnlPoint } from "./pnl-range";
+import { dateToTime, formatTick, moveIndex, nearestIndex, pointDifference, recordDotRadius, timeTicks, type PnlPoint } from "./pnl-range";
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 
 const TICK = { fontSize: 12, fill: "#5f6f88" };
@@ -59,7 +59,7 @@ function describe(p: PnlPoint): string {
  * 범례: 색 말고도 선 모양(점선 계단 / 실선 + 점)으로 구별한다.
  * investedLine = false: 누적 투입 값이 한 점뿐(매수 기록 없이 보유를 직접 입력한 계좌 — 오늘 원가만)이라 선 대신 점.
  */
-function PnlLegend({ investedLine }: { investedLine: boolean }) {
+function PnlLegend({ investedLine, valueDots }: { investedLine: boolean; valueDots: boolean }) {
   return (
     <ul className="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-ink-mute">
       <li className="flex items-center gap-1.5">
@@ -75,12 +75,22 @@ function PnlLegend({ investedLine }: { investedLine: boolean }) {
       <li className="flex items-center gap-1.5">
         <svg width="22" height="10" aria-hidden="true" className={VALUE_COLOR_CLASS}>
           <path d="M1 8 L21 2" fill="none" stroke={VALUE_COLOR} strokeWidth="2" />
-          <circle cx="11" cy="5" r="3" fill={VALUE_COLOR} stroke="var(--surface)" strokeWidth="1" />
+          {valueDots && <circle cx="11" cy="5" r="3" fill={VALUE_COLOR} stroke="var(--surface)" strokeWidth="1" />}
         </svg>
-        평가금액(점: 기록한 날, 그 사이는 직선)
+        {/* 점을 생략했을 때 "점이 기록일"이라고 말하지 않는다 */}
+        {valueDots ? "평가금액(점: 기록한 날, 그 사이는 직선)" : "평가금액(기록한 날을 직선으로 이음 · 촘촘해 점 생략)"}
       </li>
     </ul>
   );
+}
+
+/** 그림 영역 폭을 부모에 알린다(기록일 점 크기를 화면 밀도로 정하는 데 쓴다) */
+function PlotWidthProbe({ onWidth }: { onWidth: (width: number) => void }) {
+  const width = usePlotArea()?.width;
+  useEffect(() => {
+    if (width !== undefined) onWidth(width);
+  }, [width, onWidth]);
+  return null;
 }
 
 /** 그림 영역을 덮는 투명 판: 포인터 x 에 가장 가까운 점을 고른다. */
@@ -121,15 +131,19 @@ function PointerArea({ times, onPick, onLeave }: { times: number[]; onPick: (ind
 }
 
 /** data 는 날짜순, 날짜당 한 점(sliceRange 의 결과) */
-/** omittedToday: 환율이 없어 그리지 않은 오늘 날짜(낭독 요약에만 쓴다) */
+/** omittedToday·noPurchases·noSnapshots: 데이터 상태(낭독 요약에만 쓴다, chart-summary 의 PnlTrendState) */
 export function PnLAreaChart({
   data,
   animate = true,
   omittedToday,
+  noPurchases = false,
+  noSnapshots = false,
 }: {
   data: PnlPoint[];
   animate?: boolean;
   omittedToday?: string;
+  noPurchases?: boolean;
+  noSnapshots?: boolean;
 }) {
   const reduceMotion = usePrefersReducedMotion();
   const animated = animate && !reduceMotion;
@@ -137,6 +151,7 @@ export function PnLAreaChart({
   const [pointerFocus, setPointerFocus] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const [plotWidth, setPlotWidth] = useState(0);
 
   // line: 평가금액 선을 그리는 값. 기록한 날의 값(또는 기간 첫 점의 edge)만 있고, 나머지 날은 비워 직선으로 잇는다
   const points = data.map((p) => ({ ...p, time: dateToTime(p.date), line: p.value ?? p.edge ?? null }));
@@ -148,8 +163,13 @@ export function PnLAreaChart({
   // 크로스헤어는 그날 실제 값이 있는 선 위에 둔다: 평가 기록이 있으면 평가금액, 없으면 누적 투입
   const activeY = active ? (active.value ?? active.invested) : null;
   const activeOnValue = active?.value != null;
-  // 촘촘한 기록(매일 스냅샷)은 점을 작게 해 선을 가리지 않는다
-  const dotRadius = points.filter((p) => p.value !== null).length > 60 ? 2 : 3;
+  // 기록일 점 크기는 화면 밀도로 정한다: 촘촘하면 작게, 겹쳐 덩어리가 되면 생략(0). 고른 날의 크로스헤어 점은 언제나 보인다
+  const dotRadius = recordDotRadius(
+    points.filter((p) => p.value !== null).map((p) => p.time),
+    first,
+    last,
+    plotWidth
+  );
   const shownDiff = shown ? difference(shown) : null;
   // 누적 투입 값이 한 점뿐이면 선이 그려지지 않으므로 점으로 보인다
   const investedLine = points.filter((p) => p.invested !== null).length >= 2;
@@ -198,9 +218,18 @@ export function PnLAreaChart({
               tone: shownDiff === null ? "text-ink-mute" : pnlTextClass(pointDifference(shown)?.diff ?? 0),
             },
           ].map((item) => (
-            <div key={item.label} className="flex h-6 items-center justify-between gap-2 md:h-auto md:flex-col md:items-start md:gap-0">
-              <dt className="whitespace-nowrap text-ink-mute">{item.label}</dt>
-              <dd className={cn("whitespace-nowrap text-sm font-semibold tabular-nums", item.tone ?? "text-ink")}>{item.value}</dd>
+            // min-w-0 + truncate: 아주 긴 값(억 단위 원가·차이)은 칸 안에서 말줄임하고 전체 값은 title 로 보인다.
+            // 보통 길이에서는 줄일 일이 없어 예전과 같다
+            <div key={item.label} className="flex h-6 min-w-0 items-center justify-between gap-2 md:h-auto md:flex-col md:items-start md:gap-0">
+              <dt className="min-w-0 truncate text-ink-mute md:max-w-full" title={item.label}>
+                {item.label}
+              </dt>
+              <dd
+                className={cn("min-w-0 truncate text-sm font-semibold tabular-nums md:max-w-full", item.tone ?? "text-ink")}
+                title={item.value}
+              >
+                {item.value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -212,7 +241,7 @@ export function PnLAreaChart({
       <div
         role="application"
         tabIndex={0}
-        aria-label={pnlTrendSummary(data, omittedToday)}
+        aria-label={pnlTrendSummary(data, { omittedToday, noPurchases, noSnapshots })}
         aria-roledescription="추이 차트"
         aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
         data-animated={animated}
@@ -283,7 +312,7 @@ export function PnLAreaChart({
               fillOpacity={0.12}
               connectNulls
               dot={(props) =>
-                props.payload?.value != null && props.cx != null && props.cy != null ? (
+                dotRadius > 0 && props.payload?.value != null && props.cx != null && props.cy != null ? (
                   <circle
                     key={`value-dot-${props.index}`}
                     className="recharts-area-dot"
@@ -312,11 +341,12 @@ export function PnLAreaChart({
                 strokeWidth={2}
               />
             )}
+            <PlotWidthProbe onWidth={setPlotWidth} />
             <PointerArea times={times} onPick={setSelected} onLeave={() => setSelected(null)} />
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <PnlLegend investedLine={investedLine} />
+      <PnlLegend investedLine={investedLine} valueDots={dotRadius > 0} />
     </div>
   );
 }

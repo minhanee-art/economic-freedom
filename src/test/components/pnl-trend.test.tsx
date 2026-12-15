@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { setupDom } from "@/test/dom";
 import type { CostBasis, Holding, PurchaseRecord } from "@/types";
+import type { PnlPoint } from "@/components/charts/pnl-range";
 
 let rtl: typeof import("@testing-library/react");
 let PnLAreaChart: typeof import("@/components/charts/pnl-area-chart").PnLAreaChart;
@@ -504,4 +505,119 @@ test("PnLClient: 매수 기록이 없어도 스냅샷과 오늘 점을 그리고
     // 그날 원가(200만원)로 차이를 계산하고, 누적 투입은 기록 없음
     assert.match(readout(), /2026-11-01.*누적 투입기록 없음.*평가금액220만원.*차이 · 원가 200만원▲ \+20만원 \(\+10\.00%\)/);
   });
+});
+
+// ── 화면 점검 손질: 점 밀도 · 상태별 설명 · 고정 줄 넘침 ─────────────────────────
+
+/** 화면 점검 S2 와 같은 모양: 2025-07 부터 매달 매수, 2026-08-17 부터 평일 매일 평가 기록 86건 */
+function denseHistory(): PnlPoint[] {
+  const points: PnlPoint[] = [];
+  for (let m = 0; m < 13; m++) {
+    const date = new Date(Date.UTC(2025, 6 + m, 1)).toISOString().slice(0, 10);
+    points.push({ date, invested: 200_000 * (m + 1), value: null });
+  }
+  let t = Date.UTC(2026, 7, 17);
+  for (let i = 0; i < 86; i++) {
+    const date = new Date(t).toISOString().slice(0, 10);
+    points.push({ date, invested: 2_600_000, value: 2_600_000 + i * 10_000, cost: 2_600_000 });
+    t += (i % 5 === 4 ? 3 : 1) * 86_400_000;
+  }
+  points.push({ date: TODAY, invested: 3_000_000, value: 3_500_000, cost: 3_000_000 });
+  return points;
+}
+const valueDots = () => document.querySelectorAll('[data-testid="pnl-value-dot"]').length;
+
+test("PnLAreaChart: 촘촘한 기록을 넓은 기간으로 보면 기록일 점을 생략하고, 범례도 '점 생략'이라고 말한다", async () => {
+  rtl.render(<PnlTrendCard data={denseHistory()} hasForeign={false} today={TODAY} />);
+  const chart = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.ok(curve("currentColor")));
+  await rtl.waitFor(() => assert.match(document.body.textContent ?? "", /촘촘해 점 생략/));
+  assert.equal(valueDots(), 0);
+  assert.doesNotMatch(document.body.textContent ?? "", /점: 기록한 날/);
+  assert.equal(document.querySelectorAll("ul svg circle").length, 0, "범례에도 점이 없다");
+
+  // 점을 생략해도 키보드로 기록일을 고르면 그날 점(크로스헤어 점)이 보인다
+  rtl.fireEvent.keyDown(chart, { key: "End" });
+  rtl.fireEvent.keyDown(chart, { key: "ArrowLeft" });
+  assert.match(readout(), /2026-12-14/);
+  const dot = document.querySelector(".recharts-reference-dot circle, .recharts-reference-dot .recharts-dot");
+  assert.equal(dot?.getAttribute("fill"), "currentColor");
+
+  // 1개월로 줄이면 점 간격이 넓어져 기록일 점이 다시 보이고, 범례도 돌아온다
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "1개월" }));
+  await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.ok(valueDots() > 10));
+  assert.match(document.body.textContent ?? "", /점: 기록한 날, 그 사이는 직선/);
+  assert.equal(document.querySelector('[data-testid="pnl-value-dot"]')?.getAttribute("r"), "3");
+});
+
+test("PnLAreaChart: 드문 기록은 전체 범위에서도 기록일 점이 보인다", async () => {
+  rtl.render(<PnlTrendCard data={history} hasForeign={false} today={TODAY} />);
+  await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.equal(valueDots(), 3));
+  assert.match(document.body.textContent ?? "", /점: 기록한 날, 그 사이는 직선/);
+});
+
+test("PnLClient: 매수 기록이 없으면 설명·요약이 '누적 투입은 오늘 원가뿐'이라고 말한다", async () => {
+  await atToday(async () => {
+    rtl.render(
+      <PnLClient
+        holdings={[krwHolding]}
+        costBases={[{ holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis]}
+        purchaseRecords={[]}
+        valueSnapshots={twoSnapshots}
+        totalDividend={0}
+      />
+    );
+    const chart = await rtl.screen.findByRole("application");
+    assert.match(chart.getAttribute("aria-label") ?? "", /매수 기록이 없어 누적 투입은 오늘 원가만 있습니다/);
+    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "추이 차트 설명" }));
+    const tip = rtl.screen.getByText(/매수 기록이 없어 누적 투입은 오늘 원가 한 점뿐이고/);
+    assert.doesNotMatch(tip.textContent ?? "", /매수한 날에만 오르고/);
+    assert.match(tip.textContent ?? "", /평가금액은 평가를 기록한 날의 값/);
+  });
+});
+
+test("PnLClient: 과거 평가 기록이 없으면 설명·요약이 '평가금액은 오늘 값뿐'이라고 말한다", async () => {
+  await atToday(async () => {
+    rtl.render(
+      <PnLClient
+        holdings={[krwHolding]}
+        costBases={[{ holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis]}
+        purchaseRecords={[{ date: "2026-10-01", total_spent: 3_000_000 }] as PurchaseRecord[]}
+        valueSnapshots={[]}
+        totalDividend={0}
+      />
+    );
+    const chart = await rtl.screen.findByRole("application");
+    const label = chart.getAttribute("aria-label") ?? "";
+    assert.match(label, /과거 평가 기록이 아직 없어 평가금액은 오늘 값만 있습니다/);
+    assert.doesNotMatch(label, /기록한 \d+일의 값/);
+    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "추이 차트 설명" }));
+    const tip = rtl.screen.getByText(/과거 평가 기록이 아직 없어 평가금액은 오늘 값 한 점뿐입니다/);
+    assert.match(tip.textContent ?? "", /^누적 투입은 매수 기록을 더한 값이라/);
+    // 1~3문장
+    assert.ok((tip.textContent ?? "").split(/(?<=다\.)\s*/).filter(Boolean).length <= 3);
+  });
+});
+
+test("PnLAreaChart: 고정 줄은 아주 긴 값에서 칸 안에 말줄임하고 전체 값을 title 로 둔다", async () => {
+  const long: PnlPoint[] = [
+    { date: "2026-01-10", invested: 100_000_000, value: null },
+    { date: "2026-11-18", invested: 123_456_789, value: 3_456_789, cost: 123_456_789 + 1 },
+  ];
+  rtl.render(<PnLAreaChart data={long} animate={false} />);
+  await rtl.screen.findByRole("application");
+  const cells = [...rtl.screen.getByTestId("pnl-readout").querySelectorAll(":scope > div")];
+  assert.equal(cells.length, 4);
+  for (const cell of cells) {
+    assert.ok(cell.classList.contains("min-w-0"), "칸이 줄어들 수 있다");
+    for (const el of cell.querySelectorAll("dt, dd")) {
+      assert.ok(el.classList.contains("truncate") && el.classList.contains("min-w-0"), `${el.tagName} 말줄임`);
+      assert.equal(el.getAttribute("title"), el.textContent, `${el.tagName} 전체 값은 title`);
+    }
+  }
+  const diff = cells[3];
+  assert.match(diff.querySelector("dt")?.getAttribute("title") ?? "", /^차이 · 원가 1억 2,346만원$/);
+  assert.match(diff.querySelector("dd")?.getAttribute("title") ?? "", /^▼ -1억 2,000만원 \(-97\.20%\)$/);
 });

@@ -222,7 +222,15 @@ function PnLView({
       ) : (
         <>
           {/* 추이 차트 */}
-          {chartData.length >= 2 && <PnlTrendCard data={chartData} hasForeign={hasForeign} today={today} todayOmitted={anyFxMissing} />}
+          {chartData.length >= 2 && (
+            <PnlTrendCard
+              data={chartData}
+              hasForeign={hasForeign}
+              today={today}
+              todayOmitted={anyFxMissing}
+              noPurchases={purchaseRecords.length === 0}
+            />
+          )}
 
           {/* 자산군별 손익 요약 */}
           <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">

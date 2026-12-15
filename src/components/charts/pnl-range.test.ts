@@ -9,6 +9,7 @@ import {
   moveIndex,
   nearestIndex,
   pointDifference,
+  recordDotRadius,
   sliceRange,
   timeTicks,
   type PnlPoint,
@@ -242,6 +243,32 @@ test("pointDifference: 평가 기록이 없는 날은 null, 원가가 없는 점
   assert.deepEqual(pointDifference(rec("2026-10-01", 1000, 1100)), { base: 1000, diff: 100, pct: 10 });
   assert.equal(pointDifference(rec("2026-10-01", null, 1100)), null);
   assert.deepEqual(pointDifference(rec("2026-10-01", 0, 50, 0)), { base: 0, diff: 50, pct: null });
+});
+
+test("recordDotRadius: 기록일 점의 평균 화면 간격으로 크기를 정하고, 너무 좁으면 점을 생략한다(0)", () => {
+  const day = (d: string) => dateToTime(d);
+  const plus = (d: string, days: number[]) => days.reduce<number[]>((acc, n) => [...acc, acc[acc.length - 1] + n * 86_400_000], [day(d)]);
+  const first = day("2025-07-01");
+  const last = day(TODAY);
+  // 화면 점검 S2: 평일 매일 86건(08-17~12-14). 모바일 전체 범위 그림 폭 약 255px → 평균 간격 약 0.65px → 점 생략
+  const daily = plus("2026-08-17", Array.from({ length: 85 }, (_, i) => (i % 5 === 4 ? 3 : 1)));
+  assert.equal(daily.length, 86);
+  assert.equal(recordDotRadius(daily, first, last, 255), 0);
+  // 같은 기록을 데스크톱(약 900px)에서 보면 작게, 1개월 범위로 자르면 원래 크기
+  assert.equal(recordDotRadius(daily, first, last, 900), 2);
+  const lastMonth = daily.filter((t) => t >= day("2026-11-15"));
+  assert.equal(recordDotRadius(lastMonth, day("2026-11-15"), last, 255), 3);
+  // 화면 점검 S1(운영과 비슷한 드문 기록): 20건, 36일 공백 포함 — 모바일 전체 범위에서도 점이 남는다(320px 폰 약 185px 포함)
+  const sparse = plus("2026-09-18", [3, 1, 3, 36, 2, 1, 2, 1, 9, 1, 2, 1, 1, 10, 1, 2, 1, 5, 5]);
+  assert.equal(sparse.length, 20);
+  assert.equal(recordDotRadius(sparse, first, last, 255), 2);
+  assert.equal(recordDotRadius(sparse, first, last, 185), 2);
+  assert.equal(recordDotRadius(sparse, first, last, 900), 2);
+  assert.equal(recordDotRadius(sparse, day("2026-09-15"), last, 255), 3);
+  // 기록이 0~1개이거나 폭을 모르면 원래 크기
+  assert.equal(recordDotRadius([], first, last, 255), 3);
+  assert.equal(recordDotRadius([last], first, last, 255), 3);
+  assert.equal(recordDotRadius(daily, first, last, 0), 3);
 });
 
 test("dateToTime·눈금: UTC 기준이라 하루 밀리지 않고, 1년을 넘으면 YY-MM", () => {

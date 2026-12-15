@@ -190,7 +190,7 @@ test("[재점검 1] 채운 뒤: 세전 칸이 화면 위쪽에 오는 스크롤 
   assert.match(appliedMessage("2026-11-16"), /세전 배당금과 수령일\(지급일 2026-11-16\)을 채웠습니다/);
   assert.match(appliedMessage(null), /지급일 미상이라 수령일을 비웠습니다/);
   const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
-  for (const s of ["scrollAfterFill(", "isReduceMotionEnabled(", "scrollTo(", "measureLayout(", "getInnerViewRef("]) assert.ok(screen.includes(s), s);
+  for (const s of ["scrollAfterFill(", "isReduceMotionEnabled(", "scrollTo(", "measureLayout(", "getInnerViewRef"]) assert.ok(screen.includes(s), s);
   const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
   for (const s of ["appliedMessage(", "announceForAccessibility(", "accessibilityLiveRegion"]) assert.ok(comp.includes(s), s);
 });

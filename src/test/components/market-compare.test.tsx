@@ -108,6 +108,23 @@ test("시장 현황: 거래량 순위 목록 없이 주요 지수와 내 보유 
   assert.deepEqual(calls.find((c) => c.url === "/api/prices")!.body, { codes: ["360750"] });
 });
 
+test("시장 현황: 뉴스 조회에 실패하면 '불러오지 못했습니다', 결과가 없으면 '찾을 수 없습니다'", async () => {
+  const base = globalThis.fetch;
+  let failed = true;
+  globalThis.fetch = (async (url: string, init?: RequestInit) =>
+    url.startsWith("/api/market/news")
+      ? new Response(JSON.stringify(failed ? { news: [], error: "조회 실패" } : { news: [] }))
+      : base(url, init)) as typeof fetch;
+
+  render(<MarketClient holdings={[]} />);
+  assert.ok(await screen.findByText(/뉴스를 불러오지 못했습니다/));
+
+  failed = false;
+  fireEvent.click(screen.getByRole("button", { name: "채권" }));
+  assert.ok(await screen.findByText("뉴스를 찾을 수 없습니다."));
+  assert.equal(screen.queryByText(/뉴스를 불러오지 못했습니다/), null);
+});
+
 const usdHolding = {
   id: "f1", user_id: "u", account_id: "a", code: "360750", name: "애플", category: "주식", sub_category: "미장",
   current_price: 0, shares: 0, target_pct: 0, expense_ratio: 0, created_at: "", updated_at: "",

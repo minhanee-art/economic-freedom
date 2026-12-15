@@ -7,17 +7,41 @@ interface NewsItem {
   date: string;
 }
 
+// 시도당 제한 시간. 한 번 재시도하므로 가장 늦어도 두 배 안에 응답한다.
+const RSS_TIMEOUT_MS = 3000;
+const RSS_ATTEMPTS = 2;
+
+// 검색어별 마지막 성공 결과. 서버 인스턴스의 메모리라 재시작·다른 인스턴스에는 없다.
+// 검색어는 사용자 입력이라 개수를 제한한다(넘치면 가장 오래 갱신되지 않은 것부터 버린다).
+const LAST_NEWS_MAX = 50;
+const lastNews = new Map<string, NewsItem[]>();
+
 /** ETF 관련 뉴스 조회 (Google News RSS) */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q") || "ETF";
 
-  try {
-    const news = await fetchGoogleNews(query);
-    return NextResponse.json({ news });
-  } catch {
-    return NextResponse.json({ news: [], error: "조회 실패" }, { status: 500 });
+  // 외부 RSS 실패는 이 API 의 오류로 돌려주지 않는다 — 200 으로 마지막 결과나 빈 목록을 준다.
+  for (let attempt = 1; attempt <= RSS_ATTEMPTS; attempt++) {
+    try {
+      const news = await fetchGoogleNews(query);
+      remember(query, news);
+      return NextResponse.json({ news });
+    } catch (err) {
+      console.error(`[market/news] Google News RSS 조회 실패 (${attempt}/${RSS_ATTEMPTS})`, err);
+    }
   }
+
+  const previous = lastNews.get(query);
+  if (previous) return NextResponse.json({ news: previous });
+  return NextResponse.json({ news: [], error: "조회 실패" });
+}
+
+function remember(query: string, news: NewsItem[]) {
+  if (news.length === 0) return;
+  lastNews.delete(query);
+  lastNews.set(query, news);
+  if (lastNews.size > LAST_NEWS_MAX) lastNews.delete(lastNews.keys().next().value!);
 }
 
 async function fetchGoogleNews(query: string): Promise<NewsItem[]> {
@@ -29,12 +53,16 @@ async function fetchGoogleNews(query: string): Promise<NewsItem[]> {
     headers: {
       "User-Agent": "Mozilla/5.0 (compatible; PensionManager/1.0)",
     },
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(RSS_TIMEOUT_MS),
   });
 
-  if (!res.ok) throw new Error("Google News RSS 실패");
+  if (!res.ok) throw new Error(`Google News RSS 응답 ${res.status}`);
 
   const xml = await res.text();
+  // 안내 HTML 이나 중간에 끊긴 본문을 '뉴스 0건' 성공으로 보지 않는다
+  if (!/<rss[\s>]/.test(xml) || !xml.includes("</rss>")) {
+    throw new Error("Google News RSS 형식이 아닌 응답");
+  }
   const news: NewsItem[] = [];
 
   // RSS XML 파싱 (간단한 정규식)

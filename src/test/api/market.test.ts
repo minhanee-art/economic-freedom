@@ -7,7 +7,8 @@ const session = createSessionState("user-1");
 mock.module("@/lib/session", { namedExports: session.namedExports });
 
 // ── fetch 스텁 ────────────────────────────────
-type Stub = { name: string; match: (url: string) => boolean; respond: () => Response | Promise<Response> };
+type Respond = (init?: RequestInit) => Response | Promise<Response>;
+type Stub = { name: string; match: (url: string) => boolean; respond: Respond };
 
 let stubs: Stub[] = [];
 let fetchCalls: string[] = [];
@@ -62,13 +63,13 @@ const googleNewsRss = `<?xml version="1.0"?><rss><channel>
 </channel></rss>`;
 
 before(() => {
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     fetchCalls.push(url);
     const matches = stubs.filter((item) => item.match(url));
     const stub = matches[matches.length - 1];
     if (!stub) throw new Error(`준비되지 않은 요청: ${url}`);
-    return stub.respond();
+    return stub.respond(init);
   }) as typeof fetch;
 });
 
@@ -80,7 +81,7 @@ beforeEach(() => {
   fetchCalls = [];
 });
 
-function stub(name: string, match: string, respond: () => Response | Promise<Response>) {
+function stub(name: string, match: string, respond: Respond) {
   stubs = stubs.filter((item) => item.name !== name);
   stubs.push({ name, match: (url) => url.includes(match), respond });
 }
@@ -358,13 +359,90 @@ test("news: RSS에서 제목·링크·출처·날짜를 뽑는다", async () => 
   assert.match(body.news[0].date, /^11\/16 \d{1,2}:\d{2}$/);
 });
 
-test("news: RSS가 실패하면 500과 빈 목록", async () => {
-  const { GET } = await import("@/app/api/market/news/route");
-  stub("google-news", "news.google.com/rss/search", () => textResponse("no", { status: 500 }));
+type NewsBody = { news: { title: string }[]; error?: string };
 
-  const response = await GET(new Request("https://pension.test/api/market/news"));
-  assert.equal(response.status, 500);
-  assert.deepEqual(await readJson(response), { news: [], error: "조회 실패" });
+async function getNews(query: string) {
+  const { GET } = await import("@/app/api/market/news/route");
+  const response = await GET(new Request(`https://pension.test/api/market/news?q=${query}`));
+  return { status: response.status, body: await readJson<NewsBody>(response) };
+}
+
+const rssFailures: [string, Respond][] = [
+  ["네트워크 오류", () => Promise.reject(new TypeError("fetch failed"))],
+  ["500 응답", () => textResponse("no", { status: 500 })],
+  ["중간에 끊긴 XML", () => textResponse(googleNewsRss.slice(0, 120))],
+  ["RSS 가 아닌 200 응답", () => textResponse("<html><body>consent</body></html>")],
+  ["본문 수신 실패", () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError("terminated")) }))],
+];
+
+for (const [label, respond] of rssFailures) {
+  test(`news: ${label} — 한 번 재시도하고 200 빈 목록, 서버 로그를 남긴다`, async (t) => {
+    const log = t.mock.method(console, "error", () => {});
+    stub("google-news", "news.google.com/rss/search", respond);
+
+    const { status, body } = await getNews(encodeURIComponent(label));
+    assert.equal(status, 200);
+    assert.deepEqual(body, { news: [], error: "조회 실패" });
+    assert.equal(fetchCalls.length, 2);
+    assert.equal(log.mock.callCount(), 2);
+  });
+}
+
+test("news: 응답이 없으면 3초 제한 시간으로 끊고 200 빈 목록", async (t) => {
+  t.mock.method(console, "error", () => {});
+  // 실제로 3초를 기다리지 않도록 제한 시간만 줄인다
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeout = t.mock.method(AbortSignal, "timeout", () => realTimeout(5));
+  stub(
+    "google-news",
+    "news.google.com/rss/search",
+    (init) =>
+      new Promise<Response>((_, reject) => {
+        const keepAlive = setTimeout(() => reject(new Error("제한 시간 신호가 없다")), 2000);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(keepAlive);
+          reject(init.signal!.reason);
+        });
+      })
+  );
+
+  const { status, body } = await getNews("timeout");
+  assert.equal(status, 200);
+  assert.deepEqual(body, { news: [], error: "조회 실패" });
+  assert.deepEqual(timeout.mock.calls.map((c) => c.arguments[0]), [3000, 3000]);
+});
+
+test("news: 첫 시도만 실패하면 재시도 결과를 돌려준다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let attempts = 0;
+  stub("google-news", "news.google.com/rss/search", () =>
+    ++attempts === 1 ? textResponse("no", { status: 503 }) : textResponse(googleNewsRss)
+  );
+
+  const { status, body } = await getNews("retry");
+  assert.equal(status, 200);
+  assert.equal(body.news.length, 2);
+  assert.equal(body.error, undefined);
+});
+
+test("news: 계속 실패하면 같은 검색어의 마지막 성공 결과를 돌려준다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  stub("google-news", "news.google.com/rss/search", () => textResponse(googleNewsRss));
+  const first = await getNews("stale");
+
+  stub("google-news", "news.google.com/rss/search", () => textResponse("no", { status: 500 }));
+  assert.deepEqual(await getNews("stale"), first);
+  assert.deepEqual((await getNews("stale-other")).body, { news: [], error: "조회 실패" });
+});
+
+test("news: 마지막 성공 결과는 검색어 50개까지만 둔다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  stub("google-news", "news.google.com/rss/search", () => textResponse(googleNewsRss));
+  for (let i = 0; i <= 50; i++) await getNews(`cap-${i}`);
+
+  stub("google-news", "news.google.com/rss/search", () => textResponse("no", { status: 500 }));
+  assert.equal((await getNews("cap-0")).body.news.length, 0);
+  assert.equal((await getNews("cap-50")).body.news.length, 2);
 });
 
 // ── /api/market/etf-dividend ─────────────────

@@ -262,8 +262,11 @@ test("recordDotRadius: 기록일 점의 평균 화면 간격으로 크기를 정
   const sparse = plus("2026-09-18", [3, 1, 3, 36, 2, 1, 2, 1, 9, 1, 2, 1, 1, 10, 1, 2, 1, 5, 5]);
   assert.equal(sparse.length, 20);
   assert.equal(recordDotRadius(sparse, first, last, 255), 2);
-  assert.equal(recordDotRadius(sparse, first, last, 175), 2);
-  assert.equal(recordDotRadius(daily, first, last, 175), 0);
+  // 실제 화면은 오늘 점(last)까지 센다: 그림 폭 175px 에서 sparse 약 1.45px(유지), daily 약 0.46px(생략)
+  assert.equal(recordDotRadius([...sparse, last], first, last, 175), 2);
+  assert.equal(recordDotRadius([...daily, last], first, last, 175), 0);
+  // 중간 폭(약 530px)에서도 매일 기록 + 오늘 점은 덩어리로 보이지 않게 생략된다(약 1.39px)
+  assert.equal(recordDotRadius([...daily, last], first, last, 530), 0);
   assert.equal(recordDotRadius(sparse, first, last, 185), 2);
   assert.equal(recordDotRadius(sparse, first, last, 900), 2);
   assert.equal(recordDotRadius(sparse, day("2026-09-15"), last, 255), 3);

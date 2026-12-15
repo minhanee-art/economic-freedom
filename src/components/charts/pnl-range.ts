@@ -179,13 +179,15 @@ export function moveIndex(current: number | null, key: string, length: number): 
  * 기록일 점의 반지름(px). 0 = 점을 생략하고 선만 그린다.
  * times 는 평가 기록이 있는 점의 시각(날짜순), first~last 는 가로축 범위, plotWidth 는 그림 영역 폭(px).
  * 첫 기록과 마지막 기록 사이에서 이웃한 기록일 점의 평균 화면 간격으로 정한다:
- * 점 지름(6px)+2px 이상이면 3, 1.5px 이상이면 2(작게), 그보다 좁으면 점이 겹쳐 선이 안 보이는 덩어리가 되므로 0.
+ * 점 지름(6px)+2px 이상이면 3, 1.4px 이상이면 2(작게), 그보다 좁으면 점이 겹쳐 선이 안 보이는 덩어리가 되므로 0.
+ * 1.4 인 이유: 폭 320 폰의 그림 폭 약 175px 에서 오늘 점까지 센 드문 기록(약 1.45px)은 남기고, 매일 기록(약 0.46px)은 생략하려고.
+ * 기준을 더 낮추면 중간 폭(약 480~530px)에서 매일 기록 점이 덩어리로 되살아난다.
  * 드문 기록(빈 날이 많은 기록)은 간격이 넓어 점이 남고, 매일 쌓인 기록을 넓은 기간으로 보면 점을 생략한다.
  */
 export function recordDotRadius(times: number[], first: number, last: number, plotWidth: number): 0 | 2 | 3 {
   if (times.length < 2 || last <= first || plotWidth <= 0) return 3;
   const spacing = ((times[times.length - 1] - times[0]) / (last - first)) * plotWidth / (times.length - 1);
   if (spacing >= 8) return 3;
-  if (spacing >= 1.5) return 2;
+  if (spacing >= 1.4) return 2;
   return 0;
 }

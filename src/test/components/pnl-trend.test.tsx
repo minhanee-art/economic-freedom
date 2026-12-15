@@ -8,6 +8,7 @@ let rtl: typeof import("@testing-library/react");
 let PnLAreaChart: typeof import("@/components/charts/pnl-area-chart").PnLAreaChart;
 let PnLClient: typeof import("@/app/dashboard/pnl/pnl-client").PnLClient;
 let PnlTrendCard: typeof import("@/components/charts/pnl-trend-card").PnlTrendCard;
+let sliceRange: typeof import("@/components/charts/pnl-range").sliceRange;
 
 const TODAY = "2026-12-15";
 const data = [
@@ -40,6 +41,7 @@ before(async () => {
   rtl = await import("@testing-library/react");
   ({ PnLAreaChart } = await import("@/components/charts/pnl-area-chart"));
   ({ PnlTrendCard } = await import("@/components/charts/pnl-trend-card"));
+  ({ sliceRange } = await import("@/components/charts/pnl-range"));
   ({ PnLClient } = await import("@/app/dashboard/pnl/pnl-client"));
 });
 
@@ -222,13 +224,33 @@ test("PnLAreaChart: 키보드 좌우 이동은 전체 범위의 점을 하나씩
   }
 });
 
-test("PnlTrendCard: 기간을 바꾼 차트는 선 그리기 애니메이션 없이 바로 그린다", async () => {
-  rtl.render(<PnlTrendCard data={data} hasForeign={false} today={TODAY} />);
-  await rtl.screen.findByRole("application");
-  assert.equal((await rtl.screen.findByRole("application")).getAttribute("data-animated"), "true");
+/** recharts 가 선 그리기 애니메이션 동안 붙이는 클립(폭이 0 → 전체로 늘어나는 사각형) */
+const animationClips = () => document.querySelectorAll('clipPath[id^="animationClipPath-"]');
+const curvePaths = () => [...document.querySelectorAll("path.recharts-area-curve")].map((p) => p.getAttribute("d"));
+
+test("PnlTrendCard: 기간을 바꾼 차트는 선 그리기 애니메이션 없이 바로 최종 모양으로 그린다", async () => {
+  rtl.render(<PnlTrendCard data={history} hasForeign={false} today={TODAY} />);
+  const first = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.equal(curvePaths().length, 2));
+  // 대조: 처음 그릴 때는 실제로 애니메이션한다(클립이 있고, 첫 프레임의 클립 폭은 그림 영역보다 좁다)
+  assert.equal(first.getAttribute("data-animated"), "true");
+  assert.equal(animationClips().length, 2);
+  const plotWidth = Number(rtl.screen.getByTestId("pnl-pointer-area").getAttribute("width"));
+  const clipWidth = Number(animationClips()[0].querySelector("rect")?.getAttribute("width"));
+  assert.ok(clipWidth < plotWidth, `첫 프레임 클립 폭 ${clipWidth} < ${plotWidth}`);
+
   rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "1년" }));
   const chart = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.equal(curvePaths().length, 2));
   assert.equal(chart.getAttribute("data-animated"), "false");
+  // 전환 직후 바로: 애니메이션 클립이 없고, 선 모양이 애니메이션 없이 그린 같은 기간 차트와 같다
+  assert.equal(animationClips().length, 0, "기간 전환 뒤 애니메이션 클립이 없어야 한다");
+  const switched = curvePaths();
+
+  rtl.cleanup();
+  rtl.render(<PnLAreaChart data={sliceRange(history, "1y", TODAY)} animate={false} />);
+  await rtl.waitFor(() => assert.equal(curvePaths().length, 2));
+  assert.deepEqual(switched, curvePaths());
 });
 
 test("PnLAreaChart: 누르고 있는 동안은 포커스 테두리를 쓰지 않고, 키를 누르면 돌아온다", async () => {
@@ -351,4 +373,32 @@ test("PnLClient: 스냅샷을 그리고, 마지막 점은 위 카드의 총 투�
   rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
   assert.match(readout(), /2026-12-01.*누적 투입300만원.*평가금액250만원.*차이 · 원가 220만원▲ \+30만원 \(\+13\.64%\)/);
   assert.equal(live(), "2026-12-01, 누적 투입 300만원, 평가금액 250만원, 그날 원가 220만원, 차이 ▲ +30만원 (+13.64%)");
+});
+
+test("PnLAreaChart: 평가금액 색을 쓰는 곳(선·면·점·크로스헤어 점·범례)은 모두 같은 색 클래스를 따른다", async () => {
+  rtl.render(<PnLAreaChart data={history} animate={false} />);
+  const chart = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.ok(curve("currentColor")));
+  rtl.fireEvent.keyDown(chart, { key: "End" });
+
+  // 라이트 text-brand(#533afd, 예전 값 그대로), 다크 text-brand-soft(#665efd)
+  const colorOwner = (el: Element) => el.closest(".text-brand");
+  const area = document.querySelector('path.recharts-area-area');
+  const elements = {
+    선: curve("currentColor"),
+    면: [...document.querySelectorAll("path.recharts-area-area")].find((p) => p.getAttribute("fill") === "currentColor"),
+    "기록 점": document.querySelector('[data-testid="pnl-value-dot"]'),
+    "크로스헤어 점": document.querySelector(".recharts-reference-dot circle, .recharts-reference-dot .recharts-dot"),
+    "범례 선": [...document.querySelectorAll("ul svg path")].find((p) => p.getAttribute("stroke") === "currentColor"),
+    "범례 점": document.querySelector("ul svg circle"),
+  };
+  assert.ok(area);
+  for (const [name, el] of Object.entries(elements)) {
+    assert.ok(el, `${name} 가 그려져야 한다`);
+    assert.ok(el.getAttribute("stroke") === "currentColor" || el.getAttribute("fill") === "currentColor", `${name}: currentColor`);
+    const owner = colorOwner(el);
+    assert.ok(owner?.classList.contains("dark:text-brand-soft"), `${name}: 라이트·다크 색 클래스 아래`);
+  }
+  // 차트 안 어디에도 브랜드 색 hex 를 직접 쓰지 않는다(다크에서 혼자 어두운 색이 남지 않게)
+  assert.equal(document.querySelectorAll('[stroke="#533afd"], [fill="#533afd"]').length, 0);
 });

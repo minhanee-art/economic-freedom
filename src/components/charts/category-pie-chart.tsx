@@ -62,7 +62,7 @@ export function CategoryPieChart({ data }: CategoryPieChartProps) {
               isAnimationActive={!reduceMotion}
               // 터치는 손을 떼도 남고, 마우스는 조각을 벗어나면 해제한다
               onMouseEnter={(_, i) => readout.select(i)}
-              onMouseLeave={readout.clear}
+              onMouseLeave={readout.clearOnMouseLeave}
               onClick={(_, i) => readout.select(i)}
               onTouchStart={(_, i) => readout.select(i)}
             >

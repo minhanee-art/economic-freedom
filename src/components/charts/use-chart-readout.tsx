@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { cn } from "@/lib/utils";
 import { moveBand } from "./chart-readout";
 
@@ -29,6 +29,16 @@ export function useChartReadout(count: number, describe: (index: number) => stri
   const clear = () => {
     setSelected(null);
     setAnnouncement("");
+  };
+
+  // 마지막 포인터 종류. 터치·펜 뒤에 브라우저가 만들어 보내는 합성 mouse 이벤트(mouseout 등)는 앞에 mouse 포인터 이벤트가 없다
+  const lastPointerType = useRef<string>("mouse");
+  const trackPointer = (event: PointerEvent<HTMLElement>) => {
+    lastPointerType.current = event.pointerType || "mouse";
+  };
+  // 마우스 이탈로 해제: 실제 마우스일 때만(터치 뒤 합성 이벤트로는 풀지 않는다)
+  const clearOnMouseLeave = () => {
+    if (lastPointerType.current === "mouse") clear();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -61,10 +71,11 @@ export function useChartReadout(count: number, describe: (index: number) => stri
     index,
     select: setSelected,
     clear,
+    clearOnMouseLeave,
     announcement,
     boxClass,
     // onPointerCancel: 스와이프로 페이지가 스크롤되면 브라우저가 포인터를 취소한다. 남은 선택을 버린다
-    boxProps: { onKeyDown, onMouseDown, onBlur, onPointerCancel: clear },
+    boxProps: { onKeyDown, onMouseDown, onBlur, onPointerCancel: clear, onPointerDown: trackPointer, onPointerMove: trackPointer },
   };
 }
 

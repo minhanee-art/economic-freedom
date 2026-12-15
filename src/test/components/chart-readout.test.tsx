@@ -365,6 +365,42 @@ test("자산군 파이: 터치가 취소되면(스와이프로 페이지가 스�
   assert.ok(box);
 });
 
+test("자산군 파이: 모바일 첫 탭 — touchstart → mousedown → mouseup → 조각 mouseout(click 없음) 뒤에도 값이 남는다", async () => {
+  rtl.render(<CategoryPieChart data={pie} />);
+  const box = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.equal(document.querySelectorAll("path.recharts-sector").length, 3));
+  const sector = () => document.querySelectorAll<SVGElement>("path.recharts-sector")[1];
+  rtl.fireEvent.pointerDown(sector(), { pointerType: "touch" });
+  rtl.fireEvent.touchStart(sector());
+  assert.match(text("category-readout"), /채권/);
+  rtl.fireEvent.mouseDown(sector());
+  rtl.fireEvent.mouseUp(sector());
+  rtl.fireEvent.mouseOut(sector());
+  assert.match(text("category-readout"), /채권/);
+  // 다른 조각 탭, 차트 밖 탭(포커스 이탈)
+  rtl.fireEvent.pointerDown(document.querySelectorAll("path.recharts-sector")[2], { pointerType: "touch" });
+  rtl.fireEvent.touchStart(document.querySelectorAll("path.recharts-sector")[2]);
+  assert.match(text("category-readout"), /현금/);
+  rtl.act(() => box.blur());
+  assert.match(text("category-readout"), /고르면 값이 보입니다/);
+});
+
+test("자산군 파이: 하이브리드 — 터치를 쓴 뒤 진짜 마우스로 바꾸면 마우스 이탈로 다시 해제된다", async () => {
+  rtl.render(<CategoryPieChart data={pie} />);
+  await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.equal(document.querySelectorAll("path.recharts-sector").length, 3));
+  const sector = () => document.querySelectorAll<SVGElement>("path.recharts-sector")[1];
+  rtl.fireEvent.pointerDown(sector(), { pointerType: "touch" });
+  rtl.fireEvent.touchStart(sector());
+  rtl.fireEvent.mouseOut(sector());
+  assert.match(text("category-readout"), /채권/);
+  rtl.fireEvent.pointerMove(sector(), { pointerType: "mouse" });
+  rtl.fireEvent.mouseEnter(sector());
+  assert.match(text("category-readout"), /채권/);
+  rtl.fireEvent.mouseLeave(sector());
+  assert.match(text("category-readout"), /고르면 값이 보입니다/);
+});
+
 test("고정 줄: 값이 길어도 한 줄 말줄임이고 전체 값은 title 로 볼 수 있다", async () => {
   const long = [{ name: "아주아주긴자산군이름입니다", value: 1_234_567_890_123, pct: 100 }];
   rtl.render(<CategoryPieChart data={long} />);

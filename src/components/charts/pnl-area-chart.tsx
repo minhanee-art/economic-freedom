@@ -7,7 +7,6 @@ import {
   XAxis,
   YAxis,
   ResponsiveContainer,
-  Legend,
   ReferenceLine,
   ReferenceDot,
   usePlotArea,
@@ -22,10 +21,46 @@ import { dateToTime, formatTick, moveIndex, nearestIndex, timeTicks, type PnlPoi
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 
 const TICK = { fontSize: 12, fill: "#5f6f88" };
+// 평가금액 선 색은 currentColor — 감싼 요소의 글자색(VALUE_COLOR_CLASS)을 따른다.
+// 다크 모드는 카드 배경(zinc-900) 대비 3:1 을 넘는 밝은 브랜드 색(brand-soft #665efd, 3.87:1; brand 는 2.86:1)을 쓴다
+const VALUE_COLOR = "currentColor";
+const VALUE_COLOR_CLASS = "text-brand dark:text-brand-soft";
+const NO_RECORD = "기록 없음";
 
-function difference({ invested, value }: PnlPoint): string {
+const amount = (v: number | null) => (v === null ? NO_RECORD : formatKRW(v));
+
+/** 평가금액 − 누적 투입. 어느 한쪽이 없는 날은 null(직선으로 이은 값으로 계산하지 않는다) */
+function difference({ invested, value }: PnlPoint): string | null {
+  if (invested === null || value === null) return null;
   const diff = value - invested;
   return invested > 0 ? `${formatPnlKRW(diff)} (${formatPercent((diff / invested) * 100)})` : formatPnlKRW(diff);
+}
+
+/** 키보드로 옮길 때 화면 낭독기가 읽을 한 줄 */
+function describe(p: PnlPoint): string {
+  const diff = difference(p);
+  return `${p.date}, 누적 투입 ${amount(p.invested)}, 평가금액 ${amount(p.value)}${diff === null ? "" : `, 차이 ${diff}`}`;
+}
+
+/** 범례: 색 말고도 선 모양(점선 계단 / 실선 + 점)으로 구별한다 */
+function PnlLegend() {
+  return (
+    <ul className="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-ink-mute">
+      <li className="flex items-center gap-1.5">
+        <svg width="22" height="10" aria-hidden="true">
+          <path d="M1 8 H10 V2 H21" fill="none" stroke={CHART_MUTED} strokeWidth="2" strokeDasharray="4 2" />
+        </svg>
+        누적 투입(매수 기록)
+      </li>
+      <li className="flex items-center gap-1.5">
+        <svg width="22" height="10" aria-hidden="true" className={VALUE_COLOR_CLASS}>
+          <path d="M1 8 L21 2" fill="none" stroke={VALUE_COLOR} strokeWidth="2" />
+          <circle cx="11" cy="5" r="3" fill={VALUE_COLOR} stroke="var(--surface)" strokeWidth="1" />
+        </svg>
+        평가금액(점: 기록한 날, 그 사이는 직선)
+      </li>
+    </ul>
+  );
 }
 
 /** 그림 영역을 덮는 투명 판: 포인터 x 에 가장 가까운 점을 고른다. */
@@ -74,12 +109,19 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
   const [selected, setSelected] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
-  const points = data.map((p) => ({ ...p, time: dateToTime(p.date) }));
+  // line: 평가금액 선을 그리는 값. 기록한 날의 값(또는 기간 첫 점의 edge)만 있고, 나머지 날은 비워 직선으로 잇는다
+  const points = data.map((p) => ({ ...p, time: dateToTime(p.date), line: p.value ?? p.edge ?? null }));
   const times = points.map((p) => p.time);
   const first = times[0] ?? 0;
   const last = times[times.length - 1] ?? 0;
   const active = selected !== null && selected < points.length ? points[selected] : null;
   const shown = active ?? points[points.length - 1];
+  // 크로스헤어는 그날 실제 값이 있는 선 위에 둔다: 평가 기록이 있으면 평가금액, 없으면 누적 투입
+  const activeY = active ? (active.value ?? active.invested) : null;
+  const activeOnValue = active?.value != null;
+  // 촘촘한 기록(매일 스냅샷)은 점을 작게 해 선을 가리지 않는다
+  const dotRadius = points.filter((p) => p.value !== null).length > 60 ? 2 : 3;
+  const shownDiff = shown ? difference(shown) : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     setPointerFocus(false);
@@ -90,9 +132,7 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
     setSelected(next);
     const p = points[next ?? points.length - 1];
     if (!p) return;
-    setAnnouncement(
-      `${next === null ? "선택 해제. " : ""}${p.date}, 누적 투입 ${formatKRW(p.invested)}, 평가금액 ${formatKRW(p.value)}, 차이 ${difference(p)}`
-    );
+    setAnnouncement(`${next === null ? "선택 해제. " : ""}${describe(p)}`);
   };
 
   // 누르면 recharts 가 tabindex="-1" 을 준 안쪽 <g> 가 포커스를 가져가므로, 차트가 직접 받는다
@@ -117,9 +157,13 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
         <dl data-testid="pnl-readout" className="grid h-24 grid-cols-1 content-start text-xs md:h-12 md:grid-cols-4 md:gap-3">
           {[
             { label: "날짜", value: shown.date },
-            { label: "누적 투입", value: formatKRW(shown.invested) },
-            { label: "평가금액", value: formatKRW(shown.value) },
-            { label: "차이", value: difference(shown), tone: pnlTextClass(shown.value - shown.invested) },
+            { label: "누적 투입", value: amount(shown.invested), tone: shown.invested === null ? "text-ink-mute" : undefined },
+            { label: "평가금액", value: amount(shown.value), tone: shown.value === null ? "text-ink-mute" : undefined },
+            {
+              label: "차이",
+              value: shownDiff ?? "—",
+              tone: shownDiff === null ? "text-ink-mute" : pnlTextClass((shown.value ?? 0) - (shown.invested ?? 0)),
+            },
           ].map((item) => (
             <div key={item.label} className="flex h-6 items-center justify-between gap-2 md:h-auto md:flex-col md:items-start md:gap-0">
               <dt className="text-ink-mute">{item.label}</dt>
@@ -145,6 +189,7 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
         // touch-pan-y: 세로 스크롤은 브라우저에 맡기고 가로 끌기만 차트가 받는다
         className={cn(
           "h-55 touch-pan-y select-none **:outline-none",
+          VALUE_COLOR_CLASS,
           !pointerFocus && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         )}
       >
@@ -163,41 +208,64 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
               tickFormatter={(v) => formatTick(v, first, last)}
             />
             <YAxis tick={TICK} tickFormatter={(v) => formatKRWAxis(v)} width={55} />
-            <Legend wrapperStyle={{ fontSize: 12 }} formatter={(value) => <span className="text-ink-mute">{value}</span>} />
-            {/* 누적 투입: 회색 점선(채움 없음), 평가금액: 브랜드 실선 + 옅은 단색 면 */}
+            {/* 누적 투입: 회색 점선 계단(매수한 날에만 오른다, 채움 없음) */}
             <Area
-              type="monotone"
+              type="stepAfter"
               dataKey="invested"
               name="누적 투입"
               stroke={CHART_MUTED}
               strokeWidth={2}
               strokeDasharray="5 3"
               fill="none"
-              dot={points.length === 1}
+              dot={false}
               activeDot={false}
               isAnimationActive={animated}
             />
+            {/* 평가금액: 기록한 날을 점으로 찍고 그 사이는 직선(connectNulls). 첫 기록 전은 그리지 않는다 */}
             <Area
-              type="monotone"
-              dataKey="value"
+              type="linear"
+              dataKey="line"
               name="평가금액"
-              stroke="#533afd"
+              stroke={VALUE_COLOR}
               strokeWidth={2}
-              fill="#533afd"
+              fill={VALUE_COLOR}
               fillOpacity={0.12}
-              dot={points.length === 1}
+              connectNulls
+              dot={(props) =>
+                props.payload?.value != null && props.cx != null && props.cy != null ? (
+                  <circle
+                    key={`value-dot-${props.index}`}
+                    className="recharts-area-dot"
+                    data-testid="pnl-value-dot"
+                    cx={props.cx}
+                    cy={props.cy}
+                    r={dotRadius}
+                    fill={VALUE_COLOR}
+                    stroke="var(--surface)"
+                    strokeWidth={1}
+                  />
+                ) : null
+              }
               activeDot={false}
               isAnimationActive={animated}
             />
             {active && <ReferenceLine x={active.time} stroke="var(--ink-mute)" strokeDasharray="3 3" />}
-            {active && <ReferenceLine y={active.value} stroke="var(--ink-mute)" strokeDasharray="3 3" />}
-            {active && (
-              <ReferenceDot x={active.time} y={active.value} r={5} fill="#533afd" stroke="var(--surface)" strokeWidth={2} />
+            {active && activeY !== null && <ReferenceLine y={activeY} stroke="var(--ink-mute)" strokeDasharray="3 3" />}
+            {active && activeY !== null && (
+              <ReferenceDot
+                x={active.time}
+                y={activeY}
+                r={5}
+                fill={activeOnValue ? VALUE_COLOR : CHART_MUTED}
+                stroke="var(--surface)"
+                strokeWidth={2}
+              />
             )}
             <PointerArea times={times} onPick={setSelected} onLeave={() => setSelected(null)} />
           </AreaChart>
         </ResponsiveContainer>
       </div>
+      <PnlLegend />
     </div>
   );
 }

@@ -17,8 +17,10 @@ export function PnlTrendCard({ data, hasForeign, today }: { data: PnlPoint[]; ha
         <h2 className="text-base font-bold tracking-tight text-ink">
           투입 vs 평가 추이
           <InfoTip label="추이 차트 설명" align="start">
-            과거 구간은 당시 시세가 없어 투입원금 기준선으로 그리고, 평가금액은 현재 시점 한 점만 보여 줍니다.
-            {hasForeign && " 외화 매수 기록은 원화 투입액이 없어 과거 구간에서 빠지고, 현재 시점에만 원화로 환산해 들어갑니다."}
+            누적 투입은 매수 기록을 더한 값이라 매수한 날에만 오릅니다. 평가금액은 평가를 기록한 날(점)의 값이고, 그 사이는
+            직선으로 이어 그렸을 뿐 실제 기록이 아닙니다. 첫 기록 전에는 평가금액 선이 없고, 마지막 점은 지금의 총 투입금액과
+            현재 평가금액입니다. 기록이 없는 날을 고르면 평가금액은 &lsquo;기록 없음&rsquo;으로 보입니다.
+            {hasForeign && " 외화 매수 기록은 원화 투입액이 없어 과거 누적 투입에서 빠지고, 현재 시점에만 원화로 환산해 들어갑니다. 환율이 빠진 날의 평가 기록은 쓰지 않습니다."}
           </InfoTip>
         </h2>
         <div role="group" aria-label="차트 기간" className="flex flex-wrap gap-1">

@@ -1,7 +1,7 @@
 "use client";
 
 import { ValuationNotice, type ValuationNoticeData } from "@/components/portfolio/valuation-notice";
-import { buildChartData } from "@/components/charts/pnl-range";
+import { buildChartData, type ValueRecord } from "@/components/charts/pnl-range";
 import { PnlTrendCard } from "@/components/charts/pnl-trend-card";
 import { todayKstDateKey } from "@/lib/record-validation";
 import type { Holding, CostBasis, PurchaseRecord } from "@/types";
@@ -39,6 +39,8 @@ interface Props {
   costBases: CostBasis[];
   purchaseRecords: PurchaseRecord[];
   totalDividend: number;
+  /** 계좌의 과거 평가 기록(portfolio_value_snapshots, 날짜순). 추이 차트의 과거 평가금액 */
+  valueSnapshots?: ValueRecord[];
   /** 외화 입력이 열렸는지(서버 플래그) */
   foreignWritesEnabled?: boolean;
 }
@@ -96,6 +98,7 @@ function PnLView({
   purchaseRecords,
   totalDividend,
   valuationNotice,
+  valueSnapshots = [],
 }: Props) {
   const { mode, currencies } = useMoney();
   const pnlList = computePnL(holdings, costBases);
@@ -127,7 +130,8 @@ function PnLView({
 
   // 추이 차트 데이터
   const today = todayKstDateKey(); // 데이터 생성과 기간 계산이 같은 날짜를 쓴다
-  const chartData = buildChartData(purchaseRecords, holdings, costBases, today);
+  // 마지막 점은 위 카드에 보이는 총 투입금액·현재 평가금액과 같은 값을 쓴다
+  const chartData = buildChartData(purchaseRecords, valueSnapshots, { invested: totalCost, value: totalValue }, today);
 
   const isEmpty = pnlList.length === 0;
   // 외화 보유가 있을 때만 원본 통화 보기·손익 3분할을 보인다

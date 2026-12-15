@@ -240,3 +240,105 @@ test("PnLAreaChart: 누르고 있는 동안은 포커스 테두리를 쓰지 않
   press("ArrowLeft");
   assert.equal(ring(), true);
 });
+
+// ── 과거 평가 기록(스냅샷) ─────────────────────────────────────────────
+
+/** 매수 2건(01-10, 06-01), 평가 기록 2건(09-17, 10-23), 오늘 */
+const history = [
+  { date: "2026-01-10", invested: 1_000_000, value: null },
+  { date: "2026-06-01", invested: 2_000_000, value: null },
+  { date: "2026-09-17", invested: 2_000_000, value: 2_100_000 },
+  { date: "2026-10-23", invested: 2_000_000, value: 2_400_000 },
+  { date: TODAY, invested: 3_000_000, value: 3_300_000 },
+];
+
+const curve = (stroke: string) =>
+  [...document.querySelectorAll<SVGPathElement>("path.recharts-area-curve")].find((p) => p.getAttribute("stroke") === stroke);
+/** path d 의 꼭짓점 [x, y] 목록 */
+const vertices = (path: SVGPathElement | undefined) =>
+  [...(path?.getAttribute("d") ?? "").matchAll(/[ML]\s*([-\d.]+)[ ,]([-\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+
+test("PnLAreaChart: 평가금액은 기록한 날만 점, 첫 기록 전에는 선이 없고 기록 사이는 직선", async () => {
+  rtl.render(<PnLAreaChart data={history} animate={false} />);
+  const chart = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.ok(curve("currentColor")));
+
+  assert.equal(document.querySelectorAll('[data-testid="pnl-value-dot"]').length, 3);
+  // 평가금액 선은 09-17 → 10-23 → 오늘 세 꼭짓점(첫 기록 전 01-10·06-01 은 그리지 않는다)
+  const value = vertices(curve("currentColor"));
+  assert.equal(value.length, 3);
+  const pointer = rtl.screen.getByTestId("pnl-pointer-area");
+  assert.ok(value[0][0] > Number(pointer.getAttribute("x")) + 100, "첫 점은 왼쪽 끝이 아니다");
+  // 누적 투입은 계단: 4점 → 꼭짓점 2×5−1 = 9, 이웃 꼭짓점끼리 x 나 y 하나가 같다
+  const invested = vertices(curve("#7c8696"));
+  assert.equal(invested.length, 9);
+  for (let i = 1; i < invested.length; i++) {
+    assert.ok(invested[i][0] === invested[i - 1][0] || invested[i][1] === invested[i - 1][1], `계단 ${i}`);
+  }
+
+  assert.match(chart.getAttribute("aria-label") ?? "", /평가금액은 기록한 3일의 값이고, 그 사이는 직선으로 이었습니다/);
+  assert.match(document.body.textContent ?? "", /누적 투입\(매수 기록\).*평가금액\(점: 기록한 날, 그 사이는 직선\)/);
+});
+
+test("PnLAreaChart: 기록이 없는 날을 고르면 평가금액은 '기록 없음', 크로스헤어는 누적 투입 선 위", async () => {
+  rtl.render(<PnLAreaChart data={history} animate={false} />);
+  const chart = await rtl.screen.findByRole("application");
+  const live = () => document.querySelector('[aria-live="polite"]')?.textContent ?? "";
+
+  rtl.fireEvent.keyDown(chart, { key: "Home" });
+  assert.match(readout(), /2026-01-10.*100만원.*기록 없음.*—/);
+  assert.equal(live(), "2026-01-10, 누적 투입 100만원, 평가금액 기록 없음");
+  const dot = document.querySelector(".recharts-reference-dot circle, .recharts-reference-dot .recharts-dot");
+  assert.equal(dot?.getAttribute("fill"), "#7c8696");
+
+  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+  assert.match(readout(), /2026-09-17.*200만원.*210만원.*▲ \+10만원 \(\+5\.00%\)/);
+  assert.match(live(), /^2026-09-17, 누적 투입 200만원, 평가금액 210만원, 차이 ▲ \+10만원/);
+  const valueDot = document.querySelector(".recharts-reference-dot circle, .recharts-reference-dot .recharts-dot");
+  assert.equal(valueDot?.getAttribute("fill"), "currentColor");
+});
+
+test("PnlTrendCard: 기간을 자르면 평가금액 선은 왼쪽 경계에서 시작하지만 경계 날짜는 '기록 없음'", async () => {
+  rtl.render(<PnlTrendCard data={history} hasForeign={false} today={TODAY} />);
+  await rtl.screen.findByRole("application");
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "1개월" }));
+  const chart = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.ok(curve("currentColor")));
+
+  const left = Number(rtl.screen.getByTestId("pnl-pointer-area").getAttribute("x"));
+  const value = vertices(curve("currentColor"));
+  assert.ok(Math.abs(value[0][0] - left) < 0.5, `선이 왼쪽 경계(${left})에서 시작: ${value[0][0]}`);
+  // 경계(11-15)는 기록이 아니라 점을 찍지 않는다 — 점은 오늘 하나
+  assert.equal(document.querySelectorAll('[data-testid="pnl-value-dot"]').length, 1);
+  rtl.fireEvent.keyDown(chart, { key: "Home" });
+  assert.match(readout(), /2026-11-15.*200만원.*기록 없음/);
+  assert.match(chart.getAttribute("aria-label") ?? "", /2026-11-15부터.*기록한 1일의 값/);
+});
+
+test("PnLClient: 스냅샷을 그리고, 마지막 점은 위 카드의 총 투입금액·현재 평가금액과 같다", async () => {
+  rtl.render(
+    <PnLClient
+      holdings={[{ id: "h1", code: "360750", name: "ETF", category: "주식", shares: 1, current_price: 3_300_000 } as Holding]}
+      costBases={[{ holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis]}
+      purchaseRecords={[
+        { date: "2026-01-02", total_spent: 1_000_000 },
+        { date: "2026-11-02", total_spent: 2_000_000 },
+      ] as PurchaseRecord[]}
+      valueSnapshots={[
+        { date: "2026-09-17", value: 1_100_000, fxMissing: false },
+        { date: "2026-10-01", value: 500_000, fxMissing: true },
+        { date: TODAY, value: 9_999_999, fxMissing: false },
+      ]}
+      totalDividend={0}
+    />
+  );
+  const chart = await rtl.screen.findByRole("application");
+  assert.match(chart.getAttribute("aria-label") ?? "", /기록한 2일의 값.*누적 투입 300만원, 평가금액 330만원/);
+  assert.match(readout(), new RegExp(`${TODAY}.*300만원.*330만원`));
+  rtl.fireEvent.keyDown(chart, { key: "Home" });
+  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+  assert.match(readout(), /2026-09-17.*100만원.*110만원/);
+  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+  assert.match(readout(), /2026-11-02.*300만원.*기록 없음/);
+});

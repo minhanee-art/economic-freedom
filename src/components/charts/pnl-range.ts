@@ -1,11 +1,25 @@
 // "투입 vs 평가 추이" 차트의 데이터 계산(순수 함수). 날짜는 모두 "YYYY-MM-DD" 문자열이고,
 // 타임스탬프로 바꿀 때는 UTC 자정으로만 다뤄 시간대 때문에 하루 밀리지 않게 한다.
-import type { CostBasis, Holding, PurchaseRecord } from "@/types";
+import type { PurchaseRecord } from "@/types";
 
 export interface PnlPoint {
   date: string;
-  invested: number;
+  /** 그날까지의 누적 투입(매수 기록 기준). 첫 매수 기록보다 앞선 날은 null */
+  invested: number | null;
+  /** 그날 기록한 평가금액(스냅샷, 오늘은 현재 평가금액). 기록이 없는 날은 null — 직선으로 이은 값을 만들지 않는다 */
+  value: number | null;
+  /**
+   * 그리기 전용. 기간의 첫 점에 평가 기록이 없을 때, 앞뒤 기록을 이은 직선이 그 날짜를 지나는 높이.
+   * 평가금액 선이 왼쪽 경계에서 끊기지 않게 할 뿐 화면의 값·낭독 문구로는 쓰지 않는다.
+   */
+  edge?: number;
+}
+
+/** 과거 평가 기록 한 줄(src/lib/portfolio-history.ts 의 ValueSnapshot 과 같은 모양) */
+export interface ValueRecord {
+  date: string;
   value: number;
+  fxMissing: boolean;
 }
 
 export const PNL_RANGES = [
@@ -20,42 +34,42 @@ export type PnlRange = (typeof PNL_RANGES)[number]["value"];
 
 const DAY = 86_400_000;
 
-/** 매수 기록 기반 추이 데이터 생성. today 는 한국 날짜(todayKstDateKey) — sliceRange 에도 같은 값을 준다. */
+/**
+ * 추이 데이터: 매수일과 평가 기록일을 합친 날짜마다 한 점, 마지막은 오늘 한 점.
+ * - invested: 매수 기록(total_spent) 누적. 매수한 날에만 오른다(계단).
+ * - value: 그날의 평가 스냅샷. 환율이 빠진 스냅샷(fxMissing)은 실제보다 낮은 값이라 쓰지 않는다.
+ * - 오늘: current(화면에 표시된 총 투입금액·현재 평가금액)를 그대로 쓴다. 오늘 스냅샷이 있어도 current 가 이긴다.
+ * today 는 한국 날짜(todayKstDateKey) — sliceRange 에도 같은 값을 준다.
+ */
 export function buildChartData(
   records: PurchaseRecord[],
-  holdings: Holding[],
-  costBases: CostBasis[],
+  snapshots: ValueRecord[],
+  current: { invested: number; value: number },
   today: string
 ): PnlPoint[] {
   if (records.length === 0) return [];
 
-  // 과거 시점의 실제 시장 평가금액은 당시 시세가 없어 복원할 수 없다.
-  // 따라서 과거 구간은 투입원금(원가) 기준선으로 표시하고, 실제 평가금액은
-  // 아래에서 현재 시점 한 점으로만 추가한다(여기서 손익 괴리가 드러난다).
-  let cumulativeCost = 0;
-  const data = [...records]
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map((r) => {
-      cumulativeCost += r.total_spent;
-      return {
-        date: r.date,
-        invested: cumulativeCost,
-        value: cumulativeCost,
-      };
-    });
-
-  // 현재 시점 추가
-  const currentValue = holdings.reduce(
-    (s, h) => s + h.current_price * h.shares,
-    0
+  // 같은 날 여러 건이면 그날의 마지막 누적값. 미래 날짜는 입력에서 막지만, 남아 있어도 오늘 뒤에 놓지 않는다.
+  // 외화 기록은 원화 total_spent 가 없어(null) 더하지 않는다 — 오늘 점(current)에만 환산해 들어간다.
+  const investedByDate = new Map<string, number>();
+  let cumulative = 0;
+  for (const r of [...records].sort((a, b) => a.date.localeCompare(b.date))) {
+    cumulative += Number(r.total_spent ?? 0);
+    if (r.date < today) investedByDate.set(r.date, cumulative);
+  }
+  const valueByDate = new Map(
+    snapshots.filter((s) => !s.fxMissing && s.date < today && Number.isFinite(s.value)).map((s) => [s.date, s.value])
   );
-  const totalInvested = costBases.reduce((s, cb) => s + cb.total_cost, 0);
 
-  if (totalInvested <= 0) return data;
+  const dates = [...new Set([...investedByDate.keys(), ...valueByDate.keys()])].sort();
+  let invested: number | null = null;
+  const points: PnlPoint[] = dates.map((date) => {
+    invested = investedByDate.get(date) ?? invested;
+    return { date, invested, value: valueByDate.get(date) ?? null };
+  });
 
-  // 마지막 점은 언제나 오늘의 { 원가 합계, 현재 평가금액 } 한 점이다. 오늘 적은 기록은 원가 합계에
-  // 이미 들어 있다. 미래 날짜는 입력에서 막지만, 남아 있어도 현재 평가금액 뒤에 놓지 않는다.
-  return [...data.filter((p) => p.date < today), { date: today, invested: totalInvested, value: currentValue }];
+  if (current.invested <= 0) return points;
+  return [...points, { date: today, invested: current.invested, value: current.value }];
 }
 
 export function dateToTime(date: string): number {
@@ -81,8 +95,10 @@ function onePointPerDate(data: PnlPoint[]): PnlPoint[] {
 }
 
 /**
- * 기간에 보일 점들. 시작일보다 앞선 기록이 있으면 시작일에 그때까지의 누적 투입을
- * 기준점(invested = value)으로 넣는다. 시작일에 기록이 있으면 그 점이 기준점이다.
+ * 기간에 보일 점들. 시작일보다 앞선 점이 있으면 시작일에 그때까지의 누적 투입으로 기준점을 넣는다
+ * (평가 기록은 없는 날이라 value = null). 시작일에 점이 있으면 그 점이 기준점이다.
+ * 첫 점에 평가 기록이 없고 시작일 앞뒤로 기록이 있으면, 두 기록을 이은 직선의 높이를 edge 로 붙여
+ * 평가금액 선이 왼쪽 경계에서 시작하게 한다.
  */
 export function sliceRange(data: PnlPoint[], range: PnlRange, today: string): PnlPoint[] {
   const points = onePointPerDate(data);
@@ -91,9 +107,17 @@ export function sliceRange(data: PnlPoint[], range: PnlRange, today: string): Pn
 
   const start = monthsBefore(today, months);
   const inside = points.filter((p) => p.date >= start);
-  const previous = points[points.length - inside.length - 1];
-  if (!previous || inside[0]?.date === start) return inside;
-  return [{ date: start, invested: previous.invested, value: previous.invested }, ...inside];
+  const before = points.slice(0, points.length - inside.length);
+  const previous = before[before.length - 1];
+  const sliced = previous && inside[0]?.date !== start ? [{ date: start, invested: previous.invested, value: null }, ...inside] : inside;
+
+  const head = sliced[0];
+  if (!head || head.value !== null) return sliced;
+  const from = before.findLast((p) => p.value !== null);
+  const to = sliced.find((p) => p.value !== null);
+  if (!from || !to || from.value === null || to.value === null) return sliced;
+  const ratio = (dateToTime(head.date) - dateToTime(from.date)) / (dateToTime(to.date) - dateToTime(from.date));
+  return [{ ...head, edge: from.value + (to.value - from.value) * ratio }, ...sliced.slice(1)];
 }
 
 /** 시간 눈금: 첫 날짜~마지막 날짜를 고르게 나눈 날짜(UTC 자정). */

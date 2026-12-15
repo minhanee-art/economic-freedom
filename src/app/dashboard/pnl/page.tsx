@@ -11,6 +11,7 @@ import { NoHoldingsState } from "@/components/portfolio/no-holdings-state";
 import { PnLClient } from "./pnl-client";
 import type { PurchaseRecord } from "@/types";
 import { getActivePortfolioAccountId } from "@/lib/portfolio-accounts";
+import { loadValueSnapshots } from "@/lib/portfolio-history";
 
 export const metadata: Metadata = { title: "자산·손익 · 가족연금계획" };
 
@@ -20,13 +21,15 @@ export default async function PnLPage() {
   const userId = session.userId;
   const accountId = await getActivePortfolioAccountId(userId);
 
-  const [valuation, purchaseRecords, clientConfig] = await Promise.all([
+  const [valuation, purchaseRecords, clientConfig, valueSnapshots] = await Promise.all([
     // 새 컬럼·환율로 평가 — current_price/total_cost 는 원화 환산값(원화 보유는 원래 값), 배당 amount 도 원화
     loadAccountValuation(userId, accountId, { dividends: true }),
     // 옛 total_spent 는 total_spent_dec 에서 legacyNumber 로 만든다(src/lib/legacy-contract.ts — 외화 기록은 null)
     sql`SELECT id, user_id, account_id, total_spent_dec::text AS total_spent, total_value_after, fx_missing, date::text, created_at::text, currency_code AS legacy_currency FROM purchase_records WHERE user_id = ${userId} AND account_id = ${accountId} ORDER BY date ASC`
       .then((rows) => rows.map((row) => withLegacyNumbers(row, ["total_spent"], LEGACY_CURRENCY_KEY, true))),
     loadClientConfig(),
+    // 추이 차트의 과거 평가금액(계좌별 하루 한 줄)
+    loadValueSnapshots(userId, accountId),
   ]);
   const holdings = valuation.holdings.map((h) => h.holding);
   const costBases = valuation.costBases;
@@ -53,6 +56,7 @@ export default async function PnLPage() {
       costBases={costBases}
       purchaseRecords={purchaseRecords as unknown as PurchaseRecord[]}
       totalDividend={totalDividend}
+      valueSnapshots={valueSnapshots}
       valuationNotice={{
         excludedHoldingCount: valuation.totals.excludedCount,
         dividendIncomplete: valuation.dividendTotal.incomplete,

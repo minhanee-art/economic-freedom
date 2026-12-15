@@ -266,11 +266,15 @@ test("PnlTrendCard: 기간을 바꾼 차트는 선 그리기 애니메이션 없
 test("PnLAreaChart: 누르고 있는 동안은 포커스 테두리를 쓰지 않고, 키를 누르면 돌아온다", async () => {
   const { area, chart, press } = await drawChart();
   const ring = () => chart.className.includes("focus-visible:outline-2");
+  const noOutline = () => chart.className.split(/\s+/).includes("outline-none");
   assert.equal(ring(), true);
+  assert.equal(noOutline(), false);
   rtl.fireEvent.mouseDown(area);
   assert.equal(ring(), false);
+  assert.equal(noOutline(), true);
   press("ArrowLeft");
   assert.equal(ring(), true);
+  assert.equal(noOutline(), false);
 });
 
 // ── 과거 평가 기록(스냅샷) ─────────────────────────────────────────────

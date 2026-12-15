@@ -21,8 +21,11 @@
 //   · 알려진 한계(고치지 않음): 화면 조회(/api/portfolio-returns)가 이 크론의 현재가 저장 "전"에 옛 현재가를 읽고, 크론의 스냅샷
 //     저장 "뒤"에 쓰면 그날 줄은 옛 현재가 기준 값이 된다(스냅샷 upsert 는 화면·크론 모두 무조건 갱신, advisory lock 은 쓰기만
 //     직렬화한다). 평일 16:00 크론과 같은 순간의 화면 조회에서만 생기고, 그날 화면을 다시 열면 저장된 새 현재가로 다시 계산돼 고쳐진다.
-//   · 대상은 사용자의 모든 포트폴리오 계좌다(?accountId= 면 그 계좌). 보유가 없는 계좌(전량 매도·처음부터 빈 계좌)는 화면 경로와
-//     같은 0원 스냅샷을 쓴다(화면 경로도 방문한 계좌는 보유와 상관없이 쓴다). 모두 비면 스냅샷을 쓴 뒤 "보유 종목 없음"(400).
+//   · 대상은 사용자의 모든 포트폴리오 계좌다(?accountId= 면 그 계좌). 보유가 없는 계좌 중 전량 매도·보유 삭제로 비게 된 계좌는
+//     화면 경로와 같은 0원 스냅샷을 쓴다(그래야 기간 수익률의 비교 기준이 매도 전 스냅샷으로 남지 않는다). 종목이 한 번도 없던
+//     계좌(보유 행이 하나도 없고, 의미 있는 스냅샷 — 평가액·원가가 0 이 아니거나 fx_missing — 도 없는 계좌)는 0원 줄을 쓰지 않고
+//     건너뛴다(skipped / never_held, 실패가 아니라 HTTP 상태는 그대로). 이미 저장된 0원 행은 지우지 않는다.
+//     모두 비면 "보유 종목 없음"(400).
 //   · 계좌별 평가·저장은 병렬이다 — 계좌마다 다른 줄·다른 잠금 키이고, 환율은 위에서 이미 조회해 캐시·진행 중 요청 공유가 된다.
 //   · 스냅샷 저장 실패가 텔레그램 전송을 막지 않고, 전송 실패가 스냅샷 저장을 막지 않는다. 휴장일에도 저장한다(전일 종가 평가).
 //   · 스냅샷 준비(계좌 목록 조회 포함)부터 저장까지의 예외는 격리한다 — 그날 스냅샷은 쓰지 않고 이유를 남기며 리포트는 보낸다.
@@ -129,7 +132,10 @@ type SnapshotOutcome = {
   accountId: string;
   /** saved = 썼다, skipped = 의도적으로 건너뜀, failed = 예외 */
   status: "saved" | "skipped" | "failed";
-  /** skipped 이유: holding_changed(시세 조회 뒤 생긴·바뀐 보유) | price_not_received(시세 못 받음) | price_not_stored(현재가 저장 안 됨) */
+  /**
+   * skipped 이유: holding_changed(시세 조회 뒤 생긴·바뀐 보유) | price_not_received(시세 못 받음) | price_not_stored(현재가 저장 안 됨)
+   * | never_held(종목이 한 번도 없던 계좌 — 0원 스냅샷을 쓰지 않는다)
+   */
   reason?: string;
   error?: string;
   /** 저장 뒤 평가 전에 다른 갱신으로 현재가가 바뀐 보유 수(허용) */
@@ -162,11 +168,13 @@ async function savePrices(userId: string, priced: Priced[]): Promise<{ result: P
 
 /**
  * 계좌마다 오늘 스냅샷을 저장한다(병렬, 계좌별 격리). 평가에 들어간 보유(수량 > 0)가 모두 이번 실행에서 시세를 받아 저장을 확인한
- * 보유일 때만 쓴다.
+ * 보유일 때만 쓴다. neverHeld 계좌는 저장 시점의 보유(guard 의 holdings)도 비어 있을 때만 건너뛴다 — 그 사이 보유가 생겼으면
+ * 아래 기존 규칙(조회하지 않은 보유 = holding_changed)을 따른다.
  */
 async function saveSnapshots(
   userId: string,
   accountIds: string[],
+  neverHeld: ReadonlySet<string>,
   priced: Priced[],
   storedPrices: ReadonlyMap<string, string>
 ): Promise<SnapshotOutcome[]> {
@@ -178,6 +186,7 @@ async function saveSnapshots(
       try {
         const result = await recordDailyPortfolioSnapshot(userId, accountId, {
           guard: (holdings) => {
+            if (holdings.length === 0 && neverHeld.has(accountId)) return "never_held";
             const ids = holdings.filter((h) => h.valuation.shares.greaterThan(0)).map((h) => String(h.holding.id));
             if (ids.some((id) => !queried.has(id))) return "holding_changed";
             if (ids.some((id) => !live.has(id))) return "price_not_received";
@@ -216,17 +225,28 @@ async function handle(request: NextRequest) {
     return NextResponse.json({ error: "accountId 형식이 올바르지 않습니다." }, { status: 400 });
   }
 
-  // 스냅샷 대상 = 사용자의 포트폴리오 계좌 전체(또는 지정 계좌). 보유가 없어도 대상이다.
+  // 스냅샷 대상 = 사용자의 포트폴리오 계좌 전체(또는 지정 계좌). 보유가 없어도 대상이지만, 종목이 한 번도 없던 계좌(never_held)는
+  // 저장 단계에서 건너뛴다: holdings 행이 없고 의미 있는 스냅샷(평가액·원가 ≠ 0 또는 fx_missing)도 없는 계좌. 보유는 삭제·초기화로
+  // 행째 지워지므로 holdings 만 보지 않고 스냅샷 기록(오늘 줄 포함)도 본다. 같은 조회에 합쳐 실패 격리(snapshotError)가 그대로 적용된다.
   // 이 조회는 스냅샷 전용이라 실패해도 리포트는 보낸다(그날 스냅샷은 쓰지 않고 snapshotError 로 남긴다 → 500).
   let snapshotAccountIds: string[] | null = null;
+  const neverHeld = new Set<string>();
   let snapshotError: string | null = null;
   try {
     const accountRows = (await sql`
-      SELECT id FROM portfolio_accounts
-      WHERE user_id = ${userId} AND (${accountFilter}::uuid IS NULL OR id = ${accountFilter}::uuid)
-      ORDER BY display_order ASC, created_at ASC
-    `) as unknown as { id: string }[];
+      SELECT pa.id,
+             (NOT EXISTS (SELECT 1 FROM holdings h WHERE h.user_id = pa.user_id AND h.account_id = pa.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM portfolio_value_snapshots s
+                WHERE s.user_id = pa.user_id AND s.account_id = pa.id
+                  AND (COALESCE(s.total_value_dec, 0) <> 0 OR COALESCE(s.total_cost_dec, 0) <> 0 OR s.fx_missing)
+              )) AS never_held
+      FROM portfolio_accounts pa
+      WHERE pa.user_id = ${userId} AND (${accountFilter}::uuid IS NULL OR pa.id = ${accountFilter}::uuid)
+      ORDER BY pa.display_order ASC, pa.created_at ASC
+    `) as unknown as { id: string; never_held: boolean }[];
     snapshotAccountIds = accountRows.map((a) => String(a.id));
+    for (const a of accountRows) if (a.never_held === true) neverHeld.add(String(a.id));
   } catch (err) {
     snapshotError = `계좌 목록 조회 실패: ${(err as Error).message}`;
   }
@@ -253,8 +273,8 @@ async function handle(request: NextRequest) {
   `) as unknown as Row[];
 
   if (!rows.length) {
-    // 보내지는 않지만 0원 스냅샷은 쓴다(화면 경로와 같다 — 전량 매도 뒤 비교 기준이 매도 전 스냅샷이 되지 않게).
-    const snapshots = snapshotAccountIds === null ? [] : await saveSnapshots(userId, snapshotAccountIds, [], new Map());
+    // 보내지는 않지만 0원 스냅샷은 쓴다(화면 경로와 같다 — 전량 매도 뒤 비교 기준이 매도 전 스냅샷이 되지 않게). 한 번도 보유가 없던 계좌만 뺀다.
+    const snapshots = snapshotAccountIds === null ? [] : await saveSnapshots(userId, snapshotAccountIds, neverHeld, [], new Map());
     const failed = snapshotError !== null || snapshots.some((o) => o.status === "failed");
     return NextResponse.json({ error: "보유 종목 없음", snapshots, snapshotError }, { status: failed ? 500 : 400 });
   }
@@ -353,7 +373,7 @@ async function handle(request: NextRequest) {
 
   // 현재가 저장 → 스냅샷 저장(계좌별 격리) → 텔레그램 전송. 저장 실패가 전송을 막지 않고, 전송 실패가 저장을 막지 않는다.
   const { result: priceStore, storedPrices } = await savePrices(userId, priced);
-  const snapshots = snapshotAccountIds === null ? [] : await saveSnapshots(userId, snapshotAccountIds, priced, storedPrices);
+  const snapshots = snapshotAccountIds === null ? [] : await saveSnapshots(userId, snapshotAccountIds, neverHeld, priced, storedPrices);
   let telegramError: string | null = null;
   try {
     await sendTelegramMessage(msg, { html: false });

@@ -19,6 +19,9 @@ const H_C = "77777777-7777-4777-8777-777777777777";
 const H_USD = "88888888-8888-4888-8888-888888888888";
 const H_LATE = "99999999-9999-4999-8999-999999999999";
 const ACCOUNT_3 = "33333333-3333-4333-8333-555555555555";
+const USER_2 = "22222222-2222-4222-8222-222222222222";
+const ACCOUNT_U2 = "33333333-3333-4333-8333-666666666666";
+const H_U2 = "55555555-5555-4555-8555-666666666666";
 const INSTRUMENT_USD = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const INSTRUMENT_USD_2 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const FX_A = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -120,7 +123,7 @@ after(async () => {
 });
 
 async function cleanup() {
-  await db.sql`DELETE FROM users WHERE id = ${USER}`;
+  await db.sql`DELETE FROM users WHERE id IN (${USER}, ${USER_2})`;
   await db.sql`DELETE FROM instruments WHERE id IN (${INSTRUMENT_USD}, ${INSTRUMENT_USD_2})`;
   await db.sql`DELETE FROM fx_rates WHERE id IN (${FX_A}, ${FX_B})`;
 }
@@ -274,12 +277,27 @@ test("텔레그램 전송이 실패해도 스냅샷은 저장된다", { skip }, 
 });
 
 test("스냅샷 저장이 실패해도 텔레그램 리포트는 나가고, 응답은 500 이다", { skip }, async () => {
-  await db.sql`ALTER TABLE portfolio_value_snapshots RENAME TO portfolio_value_snapshots_x`;
+  // 새 줄 쓰기만 실패시킨다(NOT VALID — 기존 줄은 검사하지 않는다). 판정 조회는 되고 계좌별 저장만 failed 가 된다.
+  await db.sql`ALTER TABLE portfolio_value_snapshots ADD CONSTRAINT no_snapshot_write CHECK (false) NOT VALID`;
   try {
     const res = await call();
     assert.equal(res.status, 500);
     const body = (await res.json()) as { snapshots: { status: string }[] };
     assert.deepEqual(body.snapshots.map((s) => s.status), ["failed", "failed"]);
+    assert.equal(telegramCalls.length, 1);
+  } finally {
+    await db.sql`ALTER TABLE portfolio_value_snapshots DROP CONSTRAINT no_snapshot_write`;
+  }
+});
+
+test("스냅샷 표를 읽지 못해 한 번도 없던 계좌 판정 조회가 실패하면 snapshotError 로 격리한다(리포트는 나가고, 스냅샷은 쓰지 않으며 500)", { skip }, async () => {
+  await db.sql`ALTER TABLE portfolio_value_snapshots RENAME TO portfolio_value_snapshots_x`;
+  try {
+    const res = await call();
+    assert.equal(res.status, 500);
+    const body = (await res.json()) as { snapshotError: string | null; snapshots: unknown[] };
+    assert.match(body.snapshotError ?? "", /계좌 목록 조회 실패/);
+    assert.deepEqual(body.snapshots, []);
     assert.equal(telegramCalls.length, 1);
   } finally {
     await db.sql`ALTER TABLE portfolio_value_snapshots_x RENAME TO portfolio_value_snapshots`;
@@ -425,19 +443,159 @@ test("[결함4] 전량 매도한 계좌도 화면 경로와 같은 0원 스냅�
   assert.deepEqual((await snapshots()).find((r) => r.account_id === ACCOUNT_2), fromCron.find((r) => r.account_id === ACCOUNT_2));
 });
 
-test("[결함4] 모든 계좌가 비면 '보유 종목 없음'(400)으로 끝나되 0원 스냅샷은 먼저 쓴다. 보유가 한 번도 없던 계좌도 같다", { skip }, async () => {
+test("[결함4] 모든 계좌가 비면 '보유 종목 없음'(400)으로 끝나되 보유 행이 남은 계좌의 0원 스냅샷은 먼저 쓴다(한 번도 없던 계좌는 never_held 로 건너뜀)", { skip }, async () => {
   await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"빈 계좌"})`;
   await db.sql`UPDATE holdings SET shares_dec = 0 WHERE user_id = ${USER}`;
   const res = await call();
   assert.equal(res.status, 400);
   const body = (await res.json()) as { error: string; snapshots: Outcome[] };
   assert.equal(body.error, "보유 종목 없음");
-  assert.deepEqual(body.snapshots.map((x) => x.status), ["saved", "saved", "saved"]);
+  assert.deepEqual(body.snapshots.map((x) => x.status), ["saved", "saved", "skipped"]);
+  assert.equal(body.snapshots[2].reason, "never_held");
   const rows = await snapshots();
-  assert.deepEqual(rows.map((r) => r.account_id).sort(), [ACCOUNT, ACCOUNT_2, ACCOUNT_3].sort());
+  assert.deepEqual(rows.map((r) => r.account_id).sort(), [ACCOUNT, ACCOUNT_2].sort());
   assert.ok(rows.every((r) => Number(r.v) === 0));
   assert.equal(telegramCalls.length, 0);
   await assertScreenKeepsCronRows();
+});
+
+/** 지난 날짜의 스냅샷 한 줄을 직접 넣는다 */
+async function insertSnapshot(userId: string, accountId: string, date: string, value: number, cost: number, fxMissing = false) {
+  await db.sql`
+    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value_dec, total_cost_dec, fx_missing)
+    VALUES (${userId}, ${accountId}, ${date}, ${value}, ${cost}, ${fxMissing})`;
+}
+
+async function snapshotRowsWithTimes() {
+  return db.sql`
+    SELECT account_id, snapshot_date::text AS d, total_value_dec::text AS v, total_cost_dec::text AS c, fx_missing,
+           created_at::text AS created, updated_at::text AS updated
+    FROM portfolio_value_snapshots WHERE user_id = ${USER} ORDER BY account_id, snapshot_date`;
+}
+
+test("[never_held] 종목이 한 번도 없던 계좌는 0원 스냅샷을 쓰지 않고 never_held 로 건너뛴다. 다른 계좌는 정상 저장이고 HTTP 200 이다", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"빈 계좌"})`;
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT_3].status, "skipped");
+  assert.equal(o[ACCOUNT_3].reason, "never_held");
+  assert.equal(o[ACCOUNT].status, "saved");
+  assert.equal(o[ACCOUNT_2].status, "saved");
+  assert.deepEqual((await snapshots()).map((r) => r.account_id).sort(), [ACCOUNT, ACCOUNT_2].sort());
+  assert.equal(telegramCalls.length, 1);
+});
+
+test("[never_held] 보유 행이 지워졌어도 0원이 아닌 과거 스냅샷이 있는 계좌는 0원 스냅샷을 쓴다(비교 기준이 매도 전 값으로 남지 않게)", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"지운 계좌"})`;
+  await insertSnapshot(USER, ACCOUNT_3, "2026-12-01", 1_000_000, 900_000);
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT_3].status, "saved");
+  const today = (await snapshots()).find((r) => r.account_id === ACCOUNT_3 && r.d === todayKst());
+  assert.ok(today, "오늘 0원 줄이 있어야 한다");
+  assert.equal(Number(today.v), 0);
+  assert.equal(Number(today.c), 0);
+});
+
+test("[never_held] 과거 스냅샷이 fx_missing=true 뿐이어도(값은 0) 한 번 있었던 계좌로 보고 0원 스냅샷을 쓴다", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"환율 없던 계좌"})`;
+  await insertSnapshot(USER, ACCOUNT_3, "2026-12-01", 0, 0, true);
+  const res = await call();
+  assert.equal(res.status, 200);
+  assert.equal((await outcomes(res))[ACCOUNT_3].status, "saved");
+});
+
+test("[never_held] 원가만 0 이 아닌 과거 스냅샷도 의미 있는 행이다", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"원가만 있던 계좌"})`;
+  await insertSnapshot(USER, ACCOUNT_3, "2026-12-01", 0, 500_000);
+  assert.equal((await outcomes(await call()))[ACCOUNT_3].status, "saved");
+});
+
+test("[never_held] 0원 스냅샷(오늘 줄 포함)만 있는 계좌는 새로 쓰지 않고 기존 행은 그대로 둔다", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"0원 기록만"})`;
+  await insertSnapshot(USER, ACCOUNT_3, "2026-12-01", 0, 0);
+  await insertSnapshot(USER, ACCOUNT_3, todayKst(), 0, 0);
+  const before = (await snapshotRowsWithTimes()).filter((r) => r.account_id === ACCOUNT_3);
+  assert.equal(before.length, 2);
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT_3].status, "skipped");
+  assert.equal(o[ACCOUNT_3].reason, "never_held");
+  assert.deepEqual((await snapshotRowsWithTimes()).filter((r) => r.account_id === ACCOUNT_3), before); // 값·updated_at 모두 그대로
+});
+
+test("[never_held] 다른 사용자·다른 계좌의 기록은 판정에 섞이지 않는다", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"빈 계좌"})`;
+  // 같은 사용자의 다른 계좌(ACCOUNT_2)에 0원이 아닌 과거 스냅샷이 있어도 ACCOUNT_3 은 한 번도 없던 계좌다
+  await insertSnapshot(USER, ACCOUNT_2, "2026-12-01", 700_000, 500_000);
+  // 다른 사용자의 계좌에 보유·스냅샷이 있어도 섞이지 않고, 그 사용자의 기록은 건드리지 않는다
+  await db.sql`INSERT INTO users (id, email) VALUES (${USER_2}, ${"cron-snapshot-2@pension.local"})`;
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_U2}, ${USER_2}, ${"남의 계좌"})`;
+  await db.sql`
+    INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price_dec, shares_dec)
+    VALUES (${H_U2}, ${USER_2}, ${ACCOUNT_U2}, '069500', '069500', '국내주식', '국내ETF', 41250, 3)`;
+  await db.sql`
+    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value_dec, total_cost_dec)
+    VALUES (${USER_2}, ${ACCOUNT_U2}, '2026-12-01', 123456, 100000)`;
+  const otherBefore = await db.sql`SELECT * FROM portfolio_value_snapshots WHERE user_id = ${USER_2}`;
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT_3].status, "skipped");
+  assert.equal(o[ACCOUNT_3].reason, "never_held");
+  assert.equal(o[ACCOUNT_U2], undefined);
+  assert.deepEqual(await db.sql`SELECT * FROM portfolio_value_snapshots WHERE user_id = ${USER_2}`, otherBefore);
+  // 같은 계좌 id 로 다른 사용자 이름의 스냅샷이 있어도(소유가 다른 줄) 판정에 쓰지 않는다
+  await db.sql`DELETE FROM portfolio_value_snapshots WHERE user_id = ${USER}`;
+  await db.sql`
+    INSERT INTO portfolio_value_snapshots (user_id, account_id, snapshot_date, total_value_dec, total_cost_dec)
+    VALUES (${USER_2}, ${ACCOUNT_3}, '2026-12-01', 999, 999)`;
+  const res2 = await call();
+  assert.equal((await outcomes(res2))[ACCOUNT_3].reason, "never_held");
+});
+
+test("[never_held] 모든 계좌가 한 번도 보유가 없으면 400 이고 스냅샷 행은 0개다", { skip }, async () => {
+  await db.sql`DELETE FROM holdings WHERE user_id = ${USER}`;
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"빈 계좌"})`;
+  const res = await call();
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as { error: string; snapshots: Outcome[] };
+  assert.equal(body.error, "보유 종목 없음");
+  assert.deepEqual(body.snapshots.map((x) => [x.status, x.reason]), [
+    ["skipped", "never_held"], ["skipped", "never_held"], ["skipped", "never_held"],
+  ]);
+  assert.equal((await snapshots()).length, 0);
+  assert.equal(telegramCalls.length, 0);
+});
+
+test("[never_held] ?accountId= 로 지정한 한 번도 없던 계좌도 같은 규칙이다(400, 행 0개)", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"빈 계좌"})`;
+  const res = await call(`?accountId=${ACCOUNT_3}`);
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as { error: string; snapshots: Outcome[] };
+  assert.equal(body.error, "보유 종목 없음");
+  assert.deepEqual(body.snapshots.map((x) => [x.accountId, x.status, x.reason]), [[ACCOUNT_3, "skipped", "never_held"]]);
+  assert.equal((await snapshots()).length, 0);
+});
+
+test("[never_held] 판정 뒤 시세 조회 중 보유가 생긴 계좌는 never_held 가 아니라 기존 guard 규칙(holding_changed)을 따른다", { skip }, async () => {
+  await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"빈 계좌"})`;
+  onKisPrice = async (code) => {
+    if (code !== "069500") return;
+    onKisPrice = null;
+    await db.sql`
+      INSERT INTO holdings (id, user_id, account_id, code, name, category, sub_category, current_price_dec, shares_dec)
+      VALUES (${H_LATE}, ${USER}, ${ACCOUNT_3}, '114800', '114800', '국내주식', '국내ETF', 0, 5)`;
+  };
+  const res = await call();
+  assert.equal(res.status, 200);
+  const o = await outcomes(res);
+  assert.equal(o[ACCOUNT_3].status, "skipped");
+  assert.equal(o[ACCOUNT_3].reason, "holding_changed");
+  assert.deepEqual((await snapshots()).map((r) => r.account_id).sort(), [ACCOUNT, ACCOUNT_2].sort());
 });
 
 test("?accountId= 가 이 사용자의 계좌가 아니면 400 이고 아무것도 쓰지 않는다", { skip }, async () => {
@@ -482,7 +640,7 @@ test("[재검토3] 수량이 있는 외화 보유가 환율이 없어 빠지면 
 });
 
 test("[재검토4] 스냅샷용 계좌 목록 조회가 실패해도 리포트는 나가고, 스냅샷은 쓰지 않으며 500 이다", { skip }, async () => {
-  failSql = /SELECT id FROM portfolio_accounts/;
+  failSql = /AS never_held/;
   const res = await call();
   assert.equal(res.status, 500);
   const body = (await res.json()) as { snapshotError: string | null; snapshots: Outcome[] };
@@ -496,7 +654,7 @@ test("[재검토4] 스냅샷용 계좌 목록 조회가 실패해도 리포트�
 });
 
 test("[재검토4] 모든 계좌가 비어 있고 계좌 목록 조회가 실패하면 500 이다", { skip }, async () => {
-  failSql = /SELECT id FROM portfolio_accounts/;
+  failSql = /AS never_held/;
   await db.sql`UPDATE holdings SET shares_dec = 0 WHERE user_id = ${USER}`;
   const res = await call();
   assert.equal(res.status, 500);

@@ -1,10 +1,12 @@
-import test, { before, beforeEach } from "node:test";
+import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 
 import { setupDom } from "@/test/dom";
+import type { CostBasis, Holding, PurchaseRecord } from "@/types";
 
 let rtl: typeof import("@testing-library/react");
 let PnLAreaChart: typeof import("@/components/charts/pnl-area-chart").PnLAreaChart;
+let PnLClient: typeof import("@/app/dashboard/pnl/pnl-client").PnLClient;
 let PnlTrendCard: typeof import("@/components/charts/pnl-trend-card").PnlTrendCard;
 
 const TODAY = "2026-12-15";
@@ -15,15 +17,30 @@ const data = [
 ];
 
 before(async () => {
-  setupDom();
-  (globalThis as unknown as Record<string, unknown>).ResizeObserver = class {
-    observe() {}
+  const dom = setupDom();
+  const global = globalThis as unknown as Record<string, unknown>;
+  // jsdom 은 배치를 하지 않는다. ResponsiveContainer 가 읽는 contentRect 를 줘서 SVG 를 실제로 그리게 한다
+  global.ResizeObserver = class {
+    constructor(private callback: (entries: { contentRect: { width: number; height: number } }[]) => void) {}
+    observe() {
+      this.callback([{ contentRect: { width: 600, height: 220 } }]);
+    }
     unobserve() {}
     disconnect() {}
   };
+  // jsdom 에는 PointerEvent 가 없어 clientX·pointerType 이 사라진다
+  class PointerEventStub extends dom.window.MouseEvent {
+    pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerType = init.pointerType ?? "";
+    }
+  }
+  Object.assign(dom.window, { PointerEvent: PointerEventStub });
   rtl = await import("@testing-library/react");
   ({ PnLAreaChart } = await import("@/components/charts/pnl-area-chart"));
   ({ PnlTrendCard } = await import("@/components/charts/pnl-trend-card"));
+  ({ PnLClient } = await import("@/app/dashboard/pnl/pnl-client"));
 });
 
 beforeEach(() => {
@@ -31,6 +48,22 @@ beforeEach(() => {
 });
 
 const readout = () => rtl.screen.getByTestId("pnl-readout").textContent ?? "";
+const crosshair = () => document.querySelectorAll(".recharts-reference-line").length;
+
+/** 그림 영역 판을 화면의 (100, 0)에 scale 배로 놓고, 판 안의 비율 위치로 포인터를 보낸다 */
+async function drawChart(scale = 1) {
+  const view = rtl.render(<PnLAreaChart data={data} />);
+  const area = await rtl.screen.findByTestId("pnl-pointer-area");
+  const width = Number(area.getAttribute("width")) * scale;
+  assert.ok(width > 0, "그림 영역이 그려져야 한다");
+  area.getBoundingClientRect = () => ({ left: 100, top: 0, width, height: 200 }) as DOMRect;
+  const point = (type: "pointerDown" | "pointerMove" | "pointerLeave" | "pointerCancel", ratio: number, pointerType = "mouse") =>
+    rtl.fireEvent[type](area, { clientX: 100 + width * ratio, pointerType });
+  const chart = rtl.screen.getByRole("application");
+  const live = () => view.container.querySelector('[aria-live="polite"]')?.textContent ?? "";
+  const press = (key: string) => rtl.fireEvent.keyDown(chart, { key });
+  return { ...view, area, point, chart, live, press };
+}
 
 test("PnlTrendCard: 기간 버튼을 누르면 aria-pressed 와 요약이 바뀐다", async () => {
   rtl.render(<PnlTrendCard data={data} hasForeign={false} today={TODAY} />);
@@ -46,11 +79,91 @@ test("PnlTrendCard: 기간 버튼을 누르면 aria-pressed 와 요약이 바뀐
   assert.match((await chart()).getAttribute("aria-label") ?? "", /2026-11-15부터 2026-12-15까지/);
 });
 
-test("PnLAreaChart: 고정 줄은 기본으로 마지막 점, 키보드로 옮기면 바뀐다", () => {
-  const { container } = rtl.render(<PnLAreaChart data={data} />);
-  const chart = rtl.screen.getByRole("application");
-  const live = () => container.querySelector('[aria-live="polite"]')?.textContent ?? "";
-  const press = (key: string) => rtl.fireEvent.keyDown(chart, { key });
+test("PnLClient: 한국 시각 오전에도 데이터와 기간이 같은 한국 날짜를 쓴다", async () => {
+  // UTC 2026-12-14 16:00 = KST 2026-12-15 01:00
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-14T16:00:00Z") });
+  try {
+    rtl.render(
+      <PnLClient
+        holdings={[{ id: "h1", code: "360750", name: "ETF", category: "주식", shares: 1, current_price: 3_300_000 } as Holding]}
+        costBases={[{ holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis]}
+        purchaseRecords={[
+          { date: "2026-01-02", total_spent: 1_000_000 },
+          { date: TODAY, total_spent: 2_000_000 },
+        ] as PurchaseRecord[]}
+        totalDividend={0}
+      />
+    );
+    const chart = await rtl.screen.findByRole("application");
+    assert.match(chart.getAttribute("aria-label") ?? "", /2026-12-15까지.*평가금액 330만원/);
+    assert.match(readout(), /2026-12-15.*▲ \+30만원/);
+    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "1개월" }));
+    assert.match((await rtl.screen.findByRole("application")).getAttribute("aria-label") ?? "", /2026-11-15부터 2026-12-15까지/);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("PnLAreaChart: 포인터로 가장 가까운 점을 고르고, 마우스가 벗어나면 해제한다", async () => {
+  const { point } = await drawChart();
+  assert.equal(crosshair(), 0);
+
+  point("pointerMove", 0);
+  assert.match(readout(), /2025-01-10/);
+  assert.equal(crosshair(), 2);
+  assert.equal(document.querySelectorAll(".recharts-reference-dot").length, 1);
+  point("pointerMove", 0.95);
+  assert.match(readout(), /2026-12-01/);
+  point("pointerMove", 1);
+  assert.match(readout(), /2026-12-15/);
+
+  point("pointerLeave", 1);
+  assert.equal(crosshair(), 0);
+});
+
+test("PnLAreaChart: 화면에서 확대·축소돼 그려져도 같은 점을 고른다", async () => {
+  for (const scale of [0.5, 2]) {
+    rtl.cleanup();
+    const { point } = await drawChart(scale);
+    point("pointerMove", 0.95);
+    assert.match(readout(), /2026-12-01/, `scale ${scale}`);
+  }
+});
+
+test("PnLAreaChart: 터치는 손을 떼도 남고, pointercancel 이면 해제한다", async () => {
+  const { point } = await drawChart();
+  point("pointerDown", 0, "touch");
+  point("pointerLeave", 0, "touch");
+  assert.match(readout(), /2025-01-10/);
+  assert.equal(crosshair(), 2);
+
+  point("pointerCancel", 0, "touch");
+  assert.match(readout(), /2026-12-15/);
+  assert.equal(crosshair(), 0);
+});
+
+test("PnLAreaChart: 누르면 차트가 포커스를 받고, 안쪽으로 옮겨 가도 선택이 남는다", async () => {
+  const { area, chart, point, press } = await drawChart();
+  point("pointerDown", 0);
+  // false = preventDefault 됨(안쪽 <g> 가 포커스를 가져가지 않는다)
+  assert.equal(rtl.fireEvent.mouseDown(area), false);
+  assert.equal(document.activeElement, chart);
+  press("ArrowRight");
+  assert.match(readout(), /2026-12-01/);
+
+  const inner = chart.querySelector<SVGGElement>('g[tabindex="-1"]');
+  assert.ok(inner);
+  rtl.act(() => inner.focus());
+  assert.match(readout(), /2026-12-01/);
+  rtl.fireEvent.keyDown(inner, { key: "ArrowLeft" });
+  assert.match(readout(), /2025-01-10/);
+
+  rtl.act(() => inner.blur());
+  assert.match(readout(), /2026-12-15/);
+});
+
+test("PnLAreaChart: 고정 줄은 기본으로 마지막 점, 키보드로 옮기면 바뀐다", async () => {
+  const { chart, live, press } = await drawChart();
 
   assert.equal(chart.getAttribute("tabindex"), "0");
   assert.match(readout(), /2026-12-15.*300만원.*330만원.*▲ \+30만원 \(\+10\.00%\)/);
@@ -68,9 +181,11 @@ test("PnLAreaChart: 고정 줄은 기본으로 마지막 점, 키보드로 옮�
   press("Home");
   press("Escape");
   assert.match(readout(), /2026-12-15/);
-  assert.equal(live(), "");
+  assert.match(live(), /^선택 해제\. 2026-12-15, 누적 투입 300만원, 평가금액 330만원/);
 
   press("Home");
-  rtl.fireEvent.blur(chart);
+  rtl.act(() => chart.focus());
+  rtl.act(() => chart.blur());
   assert.match(readout(), /2026-12-15/);
+  assert.equal(live(), "");
 });

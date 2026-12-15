@@ -86,8 +86,12 @@ function isForeignHolding(h: HoldingOption | undefined): boolean {
 
 const defaultDate = () => new Date().toISOString().split("T")[0];
 
-/** 미국 종목 배당 제안으로 채운 값(어느 보유의 것인지와 함께). memo 는 자동으로 만든 메모(사용자 메모를 남겼으면 null). */
-type SuggestFill = { holdingId: string; gross: string; date: string; memo: string | null };
+/**
+ * 미국 종목 배당 제안으로 채운 칸(어느 보유의 것인지와 함께). owned: 칸별로 '제안이 채운 뒤 사용자가 아직 손대지 않았는가'.
+ * 값(문자열)으로 비교하지 않는다 — 사용자가 지우고 같은 값을 다시 쳐도 그 칸은 사용자 값이다.
+ */
+type SuggestField = "gross" | "date" | "memo";
+type SuggestFill = { holdingId: string; owned: Record<SuggestField, boolean> };
 
 export function DividendClient({ holdings, initialDividends, foreignWritesEnabled = false, currencies = [] }: Props) {
   const [dividends, setDividends] = useState(initialDividends);
@@ -109,18 +113,20 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
   const [addAsNew, setAddAsNew] = useState(false);
   const [fill, setFill] = useState<SuggestFill | null>(null);
   // 제안으로 채운 값은 그 보유의 값이다 — 종목이 바뀌거나 계좌가 바뀌면(목록이 새로 와 종목 선택이 풀린다) 지운다.
-  // 단, 채운 뒤 사용자가 고친 칸은 사용자 값이라 남긴다: 기존 화면도 종목을 바꿀 때 사용자가 친 금액·날짜·메모는 두고
+  // 단, 채운 뒤 사용자가 한 번이라도 편집한 칸은 사용자 값이라 남긴다: 기존 화면도 종목을 바꿀 때 사용자가 친 금액·날짜·메모는 두고
   // 다른 통화 기준인 환율만 지운다(아래 select onChange). 렌더 중 조정(이전 값과 비교) 방식이라 effect 를 쓰지 않는다.
   if (fill && fill.holdingId !== holdingId) {
     setFill(null);
-    if (gross === fill.gross) setGross("");
-    if (date === fill.date) {
+    if (fill.owned.gross) setGross("");
+    if (fill.owned.date) {
       const nextDate = defaultDate();
       setDate(nextDate);
       setPayFx((prev) => fxAfterContextChange(prev, { currency: holdings.find((h) => h.id === holdingId)?.currency ?? "", date: nextDate }, false));
     }
-    if (fill.memo !== null && memo === fill.memo) setMemo("");
+    if (fill.owned.memo) setMemo("");
   }
+  /** 사용자가 칸을 편집하면 그 칸은 더 이상 제안 값이 아니다 */
+  const userEdited = (field: SuggestField) => setFill((f) => (f && f.owned[field] ? { ...f, owned: { ...f.owned, [field]: false } } : f));
   const selectedHolding = holdings.find((h) => h.id === holdingId);
   const foreignSelected = isForeignHolding(selectedHolding);
   // 같은 종목·같은 날 기록이 이미 있을 때만 "새 기록으로 추가"를 고를 수 있다(없으면 기존 화면 그대로)
@@ -236,11 +242,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
     const nextDate = row.payDate ?? "";
     setDate(nextDate);
     setPayFx((prev) => fxAfterContextChange(prev, { currency: selectedHolding?.currency ?? "", date: nextDate }, false));
-    // 메모가 비었거나 이전 제안이 만든 자동 메모 그대로면 새 제안으로 바꾼다. 사용자가 쓰거나 고친 메모는 그대로 둔다.
+    // 메모가 비었거나 이전 제안이 채운 뒤 손대지 않은 자동 메모면 새 제안으로 바꾼다. 사용자가 편집한 메모는 그대로 둔다.
     const autoMemo = `배당 제안(${row.source === "nasdaq" ? "Nasdaq" : "Yahoo"}, 배당락일 ${row.exDate})`;
-    const userMemo = memo !== "" && memo !== fill?.memo;
-    if (!userMemo) setMemo(autoMemo);
-    if (selectedHolding) setFill({ holdingId: selectedHolding.id, gross: row.grossTotal, date: nextDate, memo: userMemo ? null : autoMemo });
+    const memoIsAuto = memo === "" || fill?.owned.memo === true;
+    if (memoIsAuto) setMemo(autoMemo);
+    if (selectedHolding) setFill({ holdingId: selectedHolding.id, owned: { gross: true, date: true, memo: memoIsAuto } });
   };
 
   const amountError = integerFieldError("배당금액", amount);
@@ -383,7 +389,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                   onApply={applySuggestion}
                 />
               )}
-              <DecimalField id="dividend-gross" label={`세전 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={gross} onChange={setGross}
+              <DecimalField id="dividend-gross" label={`세전 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={gross} onChange={(v) => { setGross(v); userEdited("gross"); }}
                 maxDecimals={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2} />
               <DecimalField id="dividend-net" label={`세후 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={net} onChange={setNet}
                 maxDecimals={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2} />
@@ -420,6 +426,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               value={date}
               onChange={(e) => {
                 setDate(e.target.value);
+                userEdited("date");
                 // 지급일이 바뀌면 그 전에 불러온 고시 환율은 지운다(직접 입력값은 남긴다)
                 setPayFx((prev) => fxAfterContextChange(prev, { currency: selectedHolding?.currency ?? "", date: e.target.value }, false));
               }}
@@ -432,7 +439,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
             <input id="dividend-form-4"
               type="text"
               value={memo}
-              onChange={(e) => setMemo(e.target.value)}
+              onChange={(e) => { setMemo(e.target.value); userEdited("memo"); }}
               placeholder="예: 분기배당"
               className="w-full h-10 border border-hairline bg-white px-3 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
             />

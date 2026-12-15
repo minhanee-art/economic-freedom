@@ -245,3 +245,49 @@ test("[검토 7] 자동 메모는 새 제안으로 바뀌고, 사용자가 고�
   rtl.fireEvent.click(fillButtons()[0]);
   assert.equal(value("메모 (선택)"), "특별배당 포함");
 });
+
+// ── 2차 교차 검토 회귀 ─────────────────────────────────────────
+test("[2차 1] 채운 뒤 사용자가 지우고 같은 값을 다시 친 칸은 사용자 값이다 — 종목을 바꿔도 남긴다", async () => {
+  handler = suggestRoute();
+  rtl.render(React.createElement(DividendClient, { holdings: [aapl, msft], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  rtl.fireEvent.click(fillButtons()[0]);
+  const autoMemo = value("메모 (선택)");
+  // 세 칸 모두 지웠다가 같은 값을 직접 다시 친다
+  for (const [label, v] of [[/세전 배당금/, "3.25"], ["날짜", "2025-11-13"], ["메모 (선택)", autoMemo]] as const) {
+    rtl.fireEvent.change(rtl.screen.getByLabelText(label), { target: { value: "" } });
+    rtl.fireEvent.change(rtl.screen.getByLabelText(label), { target: { value: v } });
+  }
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: msft.id } });
+  assert.equal(value(/세전 배당금/), "3.25");
+  assert.equal(value("날짜"), "2025-11-13");
+  assert.equal(value("메모 (선택)"), autoMemo);
+});
+
+test("[2차 1] 손대지 않은 칸만 지운다 — 금액만 다시 친 경우 날짜·자동 메모는 지운다", async () => {
+  handler = suggestRoute();
+  rtl.render(React.createElement(DividendClient, { holdings: [aapl, msft], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  rtl.fireEvent.click(fillButtons()[0]);
+  // 한 글자 지웠다가 다시 쳐 같은 값으로 돌아온다
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/세전 배당금/), { target: { value: "3.2" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/세전 배당금/), { target: { value: "3.25" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: msft.id } });
+  assert.equal(value(/세전 배당금/), "3.25");
+  assert.equal(value("날짜"), today());
+  assert.equal(value("메모 (선택)"), "");
+});
+
+test("[2차 1] 사용자가 같은 글자로 다시 친 메모는 다른 제안으로 채워도 바꾸지 않는다", async () => {
+  handler = suggestRoute();
+  renderUsd();
+  await loadSuggestions();
+  rtl.fireEvent.click(fillButtons()[0]);
+  const autoMemo = value("메모 (선택)");
+  rtl.fireEvent.change(rtl.screen.getByLabelText("메모 (선택)"), { target: { value: "" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("메모 (선택)"), { target: { value: autoMemo } });
+  rtl.fireEvent.click(fillButtons()[1]);
+  assert.equal(value("메모 (선택)"), autoMemo);
+});

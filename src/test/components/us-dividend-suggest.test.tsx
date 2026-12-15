@@ -389,3 +389,60 @@ test("[재점검 1] 지급일 미상이면 세전 칸부터 보이게 스크롤�
     t.restore();
   }
 });
+
+// ── 최종 교차 검토 회귀 ───────────────────────────────────────
+const saveRoute = (call: Call) => {
+  if (call.url.startsWith("/api/market/us-dividend")) return json({ source: "nasdaq", suggestions });
+  if (call.url === "/api/dividends" && call.method === "POST") return json({ id: `d${writes().length}` }, 201);
+  if (call.url === "/api/dividends") return json([]);
+  return json({});
+};
+const posts = () => writes().filter((c) => c.url === "/api/dividends").map((c) => c.body!);
+
+test("[최종] 제안 지급일을 편집 없이 저장한 뒤 다른 종목을 금액만 넣어 저장하면 날짜는 오늘이다(이전 종목 지급일이 아니다)", async () => {
+  handler = saveRoute;
+  rtl.render(React.createElement(DividendClient, { holdings: [aapl, msft], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "지급일 2025-11-13 주당 0.26 배당으로 칸 채우기" }));
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await rtl.waitFor(() => assert.equal(posts().length, 1));
+  assert.equal(posts()[0].holdingId, aapl.id);
+  assert.equal(posts()[0].date, "2025-11-13");
+  await rtl.waitFor(() => assert.equal((rtl.screen.getByLabelText("종목") as HTMLSelectElement).value, ""));
+
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: msft.id } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/세전 배당금/), { target: { value: "1.00" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await rtl.waitFor(() => assert.equal(posts().length, 2));
+  assert.equal(posts()[1].holdingId, msft.id);
+  assert.equal(posts()[1].grossAmount, "1.00");
+  assert.equal(posts()[1].date, today(), "MSFT 에 AAPL 지급일이 들어가지 않는다");
+});
+
+test("[최종] 사용자가 직접 넣은 날짜는 저장 뒤에도 남는다(기존 동작) — 제안을 채운 뒤 날짜를 고친 경우도 같다", async () => {
+  handler = saveRoute;
+  rtl.render(React.createElement(DividendClient, { holdings: [aapl, msft], initialDividends: [], userId: "u", foreignWritesEnabled: true, currencies }));
+  // (가) 제안 없이 직접 넣은 날짜
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/세전 배당금/), { target: { value: "2.00" } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText("날짜"), { target: { value: "2025-10-01" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await rtl.waitFor(() => assert.equal(posts().length, 1));
+  await rtl.waitFor(() => assert.equal((rtl.screen.getByLabelText("종목") as HTMLSelectElement).value, ""));
+  assert.equal(value("날짜"), "2025-10-01");
+  // (나) 제안을 채운 뒤 날짜를 사용자가 고침
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: aapl.id } });
+  await loadSuggestions();
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "지급일 2025-11-13 주당 0.26 배당으로 칸 채우기" }));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("날짜"), { target: { value: "2025-11-14" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await rtl.waitFor(() => assert.equal(posts().length, 2));
+  assert.equal(posts()[1].date, "2025-11-14");
+  await rtl.waitFor(() => assert.equal((rtl.screen.getByLabelText("종목") as HTMLSelectElement).value, ""));
+  rtl.fireEvent.change(rtl.screen.getByLabelText("종목"), { target: { value: msft.id } });
+  rtl.fireEvent.change(rtl.screen.getByLabelText(/세전 배당금/), { target: { value: "1.00" } });
+  rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "배당금 추가" }));
+  await rtl.waitFor(() => assert.equal(posts().length, 3));
+  assert.equal(posts()[2].date, "2025-11-14");
+});

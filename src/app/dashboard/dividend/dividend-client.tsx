@@ -231,6 +231,9 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
       }
       await reloadDividends();
       requestKeys.reset();
+      // 제안이 채운 뒤 손대지 않은 날짜는 그 보유의 지급일이다 — 다음 기록(다른 종목)에 남지 않게 기본값(오늘)으로 돌린다.
+      // 사용자가 직접 넣거나 고친 날짜는 지금처럼 남긴다(같은 날 여러 종목을 이어 적는 흐름).
+      if (fill?.owned.date) setDate(defaultDate());
       setFill(null);
       setHoldingId("");
       setGross("");

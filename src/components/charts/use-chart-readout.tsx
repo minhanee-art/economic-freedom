@@ -16,9 +16,18 @@ export interface ReadoutItem {
 export function useChartReadout(count: number, describe: (index: number) => string) {
   const [selected, setSelected] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // 항목 수가 줄어 범위를 벗어난 선택은 표시에서만 빼지 않고 상태에서도 버린다(다시 늘어도 되살아나지 않게)
+  if (selected !== null && selected >= count) {
+    setSelected(null);
+    setAnnouncement("");
+  }
   const index = selected !== null && selected < count ? selected : null;
 
-  const clear = () => setSelected(null);
+  // 알림도 같이 비워야, 같은 항목을 다시 골랐을 때 live 영역의 문자열이 바뀌어 낭독된다
+  const clear = () => {
+    setSelected(null);
+    setAnnouncement("");
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -38,8 +47,7 @@ export function useChartReadout(count: number, describe: (index: number) => stri
   // 포커스가 차트 밖으로 나갈 때만 해제한다
   const onBlur = (event: FocusEvent<HTMLElement>) => {
     if (event.currentTarget.contains(event.relatedTarget)) return;
-    setSelected(null);
-    setAnnouncement("");
+    clear();
   };
 
   return { index, select: setSelected, clear, announcement, boxProps: { onKeyDown, onMouseDown, onBlur } };

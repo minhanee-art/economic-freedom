@@ -212,3 +212,83 @@ test("자산군 파이: 키보드·마우스·터치로 값을 읽고 선택 조
   rtl.act(() => box.blur());
   assert.match(text("category-readout"), /고르면 값이 보입니다/);
 });
+
+test("안쪽 Tab 정지점: 세 차트 모두 차트 상자 밖에 tabindex=0 이 없어 Tab 한 번에 지나간다", async () => {
+  for (const [name, element] of [
+    ["배분 막대", <AllocationBarChart key="a" data={allocation} />],
+    ["배당 막대", <DividendBarChart key="d" data={dividend} />],
+    ["파이", <CategoryPieChart key="p" data={pie} />],
+  ] as const) {
+    rtl.cleanup();
+    rtl.render(element);
+    const box = await rtl.screen.findByRole("application");
+    if (name === "파이") await rtl.waitFor(() => assert.equal(document.querySelectorAll("path.recharts-sector").length, 3));
+    else await rtl.waitFor(() => assert.ok(document.querySelector("svg.recharts-surface")));
+    const inner = Array.from(box.querySelectorAll("[tabindex]")).filter((el) => el.getAttribute("tabindex") === "0");
+    assert.equal(inner.length, 0, `${name}: 안쪽 정지점 ${inner.map((e) => e.getAttribute("class")).join(",")}`);
+  }
+});
+
+test("알림: 해제 뒤 같은 항목을 키보드로 다시 고르면 live 영역이 다시 갱신된다", async () => {
+  const { container } = rtl.render(<DividendBarChart data={dividend} />);
+  const box = await rtl.screen.findByRole("application");
+  const area = await rtl.screen.findByTestId("dividend-pointer-area");
+  const region = container.querySelector('[aria-live="polite"]') as HTMLElement;
+  let mutations = 0;
+  const observer = new window.MutationObserver((records) => (mutations += records.length));
+  observer.observe(region, { childList: true, characterData: true, subtree: true });
+
+  rtl.fireEvent.keyDown(box, { key: "Home" });
+  await Promise.resolve();
+  assert.match(live(container), /1월/);
+  // 마우스 이탈로 해제: 알림도 비워야 한다
+  rtl.fireEvent.pointerLeave(area, { pointerType: "mouse" });
+  await Promise.resolve();
+  assert.equal(live(container), "");
+  mutations = 0;
+  rtl.fireEvent.keyDown(box, { key: "Home" });
+  await Promise.resolve();
+  assert.match(live(container), /1월/);
+  assert.ok(mutations > 0, "같은 항목 재선택도 DOM 변경이 있어야 한다");
+  observer.disconnect();
+});
+
+test("범위 밖 선택: 항목이 줄면 선택과 알림을 버리고, 다시 늘어도 되살아나지 않는다", async () => {
+  const view = rtl.render(<DividendBarChart data={dividend} />);
+  const box = await rtl.screen.findByRole("application");
+  rtl.fireEvent.keyDown(box, { key: "End" });
+  assert.match(text("dividend-readout"), /4월/);
+  assert.match(live(view.container), /4월/);
+
+  view.rerender(<DividendBarChart data={dividend.slice(0, 1)} />);
+  assert.match(text("dividend-readout"), /고르면 값이 보입니다/);
+  assert.equal(live(view.container), "", "사라진 항목 설명이 live 영역에 남으면 안 된다");
+
+  view.rerender(<DividendBarChart data={dividend} />);
+  assert.match(text("dividend-readout"), /고르면 값이 보입니다/, "되살아나면 안 된다");
+});
+
+test("recharts 경고: 세 차트 모두 width(-1) height(-1) 경고 없이 그려진다", async () => {
+  const messages: string[] = [];
+  const origWarn = console.warn;
+  const origError = console.error;
+  const capture = (...args: unknown[]) => void messages.push(args.map(String).join(" "));
+  console.warn = capture;
+  console.error = capture;
+  try {
+    for (const element of [
+      <AllocationBarChart key="a" data={allocation} />,
+      <DividendBarChart key="d" data={dividend} />,
+      <CategoryPieChart key="p" data={pie} />,
+    ]) {
+      rtl.cleanup();
+      rtl.render(element);
+      await rtl.screen.findByRole("application");
+      await rtl.waitFor(() => assert.ok(document.querySelector("svg.recharts-surface")));
+    }
+  } finally {
+    console.warn = origWarn;
+    console.error = origError;
+  }
+  assert.deepEqual(messages.filter((m) => /width\(-?\d+\) and height\(-?\d+\)/.test(m)), []);
+});

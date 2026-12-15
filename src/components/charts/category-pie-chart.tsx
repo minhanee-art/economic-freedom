@@ -46,7 +46,7 @@ export function CategoryPieChart({ data }: CategoryPieChartProps) {
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Home End Escape"
         {...readout.boxProps}
       >
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 160 }}>
           <PieChart accessibilityLayer={false}>
             <Pie
               data={data}
@@ -55,6 +55,8 @@ export function CategoryPieChart({ data }: CategoryPieChartProps) {
               innerRadius={45}
               outerRadius={72}
               dataKey="value"
+              // 안쪽 <g> 를 Tab 정지점으로 만들지 않는다: 차트 상자가 유일한 정지점이다
+              rootTabIndex={-1}
               stroke="var(--surface)"
               strokeWidth={2}
               isAnimationActive={!reduceMotion}

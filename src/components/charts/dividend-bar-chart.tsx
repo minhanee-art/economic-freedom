@@ -43,7 +43,7 @@ export function DividendBarChart({ data }: DividendBarChartProps) {
         {...readout.boxProps}
         className={`h-50 ${CHART_BOX_CLASS}`}
       >
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 200 }}>
           <BarChart data={data} accessibilityLayer={false}>
             <XAxis dataKey="month" tick={TICK} axisLine={{ stroke: "#e3e8ee" }} tickLine={false} />
             <YAxis tick={TICK} tickFormatter={(v) => formatKRWAxis(v)} width={50} axisLine={false} tickLine={false} />

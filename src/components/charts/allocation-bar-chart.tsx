@@ -47,7 +47,7 @@ export function AllocationBarChart({ data }: AllocationBarChartProps) {
         {...readout.boxProps}
         className={`h-50 ${CHART_BOX_CLASS}`}
       >
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 200 }}>
           <BarChart data={data} layout="vertical" barGap={2} barSize={10} accessibilityLayer={false}>
             <XAxis type="number" domain={[0, "auto"]} unit="%" tick={TICK} />
             <YAxis type="category" dataKey="name" width={50} tick={TICK} />

@@ -140,7 +140,8 @@ export function UsDividendSuggest({
         </>
       )}
       {/* 상태 영역은 채우기 전부터 두어야 스크린리더가 나중에 들어온 문장을 읽는다(조건부로 새로 붙이면 놓칠 수 있다) */}
-      <p className={appliedRow ? "text-xs text-ink-mute" : "sr-only"} data-testid="us-dividend-applied" role="status">
+      {/* id·scroll-mt: 채운 뒤 화면이 이 안내로 스크롤한다(고정 헤더 64px 아래로) */}
+      <p id="us-dividend-applied" className={appliedRow ? "scroll-mt-24 text-xs text-ink-mute" : "sr-only"} data-testid="us-dividend-applied" role="status">
         {appliedRow
           ? appliedRow.payDate
             ? `세전 배당금과 날짜(지급일 ${appliedRow.payDate})를 채웠습니다. 확인한 뒤 '배당금 추가'를 눌러 주세요.`

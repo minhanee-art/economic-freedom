@@ -346,19 +346,27 @@ test("[화면 3] 날짜 없이 '배당금 추가'를 누르면 날짜 칸 아래
 
 // ── 화면 재점검 회귀 ───────────────────────────────────────────
 function trackScroll(reduce = false) {
-  const calls: { id: string; opts: ScrollIntoViewOptions | undefined }[] = [];
+  // 포커스와 스크롤을 일어난 순서대로 적는다(스크롤 시점의 대상 클래스도 — 숨김 상태가 아니어야 위치가 맞다)
+  const log: ({ focus: string } | { scroll: string; opts: ScrollIntoViewOptions | undefined; cls: string })[] = [];
   const proto = window.HTMLElement.prototype as HTMLElement & { scrollIntoView: (o?: ScrollIntoViewOptions) => void };
   const prevScroll = proto.scrollIntoView;
   proto.scrollIntoView = function (this: HTMLElement, opts?: ScrollIntoViewOptions) {
-    calls.push({ id: this.id, opts });
+    log.push({ scroll: this.id, opts, cls: this.className });
   };
+  const onFocus = (e: Event) => log.push({ focus: (e.target as HTMLElement).id });
+  document.addEventListener("focusin", onFocus, true);
   const prevMatch = window.matchMedia;
   window.matchMedia = ((q: string) => ({ matches: reduce && q.includes("prefers-reduced-motion"), media: q, onchange: null,
     addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false })) as typeof window.matchMedia;
-  return { calls, restore: () => { proto.scrollIntoView = prevScroll; window.matchMedia = prevMatch; } };
+  return {
+    log,
+    restore: () => { proto.scrollIntoView = prevScroll; window.matchMedia = prevMatch; document.removeEventListener("focusin", onFocus, true); },
+  };
 }
 
-test("[재점검 1] 채운 직후 세전 배당금 칸으로 스크롤하고 포커스한다(부드럽게), 채움 안내는 처음부터 있는 상태 영역으로 읽힌다", async () => {
+const scrolls = (log: ReturnType<typeof trackScroll>["log"]) => log.filter((e) => "scroll" in e);
+
+test("[재점검 1·스크롤] 지급일 있음: 세전 칸 포커스 뒤에 채움 안내로 스크롤(부드럽게) — 안내·세전 라벨이 고정 헤더 아래(scroll-mt)", async () => {
   const t = trackScroll(false);
   try {
     handler = suggestRoute();
@@ -368,22 +376,36 @@ test("[재점검 1] 채운 직후 세전 배당금 칸으로 스크롤하고 포
     assert.equal(live.getAttribute("role"), "status", "채우기 전부터 있는 상태 영역");
     assert.equal(live.textContent, "");
     rtl.fireEvent.click(fillButtons()[0]);
-    assert.deepEqual(t.calls, [{ id: "dividend-gross-wrap", opts: { block: "start", behavior: "smooth" } }]);
+    await rtl.waitFor(() => assert.equal(scrolls(t.log).length, 1));
+    const focusAt = t.log.findIndex((e) => "focus" in e && e.focus === "dividend-gross");
+    const scrollAt = t.log.findIndex((e) => "scroll" in e);
+    assert.ok(focusAt >= 0 && focusAt < scrollAt, `포커스가 먼저, 스크롤이 나중: ${JSON.stringify(t.log)}`);
+    const sc = t.log[scrollAt] as { scroll: string; opts: ScrollIntoViewOptions; cls: string };
+    assert.equal(sc.scroll, "us-dividend-applied");
+    assert.deepEqual(sc.opts, { block: "start", behavior: "smooth" });
+    assert.ok(sc.cls.split(" ").includes("scroll-mt-24") && !sc.cls.split(" ").includes("sr-only"), `스크롤 시점에 안내가 보이는 상태: ${sc.cls}`);
     assert.equal(document.activeElement, rtl.screen.getByLabelText(/세전 배당금/));
-    assert.match(rtl.screen.getByTestId("us-dividend-applied").textContent ?? "", /세전 배당금과 날짜\(지급일 2025-11-13\)를 채웠습니다/);
+    assert.match(live.textContent ?? "", /세전 배당금과 날짜\(지급일 2025-11-13\)를 채웠습니다/);
   } finally {
     t.restore();
   }
 });
 
-test("[재점검 1] 지급일 미상이면 세전 칸부터 보이게 스크롤하고 다음에 넣을 날짜 칸으로 포커스, 모션 줄이기면 즉시 스크롤", async () => {
+test("[재점검 1·스크롤] 지급일 미상: 날짜 칸 포커스(브라우저가 가운데로 옮겨도) 뒤에 채움 안내로 다시 스크롤, 모션 줄이기면 즉시", async () => {
   const t = trackScroll(true);
   try {
     handler = suggestRoute();
     renderUsd();
     await loadSuggestions();
     rtl.fireEvent.click(fillButtons()[1]);
-    assert.deepEqual(t.calls, [{ id: "dividend-gross-wrap", opts: { block: "start", behavior: "auto" } }]);
+    await rtl.waitFor(() => assert.equal(scrolls(t.log).length, 1));
+    const focusAt = t.log.findIndex((e) => "focus" in e && e.focus === "dividend-form-3");
+    const scrollAt = t.log.findIndex((e) => "scroll" in e);
+    assert.ok(focusAt >= 0 && focusAt < scrollAt, `날짜 칸 포커스 뒤에 스크롤: ${JSON.stringify(t.log)}`);
+    const sc = t.log[scrollAt] as { scroll: string; opts: ScrollIntoViewOptions; cls: string };
+    assert.equal(sc.scroll, "us-dividend-applied");
+    assert.deepEqual(sc.opts, { block: "start", behavior: "auto" });
+    assert.ok(!sc.cls.split(" ").includes("sr-only"));
     assert.equal(document.activeElement, rtl.screen.getByLabelText("날짜"));
   } finally {
     t.restore();

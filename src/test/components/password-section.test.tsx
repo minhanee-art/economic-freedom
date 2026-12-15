@@ -18,6 +18,8 @@ before(async () => {
   setupDom();
   const rtl = await import("@testing-library/react");
   ({ render, screen, fireEvent, cleanup } = rtl);
+  // 첫 findBy는 jsdom 첫 렌더·접근성 트리 계산이 겹쳐 CPU 부하에서 기본 1000ms를 넘기기도 한다.
+  rtl.configure({ asyncUtilTimeout: 5000 });
   ({ PasswordSection } = await import("@/components/settings/password-section"));
 });
 

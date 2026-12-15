@@ -10,12 +10,12 @@ function ChartPlaceholder({ height }: { height: string }) {
 
 export const LazyAllocationBarChart = dynamic(
   () => import("./allocation-bar-chart").then((m) => m.AllocationBarChart),
-  { ssr: false, loading: () => <ChartPlaceholder height="h-50" /> }
+  { ssr: false, loading: () => <ChartPlaceholder height="h-62" /> }
 );
 
 export const LazyCategoryPieChart = dynamic(
   () => import("./category-pie-chart").then((m) => m.CategoryPieChart),
-  { ssr: false, loading: () => <ChartPlaceholder height="h-40" /> }
+  { ssr: false, loading: () => <ChartPlaceholder height="h-52" /> }
 );
 
 export const LazyPnLAreaChart = dynamic(
@@ -26,5 +26,5 @@ export const LazyPnLAreaChart = dynamic(
 
 export const LazyDividendBarChart = dynamic(
   () => import("./dividend-bar-chart").then((m) => m.DividendBarChart),
-  { ssr: false, loading: () => <ChartPlaceholder height="h-50" /> }
+  { ssr: false, loading: () => <ChartPlaceholder height="h-62" /> }
 );

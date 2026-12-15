@@ -557,7 +557,8 @@ test("[never_held] 다른 사용자·다른 계좌의 기록은 판정에 섞이
   assert.equal((await outcomes(res2))[ACCOUNT_3].reason, "never_held");
 });
 
-test("[never_held] 모든 계좌가 한 번도 보유가 없으면 400 이고 스냅샷 행은 0개다", { skip }, async () => {
+// 스냅샷이 남기 전에 보유를 지운 계좌도 이 상태와 같다 — 알려진 한계
+test("[never_held] 모든 계좌에 보유 행도 의미 있는 스냅샷도 없으면 400 이고 스냅샷 행은 0개다", { skip }, async () => {
   await db.sql`DELETE FROM holdings WHERE user_id = ${USER}`;
   await db.sql`INSERT INTO portfolio_accounts (id, user_id, name) VALUES (${ACCOUNT_3}, ${USER}, ${"빈 계좌"})`;
   const res = await call();

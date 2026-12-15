@@ -9,7 +9,7 @@
 // quantity·currency 는 이 서버 안에서만 쓰고 외부로 보내지 않는다.
 import { NextResponse } from "next/server";
 import { getRequestSession } from "@/lib/session";
-import { getUsDividends, grossTotal, normalizeUsSymbol, parseMinorUnitParam, parseQuantity } from "@/lib/us-dividend";
+import { getUsDividends, grossTotal, normalizeUsSymbol, parseMinorUnitParam, parseQuantity, usEasternToday } from "@/lib/us-dividend";
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
@@ -30,7 +30,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "통화 코드 형식이 아닙니다.", suggestions: [] }, { status: 400 });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  // 지급일은 미국 날짜다 — UTC 날짜로 보면 동부 저녁에 내일 지급분이 '이미 받은 배당'에 섞인다
+  const today = usEasternToday(new Date());
   const { source, suggestions } = await getUsDividends(symbol, today);
 
   return NextResponse.json({

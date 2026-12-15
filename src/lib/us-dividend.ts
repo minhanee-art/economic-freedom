@@ -117,17 +117,30 @@ export function parseYahooDividends(body: unknown): UsDividendSuggestion[] {
   return out;
 }
 
+const US_EASTERN_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** 미국 동부(America/New_York) 기준 오늘 YYYY-MM-DD. 지급일·배당락일은 미국 날짜라 이 날짜와 비교한다. */
+export function usEasternToday(now = new Date()): string {
+  return US_EASTERN_DATE.format(now);
+}
+
 /**
- * 이미 받은 배당만 남기고 최근 순으로 자른다.
+ * 이미 받은 배당만 남기고 최근 순으로 자른다. today 는 미국 동부 날짜(usEasternToday).
  * 지급일이 있으면 지급일, 없으면(Yahoo) 배당락일이 오늘 이후인 것은 아직 받은 배당이 아니라 뺀다.
- * 같은 배당락일이 둘이면 처음 것만 둔다.
+ * (Yahoo 행은 배당락일이 지났어도 아직 지급 전일 수 있다 — 화면이 그 점을 알린다.)
+ * 출처·배당락일·지급일·금액이 모두 같은 행만 중복으로 본다 — 같은 배당락일의 정규·추가 배당(금액이 다름)은 둘 다 둔다.
  */
 export function selectRecent(rows: UsDividendSuggestion[], today: string, limit = MAX_SUGGESTIONS): UsDividendSuggestion[] {
   const seen = new Set<string>();
   return rows
     .filter((r) => (r.payDate ?? r.exDate) <= today)
     .sort((a, b) => (a.exDate < b.exDate ? 1 : a.exDate > b.exDate ? -1 : 0))
-    .filter((r) => (seen.has(r.exDate) ? false : (seen.add(r.exDate), true)))
+    .filter((r) => {
+      const key = [r.source, r.exDate, r.payDate ?? "", r.perShareAmount, r.currency].join("|");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .slice(0, limit);
 }
 
@@ -179,27 +192,30 @@ const HIT_TTL_MS = 10 * 60 * 1000;
 /** 빈 결과(두 출처 모두 실패·없음)는 짧게 둔다 — 장애가 풀리면 곧 다시 시도한다 */
 const MISS_TTL_MS = 2 * 60 * 1000;
 const CACHE_MAX = 200;
-type Entry = { at: number; value: Promise<UsDividendLookup> };
+/** expiresAt: 결과가 나오면 정해진다(진행 중이면 undefined — 그동안의 요청은 이 Promise 를 함께 기다린다) */
+type Entry = { at: number; value: Promise<UsDividendLookup>; expiresAt?: number };
 const cache = new Map<string, Entry>();
 
 export function clearUsDividendCache(): void {
   cache.clear();
 }
 
-/** 캐시를 거쳐 조회한다. 진행 중인 같은 심볼 요청은 하나를 함께 기다린다. */
-export async function getUsDividends(symbol: string, today: string, now = Date.now()): Promise<UsDividendLookup> {
+/**
+ * 캐시를 거쳐 조회한다. 진행 중인 같은 심볼 요청은 하나를 함께 기다린다.
+ * 만료 판단과 새 항목 등록은 await 없이 한 번에 한다 — 만료 뒤 동시에 온 요청도 새 조회 하나를 함께 기다린다.
+ */
+export function getUsDividends(symbol: string, today: string, now = Date.now()): Promise<UsDividendLookup> {
   const key = `${symbol}|${today}`;
   const hit = cache.get(key);
-  if (hit) {
-    const value = await hit.value;
-    const ttl = value.suggestions.length > 0 ? HIT_TTL_MS : MISS_TTL_MS;
-    if (now - hit.at < ttl) return value;
-    cache.delete(key);
-  }
-  const value = lookupUsDividends(symbol, today);
-  cache.set(key, { at: now, value });
+  if (hit && (hit.expiresAt === undefined || now < hit.expiresAt)) return hit.value;
+  const entry: Entry = { at: now, value: lookupUsDividends(symbol, today) };
+  entry.value.then((v) => {
+    entry.expiresAt = entry.at + (v.suggestions.length > 0 ? HIT_TTL_MS : MISS_TTL_MS);
+  });
+  cache.delete(key);
+  cache.set(key, entry);
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
-  return value;
+  return entry.value;
 }
 
 /** 수량 문자열: 양수, 소수 8자리까지(외화 보유 수량 NUMERIC(24,8)) */

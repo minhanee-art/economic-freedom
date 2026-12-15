@@ -256,3 +256,58 @@ test("깨진 금액·날짜 문자열 파서", () => {
   assert.deepEqual(lib.parseNasdaqDividends({ data: { dividends: { rows: "x" } } }), []);
   assert.deepEqual(lib.parseYahooDividends({ chart: { result: null } }), []);
 });
+
+// ── 교차 검토 회귀 ─────────────────────────────────────────────
+
+test("[검토 3] 오늘 판정은 미국 동부 날짜: 2026-12-15 01:00 UTC(동부 12-14 20시)에 지급일 12-15 행은 아직 받은 배당이 아니다", async () => {
+  const rows = { data: { dividends: { rows: [
+    { exOrEffDate: "12/10/2026", type: "Cash", amount: "$0.30", paymentDate: "12/15/2026", currency: "USD" },
+    { exOrEffDate: "11/10/2026", type: "Cash", amount: "$0.29", paymentDate: "11/13/2026", currency: "USD" },
+  ] } } };
+  nasdaq = () => json(rows);
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T01:00:00Z") });
+  try {
+    const body = await readJson<Body>(await GET(req("symbol=AAPL")));
+    assert.deepEqual(body.suggestions.map((s) => s.payDate), ["2026-11-13"]);
+  } finally {
+    mock.timers.reset();
+  }
+  lib.clearUsDividendCache();
+  mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T06:00:00Z") });
+  try {
+    const body = await readJson<Body>(await GET(req("symbol=AAPL")));
+    assert.deepEqual(body.suggestions.map((s) => s.payDate), ["2026-12-15", "2026-11-13"]);
+  } finally {
+    mock.timers.reset();
+  }
+  assert.equal(lib.usEasternToday(new Date("2026-12-15T01:00:00Z")), "2026-12-14");
+  assert.equal(lib.usEasternToday(new Date("2026-12-15T06:00:00Z")), "2026-12-15");
+  // 여름(EDT, UTC-4)
+  assert.equal(lib.usEasternToday(new Date("2026-07-01T03:59:00Z")), "2026-06-30");
+  assert.equal(lib.usEasternToday(new Date("2026-07-01T04:00:00Z")), "2026-07-01");
+});
+
+test("[검토 4] 같은 배당락일의 정규·추가 현금배당은 둘 다 남기고, 완전히 같은 행만 하나로 친다", () => {
+  const base = { source: "nasdaq" as const, currency: "USD", exDate: "2026-11-10", payDate: "2026-11-13", basis: "gross" as const };
+  const rows = [
+    { ...base, perShareAmount: "0.42" },
+    { ...base, perShareAmount: "0.03" },
+    { ...base, perShareAmount: "0.42" },
+  ];
+  const picked = lib.selectRecent(rows, "2026-12-31");
+  assert.deepEqual(picked.map((r) => r.perShareAmount).sort(), ["0.03", "0.42"]);
+  // 지급일이 다르면 다른 행
+  const other = lib.selectRecent([{ ...base, perShareAmount: "0.42" }, { ...base, perShareAmount: "0.42", payDate: "2026-11-20" }], "2026-12-31");
+  assert.equal(other.length, 2);
+});
+
+test("[검토 6] 만료된 캐시에 동시 요청이 와도 외부 조회는 한 번(하나의 Promise 공유)", async () => {
+  nasdaq = () => json(nasdaqAapl);
+  const t0 = 1_000_000;
+  await lib.getUsDividends("AAPL", "2026-12-15", t0);
+  assert.equal(calls.length, 1);
+  const later = t0 + 11 * 60 * 1000; // 10분 지남
+  const [a, b] = await Promise.all([lib.getUsDividends("AAPL", "2026-12-15", later), lib.getUsDividends("AAPL", "2026-12-15", later)]);
+  assert.equal(calls.length, 2, "만료 뒤 동시 요청 두 개가 외부 호출 하나를 함께 기다린다");
+  assert.equal(a, b);
+});

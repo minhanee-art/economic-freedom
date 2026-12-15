@@ -2,7 +2,7 @@
 // 순위·인기·TOP 같은 목록은 두지 않는다(종목 추천처럼 읽히지 않게).
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn, formatKRWFull } from "@/lib/utils";
 import { EmojiLine, InfoTip } from "@/components/ui/info-tip";
 import { formatQuantity, formatUnitPrice } from "@/lib/currency-format";
@@ -39,6 +39,8 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
   const [newsFailed, setNewsFailed] = useState(false);
   const [loadingIndices, setLoadingIndices] = useState(true);
   const [newsQuery, setNewsQuery] = useState("연금");
+  // 마지막으로 보낸 뉴스 요청의 순번 — 늦게 도착한 이전 검색어 응답을 버린다
+  const newsRequest = useRef(0);
   // 새로 조회한 시세(화면 표시용, 저장하지 않는다 — 저장은 홈의 '시세 새로고침')
   const [livePrices, setLivePrices] = useState<Record<string, number> | null>(null);
   const [priceStatus, setPriceStatus] = useState<{ kind: "idle" | "loading" | "done" | "error"; text?: string }>({ kind: "idle" });
@@ -82,14 +84,17 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
   }, [myHoldings]);
 
   const fetchNews = async (query: string) => {
+    const request = ++newsRequest.current;
     setLoadingNews(true);
     setNewsQuery(query);
     try {
       const res = await fetch(`/api/market/news?q=${encodeURIComponent(query)}`);
       const data = await res.json();
+      if (request !== newsRequest.current) return;
       setNews(data.news ?? []);
       setNewsFailed(!res.ok || Boolean(data.error));
     } catch {
+      if (request !== newsRequest.current) return;
       setNews([]);
       setNewsFailed(true);
     }

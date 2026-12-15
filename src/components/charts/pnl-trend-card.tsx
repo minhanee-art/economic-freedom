@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { InfoTip } from "@/components/ui/info-tip";
 import { LazyPnLAreaChart } from "./lazy";
-import { PNL_RANGES, sliceRange, todayString, type PnlPoint, type PnlRange } from "./pnl-range";
+import { PNL_RANGES, sliceRange, type PnlPoint, type PnlRange } from "./pnl-range";
 
-/** "투입 vs 평가 추이" 카드: 제목 · 기간 선택 · 차트 */
-export function PnlTrendCard({ data, hasForeign, today = todayString() }: { data: PnlPoint[]; hasForeign: boolean; today?: string }) {
+/** "투입 vs 평가 추이" 카드: 제목 · 기간 선택 · 차트. today 는 data 를 만들 때 쓴 날짜와 같아야 한다. */
+export function PnlTrendCard({ data, hasForeign, today }: { data: PnlPoint[]; hasForeign: boolean; today: string }) {
   const [range, setRange] = useState<PnlRange>("all");
 
   return (

@@ -3,6 +3,7 @@
 import { ValuationNotice, type ValuationNoticeData } from "@/components/portfolio/valuation-notice";
 import { buildChartData } from "@/components/charts/pnl-range";
 import { PnlTrendCard } from "@/components/charts/pnl-trend-card";
+import { todayKstDateKey } from "@/lib/record-validation";
 import type { Holding, CostBasis, PurchaseRecord } from "@/types";
 import type { CSSProperties } from "react";
 import { formatKRW, formatKRWFull, formatPercent, formatPnlKRW, pnlTextClass, cn } from "@/lib/utils";
@@ -125,7 +126,8 @@ function PnLView({
   });
 
   // 추이 차트 데이터
-  const chartData = buildChartData(purchaseRecords, holdings, costBases);
+  const today = todayKstDateKey(); // 데이터 생성과 기간 계산이 같은 날짜를 쓴다
+  const chartData = buildChartData(purchaseRecords, holdings, costBases, today);
 
   const isEmpty = pnlList.length === 0;
   // 외화 보유가 있을 때만 원본 통화 보기·손익 3분할을 보인다
@@ -210,7 +212,7 @@ function PnLView({
       ) : (
         <>
           {/* 추이 차트 */}
-          {chartData.length >= 2 && <PnlTrendCard data={chartData} hasForeign={hasForeign} />}
+          {chartData.length >= 2 && <PnlTrendCard data={chartData} hasForeign={hasForeign} today={today} />}
 
           {/* 자산군별 손익 요약 */}
           <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">

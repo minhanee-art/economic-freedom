@@ -20,17 +20,12 @@ export type PnlRange = (typeof PNL_RANGES)[number]["value"];
 
 const DAY = 86_400_000;
 
-/** 차트가 쓰는 "오늘" */
-export function todayString(now = new Date()): string {
-  return now.toISOString().split("T")[0];
-}
-
-/** 매수 기록 기반 추이 데이터 생성 */
+/** 매수 기록 기반 추이 데이터 생성. today 는 한국 날짜(todayKstDateKey) — sliceRange 에도 같은 값을 준다. */
 export function buildChartData(
   records: PurchaseRecord[],
   holdings: Holding[],
   costBases: CostBasis[],
-  today = todayString()
+  today: string
 ): PnlPoint[] {
   if (records.length === 0) return [];
 
@@ -56,18 +51,11 @@ export function buildChartData(
   );
   const totalInvested = costBases.reduce((s, cb) => s + cb.total_cost, 0);
 
-  if (totalInvested > 0) {
-    const lastDate = data[data.length - 1]?.date;
-    if (lastDate !== today) {
-      data.push({
-        date: today,
-        invested: totalInvested,
-        value: currentValue,
-      });
-    }
-  }
+  if (totalInvested <= 0) return data;
 
-  return data;
+  // 마지막 점은 언제나 오늘의 { 원가 합계, 현재 평가금액 } 한 점이다. 오늘 적은 기록은 원가 합계에
+  // 이미 들어 있다. 미래 날짜는 입력에서 막지만, 남아 있어도 현재 평가금액 뒤에 놓지 않는다.
+  return [...data.filter((p) => p.date < today), { date: today, invested: totalInvested, value: currentValue }];
 }
 
 export function dateToTime(date: string): number {
@@ -86,18 +74,9 @@ export function monthsBefore(date: string, months: number): string {
   return timeToDate(Date.UTC(y, m - 1 - months, Math.min(d, lastDay)));
 }
 
-/**
- * 날짜축에 놓을 수 있게 날짜순 · 날짜당 한 점으로 정리한다(같은 날은 뒤에 온 점 = 그날의 마지막 누적값).
- * 오늘 점이 있으면 오늘보다 뒤 날짜의 점은 뺀다 — UTC "오늘"이 한국 날짜보다 하루 늦은 시간대에
- * 적은 기록이 현재 평가금액 점을 가리지 않게(그 금액은 오늘 점의 원가 합계에 이미 들어 있다).
- */
-function onePointPerDate(data: PnlPoint[], today: string): PnlPoint[] {
-  const hasToday = data.some((p) => p.date === today);
-  const byDate = new Map<string, PnlPoint>();
-  for (const p of data) {
-    if (hasToday && p.date > today) continue;
-    byDate.set(p.date, p);
-  }
+/** 날짜축에 놓을 수 있게 날짜순 · 날짜당 한 점으로 정리한다(같은 날은 뒤에 온 점 = 그날의 마지막 누적값). */
+function onePointPerDate(data: PnlPoint[]): PnlPoint[] {
+  const byDate = new Map(data.map((p) => [p.date, p]));
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -106,7 +85,7 @@ function onePointPerDate(data: PnlPoint[], today: string): PnlPoint[] {
  * 기준점(invested = value)으로 넣는다. 시작일에 기록이 있으면 그 점이 기준점이다.
  */
 export function sliceRange(data: PnlPoint[], range: PnlRange, today: string): PnlPoint[] {
-  const points = onePointPerDate(data, today);
+  const points = onePointPerDate(data);
   const months = PNL_RANGES.find((r) => r.value === range)?.months ?? null;
   if (months === null) return points;
 
@@ -125,10 +104,10 @@ export function timeTicks(first: number, last: number, count = 5): number[] {
   return [...new Set(ticks)];
 }
 
-/** 범위가 1년 이하면 MM-DD, 넘으면 YY-MM */
+/** 범위가 약 1년(360일) 미만이면 MM-DD, 그 이상이면 YY-MM — 1년 범위의 양 끝이 같은 MM-DD 가 되지 않게 */
 export function formatTick(time: number, first: number, last: number): string {
   const date = timeToDate(time);
-  return last - first > 366 * DAY ? date.slice(2, 7) : date.slice(5);
+  return last - first >= 360 * DAY ? date.slice(2, 7) : date.slice(5);
 }
 
 /** 화면 x 좌표에서 가장 가까운 점의 번호(점 사이 값을 만들지 않는다). */

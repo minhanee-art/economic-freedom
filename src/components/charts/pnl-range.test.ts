@@ -60,9 +60,25 @@ test("sliceRange: 같은 날짜는 마지막 누적값 한 점", () => {
   assert.deepEqual(sliceRange(data, "all", TODAY), [past("2026-12-01", 200), now]);
 });
 
-test("sliceRange: 오늘(UTC)보다 뒤 날짜의 기록이 있어도 마지막 점은 현재 평가금액", () => {
-  const data = [past("2026-12-01", 100), past("2026-12-16", 300), now];
-  assert.deepEqual(sliceRange(data, "all", TODAY), [past("2026-12-01", 100), now]);
+test("buildChartData: 오늘 기록이 여러 건이어도 마지막은 오늘의 원가 합계·평가금액 한 점", () => {
+  const records = [
+    { date: "2026-12-01", total_spent: 100 },
+    { date: TODAY, total_spent: 150 },
+    { date: TODAY, total_spent: 50 },
+  ] as PurchaseRecord[];
+  const holdings = [{ current_price: 180, shares: 2 }] as Holding[];
+  const costBases = [{ total_cost: 300 }] as CostBasis[];
+  assert.deepEqual(buildChartData(records, holdings, costBases, TODAY), [past("2026-12-01", 100), now]);
+});
+
+test("buildChartData: 미래 날짜 기록은 현재 평가금액 뒤에 놓지 않는다", () => {
+  const records = [
+    { date: "2026-12-01", total_spent: 100 },
+    { date: "2026-12-16", total_spent: 200 },
+  ] as PurchaseRecord[];
+  const holdings = [{ current_price: 180, shares: 2 }] as Holding[];
+  const costBases = [{ total_cost: 300 }] as CostBasis[];
+  assert.deepEqual(buildChartData(records, holdings, costBases, TODAY), [past("2026-12-01", 100), now]);
 });
 
 test("buildChartData: 누적 투입과 오늘 평가금액 한 점", () => {
@@ -88,6 +104,10 @@ test("dateToTime·눈금: UTC 기준이라 하루 밀리지 않고, 1년을 넘�
   assert.equal(formatTick(ticks[0], first, last), "01-15");
   assert.equal(formatTick(ticks[ticks.length - 1], first, last), "03-15");
   assert.equal(formatTick(first, dateToTime("2024-01-15"), last), "26-01");
+  // 1년 범위(365일)의 양 끝은 연도가 갈린다
+  const yearAgo = dateToTime("2025-12-15");
+  const end = dateToTime(TODAY);
+  assert.deepEqual([yearAgo, end].map((t) => formatTick(t, yearAgo, end)), ["25-12", "26-12"]);
   assert.deepEqual(timeTicks(first, first), [first]);
   assert.equal(new Set(timeTicks(first, dateToTime("2026-01-17"))).size, 3);
 });

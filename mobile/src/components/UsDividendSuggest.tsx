@@ -8,7 +8,7 @@ import { InfoTip } from "@/components/InfoTip";
 import { FormError, Notice } from "@/components/Parts";
 import { colors, radius, spacing, type } from "@/styles/theme";
 import type { CurrencyInfo, Holding } from "@/types";
-import { fillLabel, hasUnknownPayDate, LatestRequest, suggestContextKey } from "@/utils/dividend-suggest";
+import { fillLabel, hasUnknownPayDate, LatestRequest, runSuggestLoad, suggestContextKey } from "@/utils/dividend-suggest";
 import { formatMoney } from "@/utils/money";
 
 const SOURCE_LABEL: Record<UsDividendSuggestion["source"], string> = { nasdaq: "Nasdaq", yahoo: "Yahoo" };
@@ -61,21 +61,15 @@ export function UsDividendSuggest({
   const load = async () => {
     if (!token) return;
     const key = contextKey;
-    const seq = requests.start();
     setApplied(null);
     setState({ status: "loading", key });
-    try {
-      const rows = await fetchUsDividendSuggestions(token, { symbol: holding.code, currency: currencyCode, minorUnit, quantity });
-      if (!requests.isLatest(seq)) return;
-      setState(rows.length > 0 ? { status: "ready", key, rows } : { status: "empty", key });
-    } catch (err) {
-      if (!requests.isLatest(seq)) return;
-      if (await onAuthError(err, token)) {
-        setState({ status: "idle" });
-        return;
-      }
-      setState({ status: "error", key, message: err instanceof Error ? err.message : "배당 이력을 불러오지 못했습니다." });
-    }
+    // 순번 확인·인증 오류 처리는 runSuggestLoad(순수 함수, 테스트 대상)가 한다 — 최신 요청의 결과만 여기로 온다.
+    await runSuggestLoad(
+      requests,
+      () => fetchUsDividendSuggestions(token, { symbol: holding.code, currency: currencyCode, minorUnit, quantity }),
+      (err) => onAuthError(err, token),
+      (outcome) => setState(outcome.status === "idle" ? { status: "idle" } : { ...outcome, key })
+    );
   };
 
   return (

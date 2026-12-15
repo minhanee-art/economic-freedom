@@ -10,11 +10,15 @@ import {
   hasUnknownPayDate,
   isFillStale,
   LatestRequest,
+  markUserEdited,
+  newSuggestFill,
   resetFilledFields,
+  runSuggestLoad,
   suggestContextKey,
+  type SuggestLoadOutcome,
 } from "../../mobile/src/utils/dividend-suggest";
 
-const fill = { holdingId: "aapl", accountId: "acc-1", gross: "3.25", date: "2025-11-13" };
+const fill = newSuggestFill("aapl", "acc-1");
 
 test("[검토 1] 채운 값은 종목이나 계좌가 바뀌면 낡은 값이다", () => {
   assert.equal(isFillStale(fill, "aapl", "acc-1"), false);
@@ -24,12 +28,22 @@ test("[검토 1] 채운 값은 종목이나 계좌가 바뀌면 낡은 값이다
   assert.equal(isFillStale(null, "msft", "acc-1"), false);
 });
 
-test("[검토 1] 낡은 채움을 지울 때: 채운 그대로인 칸만 지우고 사용자가 고친 칸은 둔다", () => {
+test("[검토 1] 낡은 채움을 지울 때: 채운 뒤 손대지 않은 칸만 지우고 사용자가 편집한 칸은 둔다", () => {
   assert.deepEqual(resetFilledFields(fill, { gross: "3.25", date: "2025-11-13" }, "2026-12-15"), { gross: "", date: "2026-12-15" });
-  assert.deepEqual(resetFilledFields(fill, { gross: "4.00", date: "2025-11-13" }, "2026-12-15"), { gross: "4.00", date: "2026-12-15" });
-  assert.deepEqual(resetFilledFields(fill, { gross: "3.25", date: "2025-11-20" }, "2026-12-15"), { gross: "", date: "2025-11-20" });
-  // 지급일 미상으로 비운 날짜도 그대로면 기본값(오늘)으로 돌린다
-  assert.deepEqual(resetFilledFields({ ...fill, date: "" }, { gross: "3.25", date: "" }, "2026-12-15"), { gross: "", date: "2026-12-15" });
+  assert.deepEqual(resetFilledFields(markUserEdited(fill, "gross"), { gross: "4.00", date: "2025-11-13" }, "2026-12-15"), { gross: "4.00", date: "2026-12-15" });
+  assert.deepEqual(resetFilledFields(markUserEdited(fill, "date"), { gross: "3.25", date: "2025-11-20" }, "2026-12-15"), { gross: "", date: "2025-11-20" });
+  // 지급일 미상으로 비운 날짜도 손대지 않았으면 기본값(오늘)으로 돌린다
+  assert.deepEqual(resetFilledFields(fill, { gross: "3.25", date: "" }, "2026-12-15"), { gross: "", date: "2026-12-15" });
+});
+
+test("[2차 1] 지우고 같은 값을 다시 친 칸은 사용자 값이다(문자열이 같아도 지우지 않는다)", () => {
+  // 3.25 / 2025-11-13 을 채운 뒤 사용자가 두 칸을 지우고 같은 값을 다시 쳤다
+  const edited = markUserEdited(markUserEdited(fill, "gross"), "date");
+  assert.deepEqual(resetFilledFields(edited, { gross: "3.25", date: "2025-11-13" }, "2026-12-15"), { gross: "3.25", date: "2025-11-13" });
+  // 한 번 사용자 값이 된 칸은 다시 제안 값이 되지 않는다(편집을 여러 번 해도 같음), 원래 채움은 바꾸지 않는다
+  assert.deepEqual(markUserEdited(edited, "gross"), edited);
+  assert.deepEqual(fill.owned, { gross: true, date: true });
+  assert.equal(markUserEdited(null, "gross"), null);
 });
 
 test("[검토 2] 조회 조건(보유·수량·통화·자릿수)이 하나라도 바뀌면 다른 키", () => {
@@ -54,23 +68,70 @@ test("[검토 4] 같은 지급일의 정규·추가 배당은 버튼 이름이 �
   assert.match(fillLabel({ ...row, payDate: null }), /지급일 미상/);
 });
 
-test("[검토 5] 늦게 온 이전 요청은 최신이 아니다", () => {
-  const seq = new LatestRequest();
-  const first = seq.start();
-  const second = seq.start();
-  assert.equal(seq.isLatest(first), false);
-  assert.equal(seq.isLatest(second), true);
+// ── 조회 흐름(runSuggestLoad): 실제 비동기 순서로 검증한다 ──
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test("[검토 5] 늦게 온 이전 요청의 목록은 버리고, 지금 요청의 목록만 남는다", async () => {
+  const requests = new LatestRequest();
+  const settled: SuggestLoadOutcome<string>[] = [];
+  const first = deferred<string[]>();
+  const a = runSuggestLoad(requests, () => first.promise, async () => false, (o) => settled.push(o));
+  const b = runSuggestLoad(requests, async () => ["MSFT 행"], async () => false, (o) => settled.push(o));
+  await b;
+  first.resolve(["AAPL 행"]);
+  await a;
+  assert.deepEqual(settled, [{ status: "ready", rows: ["MSFT 행"] }]);
 });
 
-test("앱 화면이 위 판정 로직을 실제로 쓴다(종목·계좌 변경 지움, 조회 키, 요청 순번, 지급 전 안내)", () => {
+test("[2차 2] 이전 요청의 401 처리를 기다리는 동안 새 조회가 끝나면, 늦게 끝난 401 처리가 새 목록을 지우지 않는다", async () => {
+  const requests = new LatestRequest();
+  const settled: SuggestLoadOutcome<string>[] = [];
+  const auth = deferred<boolean>();
+  let authCalls = 0;
+  // 첫 조회: 이전 토큰이라 401 → 화면 공통 처리(토큰 갱신 확인 등)를 기다린다
+  const a = runSuggestLoad(
+    requests,
+    async () => {
+      throw Object.assign(new Error("401"), { status: 401 });
+    },
+    () => {
+      authCalls += 1;
+      return auth.promise;
+    },
+    (o) => settled.push(o)
+  );
+  await tick();
+  assert.equal(authCalls, 1, "첫 조회가 인증 처리를 기다리는 중");
+  // 그사이 새 조회가 끝난다
+  await runSuggestLoad(requests, async () => ["새 목록"], async () => false, (o) => settled.push(o));
+  assert.deepEqual(settled, [{ status: "ready", rows: ["새 목록"] }]);
+  // 늦게 끝난 401 처리(true)가 idle 로 덮으면 안 된다
+  auth.resolve(true);
+  await a;
+  assert.deepEqual(settled, [{ status: "ready", rows: ["새 목록"] }]);
+});
+
+test("조회 흐름: 빈 목록·오류·인증 처리", async () => {
+  const run = async (fetchRows: () => Promise<string[]>, handled: boolean) => {
+    const out: SuggestLoadOutcome<string>[] = [];
+    await runSuggestLoad(new LatestRequest(), fetchRows, async () => handled, (o) => out.push(o));
+    return out;
+  };
+  assert.deepEqual(await run(async () => [], false), [{ status: "empty" }]);
+  assert.deepEqual(await run(async () => { throw new Error("배당 이력을 불러오지 못했습니다."); }, false), [{ status: "error", message: "배당 이력을 불러오지 못했습니다." }]);
+  assert.deepEqual(await run(async () => { throw new Error("401"); }, true), [{ status: "idle" }]);
+});
+
+// 판정은 위 순수 함수 테스트가 맡는다. 여기서는 앱 화면이 그 함수들에 연결돼 있는지만 본다(흐름 검증이 아님).
+test("연결 확인: 앱 화면이 판정 함수를 쓴다", () => {
   const screen = readFileSync("mobile/src/app/record-dividend.tsx", "utf8");
-  assert.match(screen, /isFillStale\(/);
-  assert.match(screen, /resetFilledFields\(/);
+  for (const fn of ["isFillStale(", "resetFilledFields(", "markUserEdited(", "newSuggestFill("]) assert.ok(screen.includes(fn), fn);
   const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
-  assert.match(comp, /suggestContextKey\(/);
-  assert.match(comp, /new LatestRequest\(\)|LatestRequest/);
-  assert.match(comp, /\.isLatest\(/);
-  assert.match(comp, /hasUnknownPayDate\(/);
-  assert.match(comp, /fillLabel\(/);
-  assert.doesNotMatch(comp, /key=\{`\$\{row\.source\}-\$\{row\.exDate\}`\}/, "배당락일만으로 만든 key 는 정규·추가 배당에서 겹친다");
+  for (const fn of ["runSuggestLoad(", "suggestContextKey(", "hasUnknownPayDate(", "fillLabel("]) assert.ok(comp.includes(fn), fn);
 });

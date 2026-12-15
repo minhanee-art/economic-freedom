@@ -23,7 +23,7 @@ import type { DividendRecord } from "@/types";
 import { confirmDestructive } from "@/utils/confirm";
 import { formatKRWFull } from "@/utils/format";
 import { baseCurrencyOf, findCurrency, formatFxRate, formatMoney, holdingCurrency, isForeignHolding } from "@/utils/money";
-import { isFillStale, resetFilledFields, type SuggestFill } from "@/utils/dividend-suggest";
+import { isFillStale, markUserEdited, newSuggestFill, resetFilledFields, type SuggestFill } from "@/utils/dividend-suggest";
 import { decimalInputError, FX_RATE_DECIMALS, parseDecimalInput, RequestKeyTracker, parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
 type Errors = { holding?: string; amount?: string; gross?: string; net?: string; date?: string; fxRate?: string; received?: string };
@@ -317,7 +317,7 @@ export default function RecordDividendScreen() {
     if (nextDate !== date) clearLoadedFx();
     setDate(nextDate);
     clearError("date");
-    if (holding) setFill({ holdingId: holding.id, accountId: selectedAccountId, gross: row.grossTotal, date: nextDate });
+    if (holding) setFill(newSuggestFill(holding.id, selectedAccountId));
   };
 
   const handleAutoSaved = async (message: string) => {
@@ -392,7 +392,7 @@ export default function RecordDividendScreen() {
                 keyboardType={currencyInfo?.minorUnit ? "decimal-pad" : "number-pad"}
                 placeholder="선택"
                 value={gross}
-                onChangeText={(t) => { setGross(t); clearError("gross"); clearError("net"); }}
+                onChangeText={(t) => { setGross(t); setFill((f) => markUserEdited(f, "gross")); clearError("gross"); clearError("net"); }}
                 error={errors.gross}
               />
               <TextField
@@ -444,6 +444,7 @@ export default function RecordDividendScreen() {
             onChange={(next) => {
               if (next !== date) clearLoadedFx();
               setDate(next);
+              setFill((f) => markUserEdited(f, "date"));
               clearError("date");
             }}
             error={errors.date}

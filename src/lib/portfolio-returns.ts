@@ -134,6 +134,28 @@ export async function getPortfolioReturnSummary(
   };
 }
 
+/**
+ * 오늘(KST) 스냅샷 한 줄을 저장한다 — 화면 방문 경로(getPortfolioReturnSummary)와 같은 평가·반올림·fx_missing 규칙.
+ * 크론이 방금 받은 시세를 priceOverrides(holding_id → 원본 통화 단가)로 넘기면 저장된 현재가 대신 쓴다.
+ * 같은 날 다시 불러도 한 줄이다(upsert).
+ */
+export async function recordDailyPortfolioSnapshot(
+  userId: string,
+  accountId: string,
+  options: { fxResolver?: FxResolver; priceOverrides?: ReadonlyMap<string, string> } = {}
+): Promise<{ snapshotDate: string; totalValue: string; totalCost: string; fxMissing: boolean }> {
+  await ensurePortfolioReturnSchema();
+  const snapshotDate = toKstDateKey(new Date());
+  const current = await getCurrentPortfolioTotals(userId, accountId, options.fxResolver, options.priceOverrides);
+  await upsertPortfolioSnapshot(userId, accountId, snapshotDate, current);
+  return {
+    snapshotDate,
+    totalValue: current.totalValue.toString(),
+    totalCost: current.totalCost.toString(),
+    fxMissing: current.incomplete,
+  };
+}
+
 export function formatReturnReport(summary: PortfolioReturnSummary): string {
   const lines = [
     `📊 ${summary.accountName} 수익률 리포트`,
@@ -195,8 +217,13 @@ function buildPeriodReturn(
 }
 
 /** 계좌의 현재 평가(원화 환산). 환율이 없어 뺀 외화 보유가 있으면 incomplete. */
-async function getCurrentPortfolioTotals(userId: string, accountId: string, fxResolver?: FxResolver): Promise<CurrentTotals> {
-  const valuation = await loadValuation(userId, accountId, { fxResolver });
+async function getCurrentPortfolioTotals(
+  userId: string,
+  accountId: string,
+  fxResolver?: FxResolver,
+  priceOverrides?: ReadonlyMap<string, string>
+): Promise<CurrentTotals> {
+  const valuation = await loadValuation(userId, accountId, { fxResolver, priceOverrides });
   const fxRateIds = new Set<string>();
   for (const { valuation: v } of valuation.holdings) {
     if (v.included && v.fx.fxRateId) fxRateIds.add(v.fx.fxRateId);

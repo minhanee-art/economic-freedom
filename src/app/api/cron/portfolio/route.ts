@@ -12,12 +12,15 @@
 //   (recordDailyPortfolioSnapshot → loadValuation)로 계산하고 방금 받은 시세만 덮어쓴다.
 //   · 계좌의 보유 중 하나라도 시세를 못 받아 저장된 현재가로 대신했으면 그 계좌는 저장하지 않는다(틀린 값이 기록으로 굳는 것이 빈 날보다 나쁘다).
 //   · 스냅샷 저장 실패가 텔레그램 전송을 막지 않고, 전송 실패가 스냅샷 저장을 막지 않는다. 휴장일에도 저장한다(전일 종가 평가).
+//   · 받은 시세는 holdings.current_price_dec 에도 저장한다(화면 갱신 경로와 같은 규칙 — src/lib/holding-prices.ts). 그래야 시세 갱신 없이
+//     불린 화면 방문 경로(/api/portfolio-returns)가 오래된 저장 현재가로 이 스냅샷을 덮어쓰지 않는다. 저장 실패는 스냅샷·전송을 막지 않는다.
 //   · 대상은 REPORT_USER_ID(또는 REPORT_USER_EMAIL) 한 사용자뿐이다.
 import { NextResponse, type NextRequest } from "next/server";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { sql } from "@/lib/db";
 import { sendTelegramMessage } from "@/lib/telegram";
 import { recordDailyPortfolioSnapshot } from "@/lib/portfolio-returns";
+import { normalizeLivePrice, storeLiveHoldingPrices } from "@/lib/holding-prices";
 import { getKisToken, getKisPrice } from "@/lib/kis";
 import { fetchNaverWorldQuotes } from "@/lib/naver-world-price";
 import { parseMinorUnit, roundToMinorUnit, sumDecimals, toDecimalString, type Dec } from "@/lib/money";
@@ -110,6 +113,18 @@ function pnlPct(v: HoldingValuation): number | null {
 
 type SnapshotOutcome = { accountId: string; status: "saved" | "skipped_stale_price" | "failed"; error?: string };
 
+/** 방금 받은 시세를 보유 현재가로 저장한다. 시세를 못 받은 보유는 건드리지 않는다. 실패해도 던지지 않는다. */
+async function savePrices(userId: string, priced: Priced[]): Promise<{ stored: number; error?: string }> {
+  const items = priced
+    .filter((p) => p.live && p.price)
+    .map((p) => ({ id: p.row.id, accountId: p.row.account_id, currencyCode: p.row.currency_code, price: p.price as string }));
+  try {
+    return { stored: await storeLiveHoldingPrices(userId, items) };
+  } catch (err) {
+    return { stored: 0, error: (err as Error).message };
+  }
+}
+
 /** 계좌마다 오늘 스냅샷을 저장한다. 시세를 못 받은 보유가 있는 계좌는 건너뛴다. */
 async function saveSnapshots(userId: string, accountIds: string[], priced: Priced[]): Promise<SnapshotOutcome[]> {
   const outcomes: SnapshotOutcome[] = [];
@@ -119,7 +134,7 @@ async function saveSnapshots(userId: string, accountIds: string[], priced: Price
       outcomes.push({ accountId, status: "skipped_stale_price" });
       continue;
     }
-    const overrides = new Map(items.map((p) => [p.row.id, p.price as string]));
+    const overrides = new Map(items.map((p) => [p.row.id, normalizeLivePrice(p.row.currency_code, p.price as string)]));
     try {
       await recordDailyPortfolioSnapshot(userId, accountId, { priceOverrides: overrides });
       outcomes.push({ accountId, status: "saved" });
@@ -259,6 +274,7 @@ async function handle(request: NextRequest) {
   if (fxNotes.length > 0) msg += `\n💱 환율: ${fxNotes.join(", ")}`;
 
   // 스냅샷 저장(계좌별 격리) → 텔레그램 전송. 둘은 서로의 실패에 영향받지 않는다.
+  const priceStore = await savePrices(userId, priced);
   const snapshots = await saveSnapshots(userId, accountIds, priced);
   let telegramError: string | null = null;
   try {
@@ -266,7 +282,7 @@ async function handle(request: NextRequest) {
   } catch (err) {
     telegramError = (err as Error).message;
   }
-  const body = { success: telegramError === null, holdings: rows.length, accounts: accountIds.length, snapshots, telegramError };
+  const body = { success: telegramError === null, holdings: rows.length, accounts: accountIds.length, snapshots, priceStore, telegramError };
   return NextResponse.json(body, { status: telegramError === null ? 200 : 500 });
 }
 

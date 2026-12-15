@@ -168,3 +168,39 @@ test("스냅샷 저장이 실패해도 텔레그램 리포트는 나간다", { s
     await db.sql`ALTER TABLE portfolio_value_snapshots_x RENAME TO portfolio_value_snapshots`;
   }
 });
+
+test("크론 뒤 화면 방문 경로(getPortfolioReturnSummary)를 불러도 그날 스냅샷 값이 바뀌지 않는다", { skip }, async () => {
+  await call();
+  const afterCron = await snapshots();
+  await lib.getPortfolioReturnSummary(USER, ACCOUNT);
+  await lib.getPortfolioReturnSummary(USER, ACCOUNT_2);
+  assert.deepEqual(await snapshots(), afterCron);
+  const [a] = await db.sql`SELECT current_price_dec::text AS p FROM holdings WHERE id = ${H_A}`;
+  assert.equal(Number(a.p), 42_000);
+});
+
+test("시세를 못 받은 보유의 저장 현재가는 그대로이고, 받은 보유만 저장된다", { skip }, async () => {
+  livePrices["360750"] = null;
+  await call();
+  const prices = Object.fromEntries(
+    ((await db.sql`SELECT id, current_price_dec::text AS p FROM holdings WHERE user_id = ${USER}`) as unknown as { id: string; p: string }[]).map((r) => [r.id, Number(r.p)])
+  );
+  assert.equal(prices[H_A], 42_000);
+  assert.equal(prices[H_B], 22_480);
+  assert.equal(prices[H_C], 70_000);
+});
+
+test("시세 저장이 실패해도 스냅샷과 텔레그램은 진행한다", { skip }, async () => {
+  await db.sql`ALTER TABLE holdings ADD CONSTRAINT no_price_write CHECK (current_price_dec IN (41250, 22480, 60000))`;
+  try {
+    const res = await call();
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { priceStore: { stored: number; error?: string } };
+    assert.equal(body.priceStore.stored, 0);
+    assert.ok(body.priceStore.error);
+    assert.equal((await snapshots()).length, 2);
+    assert.equal(telegramCalls.length, 1);
+  } finally {
+    await db.sql`ALTER TABLE holdings DROP CONSTRAINT no_price_write`;
+  }
+});

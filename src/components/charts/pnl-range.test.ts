@@ -258,10 +258,12 @@ test("recordDotRadius: 기록일 점의 평균 화면 간격으로 크기를 정
   assert.equal(recordDotRadius(daily, first, last, 900), 2);
   const lastMonth = daily.filter((t) => t >= day("2026-11-15"));
   assert.equal(recordDotRadius(lastMonth, day("2026-11-15"), last, 255), 3);
-  // 화면 점검 S1(운영과 비슷한 드문 기록): 20건, 36일 공백 포함 — 모바일 전체 범위에서도 점이 남는다(320px 폰 약 185px 포함)
+  // 화면 점검 S1(운영과 비슷한 드문 기록): 20건, 36일 공백 포함 — 모바일 전체 범위에서도 점이 남는다(320px 폰 그림 폭 약 175px 포함)
   const sparse = plus("2026-09-18", [3, 1, 3, 36, 2, 1, 2, 1, 9, 1, 2, 1, 1, 10, 1, 2, 1, 5, 5]);
   assert.equal(sparse.length, 20);
   assert.equal(recordDotRadius(sparse, first, last, 255), 2);
+  assert.equal(recordDotRadius(sparse, first, last, 175), 2);
+  assert.equal(recordDotRadius(daily, first, last, 175), 0);
   assert.equal(recordDotRadius(sparse, first, last, 185), 2);
   assert.equal(recordDotRadius(sparse, first, last, 900), 2);
   assert.equal(recordDotRadius(sparse, day("2026-09-15"), last, 255), 3);

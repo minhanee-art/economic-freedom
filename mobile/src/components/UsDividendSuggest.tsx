@@ -8,10 +8,9 @@ import { InfoTip } from "@/components/InfoTip";
 import { FormError, Notice } from "@/components/Parts";
 import { colors, radius, spacing, type } from "@/styles/theme";
 import type { CurrencyInfo, Holding } from "@/types";
-import { fillLabel, hasUnknownPayDate, LatestRequest, runSuggestLoad, suggestContextKey } from "@/utils/dividend-suggest";
+import { fillLabel, hasUnknownPayDate, LatestRequest, runSuggestLoad, suggestContextKey, suggestRowLines } from "@/utils/dividend-suggest";
 import { formatMoney } from "@/utils/money";
 
-const SOURCE_LABEL: Record<UsDividendSuggestion["source"], string> = { nasdaq: "Nasdaq", yahoo: "Yahoo" };
 
 type State =
   | { status: "idle" }
@@ -102,15 +101,15 @@ export function UsDividendSuggest({
             <Notice tone="caution">지급일 미상인 배당은 배당락일만 지났을 뿐 아직 지급되지 않았을 수 있습니다. 실제로 받았는지 확인한 뒤 수령일을 적어주세요.</Notice>
           ) : null}
           <View style={styles.list}>
-            {view.rows.map((row, index) => (
+            {view.rows.map((row, index) => {
+              // 날짜는 각자 짧은 한 줄(좁은 화면에서 하이픈 뒤에서 꺾이지 않게) — suggestRowLines
+              const lines = suggestRowLines(row);
+              return (
               <View key={`${index}-${row.source}-${row.exDate}-${row.perShareAmount}`} style={[styles.row, index > 0 && styles.rowDivider]}>
                 <View style={styles.rowMain}>
-                  <Text style={[type.body, styles.tabular, row.payDate ? null : styles.unknown]}>
-                    {row.payDate ? `지급일 ${row.payDate}` : "지급일 미상"}
-                  </Text>
-                  <Text style={[type.caption, styles.tabular]}>
-                    {`배당락일 ${row.exDate} · 주당 ${row.perShareAmount} ${row.currency} · ${SOURCE_LABEL[row.source]}`}
-                  </Text>
+                  <Text style={[type.body, styles.tabular, row.payDate ? null : styles.unknown]}>{lines.when}</Text>
+                  <Text style={[type.caption, styles.tabular]}>{lines.exDate}</Text>
+                  <Text style={[type.caption, styles.tabular]}>{lines.detail}</Text>
                   {row.grossTotal ? <Text style={[type.number, styles.tabular]}>{`세전 ${money(row.grossTotal)}`}</Text> : null}
                 </View>
                 <Button
@@ -126,7 +125,8 @@ export function UsDividendSuggest({
                   }}
                 />
               </View>
-            ))}
+              );
+            })}
           </View>
         </>
       ) : null}

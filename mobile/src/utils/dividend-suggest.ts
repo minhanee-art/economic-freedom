@@ -98,3 +98,21 @@ export async function runSuggestLoad<T>(
     settle({ status: "error", message: err instanceof Error ? err.message : "배당 이력을 불러오지 못했습니다." });
   }
 }
+
+const SOURCE_NAME: Record<string, string> = { nasdaq: "Nasdaq", yahoo: "Yahoo" };
+
+/**
+ * 제안 행의 글 줄. 날짜는 각자 짧은 한 줄로 둔다 — 다른 정보와 한 줄에 섞으면 좁은 화면에서 줄이 넘쳐
+ * '2026-11-' / '16' 처럼 하이픈 뒤에서 꺾일 수 있다.
+ */
+export function suggestRowLines(row: { source: string; payDate: string | null; exDate: string; perShareAmount: string; currency: string }): {
+  when: string;
+  exDate: string;
+  detail: string;
+} {
+  return {
+    when: row.payDate ? `지급일 ${row.payDate}` : "지급일 미상",
+    exDate: `배당락일 ${row.exDate}`,
+    detail: `주당 ${row.perShareAmount} ${row.currency} · ${SOURCE_NAME[row.source] ?? row.source}`,
+  };
+}

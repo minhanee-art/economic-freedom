@@ -15,6 +15,7 @@ import {
   resetFilledFields,
   runSuggestLoad,
   suggestContextKey,
+  suggestRowLines,
   type SuggestLoadOutcome,
 } from "../../mobile/src/utils/dividend-suggest";
 
@@ -134,4 +135,17 @@ test("연결 확인: 앱 화면이 판정 함수를 쓴다", () => {
   for (const fn of ["isFillStale(", "resetFilledFields(", "markUserEdited(", "newSuggestFill("]) assert.ok(screen.includes(fn), fn);
   const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
   for (const fn of ["runSuggestLoad(", "suggestContextKey(", "hasUnknownPayDate(", "fillLabel("]) assert.ok(comp.includes(fn), fn);
+});
+
+test("[화면 1] 앱 제안 행: 날짜는 각자 짧은 한 줄(다른 정보와 한 줄에 섞지 않는다) — 좁은 화면에서 하이픈 뒤 줄바꿈 방지", () => {
+  const lines = suggestRowLines({ source: "nasdaq", payDate: "2026-11-16", exDate: "2026-11-12", perShareAmount: "0.27", currency: "USD" });
+  assert.deepEqual(lines, { when: "지급일 2026-11-16", exDate: "배당락일 2026-11-12", detail: "주당 0.27 USD · Nasdaq" });
+  const yahoo = suggestRowLines({ source: "yahoo", payDate: null, exDate: "2026-12-09", perShareAmount: "0.28", currency: "USD" });
+  assert.deepEqual(yahoo, { when: "지급일 미상", exDate: "배당락일 2026-12-09", detail: "주당 0.28 USD · Yahoo" });
+  // 날짜 줄은 짧다(본문 글자 약 14px 기준 390px 화면의 글 영역 약 250px 안)
+  for (const line of [lines.when, lines.exDate, yahoo.exDate]) assert.ok(line.length <= 16, line);
+  assert.doesNotMatch(lines.detail, /\d{4}-\d{2}-\d{2}/);
+  const comp = readFileSync("mobile/src/components/UsDividendSuggest.tsx", "utf8");
+  assert.ok(comp.includes("suggestRowLines("), "앱 화면이 이 함수로 행을 그린다");
+  assert.doesNotMatch(comp, /주으로/);
 });

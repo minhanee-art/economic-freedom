@@ -139,13 +139,14 @@ export function UsDividendSuggest({
           </ul>
         </>
       )}
-      {appliedRow && (
-        <p className="text-xs text-ink-mute" data-testid="us-dividend-applied" role="status">
-          {appliedRow.payDate
+      {/* 상태 영역은 채우기 전부터 두어야 스크린리더가 나중에 들어온 문장을 읽는다(조건부로 새로 붙이면 놓칠 수 있다) */}
+      <p className={appliedRow ? "text-xs text-ink-mute" : "sr-only"} data-testid="us-dividend-applied" role="status">
+        {appliedRow
+          ? appliedRow.payDate
             ? `세전 배당금과 날짜(지급일 ${appliedRow.payDate})를 채웠습니다. 확인한 뒤 '배당금 추가'를 눌러 주세요.`
-            : "세전 배당금을 채웠습니다. 이 출처에는 지급일이 없어(지급일 미상) 날짜 칸을 비웠습니다 — 실제 지급일을 넣어 주세요."}
-        </p>
-      )}
+            : "세전 배당금을 채웠습니다. 이 출처에는 지급일이 없어(지급일 미상) 날짜 칸을 비웠습니다 — 실제 지급일을 넣어 주세요."
+          : ""}
+      </p>
     </div>
   );
 }

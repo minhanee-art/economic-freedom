@@ -343,3 +343,49 @@ test("[화면 3] 날짜 없이 '배당금 추가'를 누르면 날짜 칸 아래
   assert.equal(dateInput.getAttribute("aria-invalid"), null);
   assert.equal(document.getElementById(describedBy!), null);
 });
+
+// ── 화면 재점검 회귀 ───────────────────────────────────────────
+function trackScroll(reduce = false) {
+  const calls: { id: string; opts: ScrollIntoViewOptions | undefined }[] = [];
+  const proto = window.HTMLElement.prototype as HTMLElement & { scrollIntoView: (o?: ScrollIntoViewOptions) => void };
+  const prevScroll = proto.scrollIntoView;
+  proto.scrollIntoView = function (this: HTMLElement, opts?: ScrollIntoViewOptions) {
+    calls.push({ id: this.id, opts });
+  };
+  const prevMatch = window.matchMedia;
+  window.matchMedia = ((q: string) => ({ matches: reduce && q.includes("prefers-reduced-motion"), media: q, onchange: null,
+    addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false })) as typeof window.matchMedia;
+  return { calls, restore: () => { proto.scrollIntoView = prevScroll; window.matchMedia = prevMatch; } };
+}
+
+test("[재점검 1] 채운 직후 세전 배당금 칸으로 스크롤하고 포커스한다(부드럽게), 채움 안내는 처음부터 있는 상태 영역으로 읽힌다", async () => {
+  const t = trackScroll(false);
+  try {
+    handler = suggestRoute();
+    renderUsd();
+    await loadSuggestions();
+    const live = rtl.screen.getByTestId("us-dividend-applied");
+    assert.equal(live.getAttribute("role"), "status", "채우기 전부터 있는 상태 영역");
+    assert.equal(live.textContent, "");
+    rtl.fireEvent.click(fillButtons()[0]);
+    assert.deepEqual(t.calls, [{ id: "dividend-gross-wrap", opts: { block: "start", behavior: "smooth" } }]);
+    assert.equal(document.activeElement, rtl.screen.getByLabelText(/세전 배당금/));
+    assert.match(rtl.screen.getByTestId("us-dividend-applied").textContent ?? "", /세전 배당금과 날짜\(지급일 2025-11-13\)를 채웠습니다/);
+  } finally {
+    t.restore();
+  }
+});
+
+test("[재점검 1] 지급일 미상이면 세전 칸부터 보이게 스크롤하고 다음에 넣을 날짜 칸으로 포커스, 모션 줄이기면 즉시 스크롤", async () => {
+  const t = trackScroll(true);
+  try {
+    handler = suggestRoute();
+    renderUsd();
+    await loadSuggestions();
+    rtl.fireEvent.click(fillButtons()[1]);
+    assert.deepEqual(t.calls, [{ id: "dividend-gross-wrap", opts: { block: "start", behavior: "auto" } }]);
+    assert.equal(document.activeElement, rtl.screen.getByLabelText("날짜"));
+  } finally {
+    t.restore();
+  }
+});

@@ -257,6 +257,12 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
     const memoIsAuto = memo === "" || fill?.owned.memo === true;
     if (memoIsAuto) setMemo(autoMemo);
     if (selectedHolding) setFill({ holdingId: selectedHolding.id, owned: { gross: true, date: true, memo: memoIsAuto } });
+    // 채운 칸은 긴 제안 목록 아래(화면 밖)에 있다 — 세전 배당금 칸이 화면 위쪽에 오게 스크롤한다(지급일 미상이면 그 아래
+    // 날짜 칸까지 함께 보이도록 'start'). 모션 줄이기를 켰으면 즉시 이동. 포커스는 다음에 할 일로: 지급일이 있으면 채운
+    // 세전 칸, 지급일 미상이면 사용자가 넣어야 할 날짜 칸. 채움 안내 문장은 제안 영역의 상태 영역(role=status)이 읽는다.
+    const reduceMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    document.getElementById("dividend-gross-wrap")?.scrollIntoView?.({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+    (row.payDate ? document.getElementById("dividend-gross") : dateInputRef.current)?.focus({ preventScroll: true });
   };
 
   const amountError = integerFieldError("배당금액", amount);
@@ -399,8 +405,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                   onApply={applySuggestion}
                 />
               )}
+              {/* scroll-mt: 제안을 채운 뒤 이 칸으로 스크롤할 때 고정 헤더에 가리지 않게 */}
+              <div id="dividend-gross-wrap" className="scroll-mt-24">
               <DecimalField id="dividend-gross" label={`세전 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={gross} onChange={(v) => { setGross(v); userEdited("gross"); }}
                 maxDecimals={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2} />
+              </div>
               <DecimalField id="dividend-net" label={`세후 배당금 (${selectedHolding.currency})`} hint="아는 경우만" value={net} onChange={setNet}
                 maxDecimals={currencies.find((c) => c.code === selectedHolding.currency)?.minor_unit ?? 2} />
               <p className="sm:col-span-2 -mt-1 text-xs text-ink-mute">

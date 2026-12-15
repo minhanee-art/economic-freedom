@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # DB 통합 테스트 실행 — 일회용 Postgres를 띄우고 실제 SQL로 검증한다.
 #   - src/test/portfolio-returns.db.test.ts (getPortfolioReturnSummary)
+#   - src/test/portfolio-history.db.test.ts (loadValueSnapshots — 손익 추이 차트의 과거 평가 기록, 계좌·사용자 격리)
 #   - src/test/account-delete.db.test.ts   (DELETE /api/me 계정 삭제)
 #   - src/test/auth-hardening.db.test.ts   (세션 버전 토큰 폐기, Google 첫 연결 선점 차단, 계좌 지정 소유권)
 #   - src/test/pension.db.test.ts          (연금 설계 테이블·쿼리, 배우자 총급여 구간 컬럼 보장)
@@ -76,7 +77,7 @@ run_db_test() {
     node --import tsx --test --experimental-test-module-mocks "$test_file"
 }
 
-for test_file in src/test/portfolio-returns.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/write-paths.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts src/test/legacy-contamination.db.test.ts src/test/migration-0005.db.test.ts src/test/migration-0006.db.test.ts src/test/migration-0007.db.test.ts; do
+for test_file in src/test/portfolio-returns.db.test.ts src/test/portfolio-history.db.test.ts src/test/account-delete.db.test.ts src/test/auth-hardening.db.test.ts src/test/pension.db.test.ts src/test/purchase-delete.db.test.ts src/test/trade-goal-concurrency.db.test.ts src/test/import-holdings-concurrency.db.test.ts src/test/telegram-link.db.test.ts src/test/purchases-date.db.test.ts src/test/profile-missing.db.test.ts src/test/signup-atomic.db.test.ts src/test/mobile-google-login.db.test.ts src/test/multi-currency-schema.db.test.ts src/test/write-paths.db.test.ts src/test/fx-rates.db.test.ts src/test/foreign-write.db.test.ts src/test/valuation.db.test.ts src/test/preflag.db.test.ts src/test/schema-snapshot.db.test.ts src/test/legacy-contamination.db.test.ts src/test/migration-0005.db.test.ts src/test/migration-0006.db.test.ts src/test/migration-0007.db.test.ts; do
   run_db_test "$test_file"
 done
 

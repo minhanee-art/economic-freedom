@@ -1,0 +1,214 @@
+import test, { before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+
+import { setupDom } from "@/test/dom";
+
+let rtl: typeof import("@testing-library/react");
+let AllocationBarChart: typeof import("@/components/charts/allocation-bar-chart").AllocationBarChart;
+let CategoryPieChart: typeof import("@/components/charts/category-pie-chart").CategoryPieChart;
+let DividendBarChart: typeof import("@/components/charts/dividend-bar-chart").DividendBarChart;
+
+const allocation = [
+  { name: "주식", current: 55.5, target: 60 },
+  { name: "채권", current: 30, target: 30 },
+  { name: "현금", current: 14.5, target: 10 },
+];
+const pie = [
+  { name: "주식", value: 5_550_000, pct: 55.5 },
+  { name: "채권", value: 3_000_000, pct: 30 },
+  { name: "현금", value: 1_450_000, pct: 14.5 },
+];
+const dividend = [
+  { month: "1월", amount: 120_000 },
+  { month: "2월", amount: 0 },
+  { month: "3월", amount: 340_000 },
+  { month: "4월", amount: 50_000 },
+];
+
+before(async () => {
+  const dom = setupDom();
+  const global = globalThis as unknown as Record<string, unknown>;
+  global.ResizeObserver = class {
+    constructor(private callback: (entries: { contentRect: { width: number; height: number } }[]) => void) {}
+    observe() {
+      this.callback([{ contentRect: { width: 600, height: 220 } }]);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  class PointerEventStub extends dom.window.MouseEvent {
+    pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerType = init.pointerType ?? "";
+    }
+  }
+  Object.assign(dom.window, { PointerEvent: PointerEventStub });
+  // 모션 줄이기를 켠 환경: 진입 애니메이션 없이 조각이 바로 그려진다(이 경로도 함께 확인)
+  Object.assign(dom.window, {
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+  });
+  rtl = await import("@testing-library/react");
+  ({ AllocationBarChart } = await import("@/components/charts/allocation-bar-chart"));
+  ({ CategoryPieChart } = await import("@/components/charts/category-pie-chart"));
+  ({ DividendBarChart } = await import("@/components/charts/dividend-bar-chart"));
+});
+
+beforeEach(() => {
+  rtl.cleanup();
+});
+
+const text = (id: string) => rtl.screen.getByTestId(id).textContent ?? "";
+const live = (container: HTMLElement) => container.querySelector('[aria-live="polite"]')?.textContent ?? "";
+
+/** 판을 화면의 (100, 50)에 놓고, 판 안의 비율 위치(x, y)로 포인터를 보낸다 */
+async function drawBars(element: React.ReactElement, areaId: string) {
+  const view = rtl.render(element);
+  const area = await rtl.screen.findByTestId(areaId);
+  const width = Number(area.getAttribute("width"));
+  const height = Number(area.getAttribute("height"));
+  assert.ok(width > 0 && height > 0, "그림 영역이 그려져야 한다");
+  area.getBoundingClientRect = () => ({ left: 100, top: 50, width, height }) as DOMRect;
+  const point = (type: "pointerDown" | "pointerMove" | "pointerLeave" | "pointerCancel", x: number, y: number, pointerType = "mouse") =>
+    rtl.fireEvent[type](area, { clientX: 100 + width * x, clientY: 50 + height * y, pointerType });
+  const box = rtl.screen.getByRole("application");
+  return { ...view, area, point, box, press: (key: string) => rtl.fireEvent.keyDown(box, { key }) };
+}
+
+test("배분 막대: 역할·이름이 있고 Tab 으로 포커스가 가며, 선택 전에도 줄 높이가 유지된다", async () => {
+  const { box } = await drawBars(<AllocationBarChart data={allocation} />, "allocation-pointer-area");
+  assert.equal(box.getAttribute("tabindex"), "0");
+  assert.match(box.getAttribute("aria-label") ?? "", /현재 vs 목표 비중: 주식 현재 55.5%, 목표 60.0%/);
+  assert.ok(box.getAttribute("aria-roledescription"));
+  assert.ok(rtl.screen.getByTestId("allocation-readout").className.includes("h-12"));
+  assert.match(text("allocation-readout"), /고르면 값이 보입니다/);
+  assert.equal(document.querySelectorAll('[data-testid="allocation-pointer-area-selected"]').length, 0);
+  // 떠다니는 recharts 툴팁은 없다
+  assert.equal(document.querySelectorAll(".recharts-tooltip-wrapper").length, 0);
+});
+
+test("배분 막대: 방향키·Home·End·Escape 로 옮기고 값·표시·알림이 나온다", async () => {
+  const { box, press, container } = await drawBars(<AllocationBarChart data={allocation} />, "allocation-pointer-area");
+  const marked = () => document.querySelectorAll('[data-testid="allocation-pointer-area-selected"]').length;
+
+  press("ArrowDown");
+  assert.match(text("allocation-readout"), /주식.*현재.*55\.5%.*목표.*60\.0%/);
+  assert.equal(marked(), 1);
+  assert.match(live(container), /^항목 주식, 현재 55\.5%, 목표 60\.0%/);
+  press("ArrowDown");
+  assert.match(text("allocation-readout"), /채권.*30\.0%.*30\.0%/);
+  press("End");
+  assert.match(text("allocation-readout"), /현금.*14\.5%.*10\.0%/);
+  press("ArrowDown");
+  assert.match(text("allocation-readout"), /현금/);
+  press("Home");
+  assert.match(text("allocation-readout"), /주식/);
+  press("Escape");
+  assert.equal(marked(), 0);
+  assert.match(text("allocation-readout"), /고르면 값이 보입니다/);
+  assert.equal(live(container), "선택 해제");
+
+  press("End");
+  rtl.act(() => box.focus());
+  rtl.act(() => box.blur());
+  assert.equal(marked(), 0);
+  assert.equal(live(container), "");
+});
+
+test("배분 막대: 마우스는 올리면 보이고 벗어나면 해제, 터치는 손을 떼도 남는다", async () => {
+  const { point, area } = await drawBars(<AllocationBarChart data={allocation} />, "allocation-pointer-area");
+  point("pointerMove", 0.5, 0.05);
+  assert.match(text("allocation-readout"), /주식/);
+  point("pointerMove", 0.5, 0.5);
+  assert.match(text("allocation-readout"), /채권/);
+  point("pointerMove", 0.5, 0.95);
+  assert.match(text("allocation-readout"), /현금/);
+  point("pointerLeave", 0.5, 0.95);
+  assert.match(text("allocation-readout"), /고르면 값이 보입니다/);
+
+  point("pointerDown", 0.5, 0.05, "touch");
+  point("pointerLeave", 0.5, 0.05, "touch");
+  assert.match(text("allocation-readout"), /주식/);
+  point("pointerCancel", 0.5, 0.05, "touch");
+  assert.match(text("allocation-readout"), /고르면 값이 보입니다/);
+
+  // 누르면 안쪽 <g tabindex=-1> 이 아니라 차트 상자가 포커스를 받는다
+  point("pointerDown", 0.5, 0.5);
+  assert.equal(rtl.fireEvent.mouseDown(area), false);
+  assert.equal(document.activeElement, rtl.screen.getByRole("application"));
+});
+
+test("배분 막대: 확대·축소돼 그려져도 같은 칸을 고른다", async () => {
+  for (const scale of [0.5, 2]) {
+    rtl.cleanup();
+    const { area, point } = await drawBars(<AllocationBarChart data={allocation} />, "allocation-pointer-area");
+    const w = Number(area.getAttribute("width")) * scale;
+    const h = Number(area.getAttribute("height")) * scale;
+    area.getBoundingClientRect = () => ({ left: 100, top: 50, width: w, height: h }) as DOMRect;
+    rtl.fireEvent.pointerMove(area, { clientX: 100 + w * 0.5, clientY: 50 + h * 0.95, pointerType: "mouse" });
+    assert.match(text("allocation-readout"), /현금/, `scale ${scale}`);
+    void point;
+  }
+});
+
+test("배당 막대: 값 표기는 기존 툴팁(원화)과 같고 가로로 옮긴다", async () => {
+  const { box, press, point, container } = await drawBars(<DividendBarChart data={dividend} />, "dividend-pointer-area");
+  assert.match(box.getAttribute("aria-label") ?? "", /월별 배당금 4개월/);
+  assert.ok(rtl.screen.getByTestId("dividend-readout").className.includes("h-12"));
+
+  press("ArrowRight");
+  assert.match(text("dividend-readout"), /1월.*12만원/);
+  assert.match(live(container), /^월 1월, 배당금 12만원/);
+  press("End");
+  assert.match(text("dividend-readout"), /4월.*5만원/);
+  press("ArrowLeft");
+  assert.match(text("dividend-readout"), /3월.*34만원/);
+  press("ArrowLeft");
+  assert.match(text("dividend-readout"), /2월.*0원/);
+
+  point("pointerMove", 0.9, 0.5);
+  assert.match(text("dividend-readout"), /4월/);
+  point("pointerMove", 0.01, 0.5);
+  assert.match(text("dividend-readout"), /1월/);
+  point("pointerLeave", 0, 0);
+  assert.match(text("dividend-readout"), /고르면 값이 보입니다/);
+  point("pointerDown", 0.4, 0.5, "touch");
+  point("pointerLeave", 0.4, 0.5, "touch");
+  assert.match(text("dividend-readout"), /2월/);
+});
+
+test("자산군 파이: 키보드·마우스·터치로 값을 읽고 선택 조각은 테두리로 구분된다", async () => {
+  const { container } = rtl.render(<CategoryPieChart data={pie} />);
+  const box = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.equal(document.querySelectorAll("path.recharts-sector").length, 3));
+  assert.equal(box.getAttribute("tabindex"), "0");
+  assert.match(box.getAttribute("aria-label") ?? "", /자산군별 비중: 주식 55\.5%/);
+  assert.ok(rtl.screen.getByTestId("category-readout").className.includes("h-12"));
+  assert.match(text("category-readout"), /고르면 값이 보입니다/);
+
+  const sectors = () => Array.from(document.querySelectorAll<SVGElement>("path.recharts-sector"));
+  assert.equal(sectors().length, 3);
+  const widths = () => sectors().map((s) => s.getAttribute("stroke-width"));
+  assert.deepEqual(widths(), ["2", "2", "2"]);
+
+  rtl.fireEvent.keyDown(box, { key: "ArrowRight" });
+  assert.match(text("category-readout"), /주식.*55\.5%.*555만원/);
+  assert.deepEqual(widths(), ["3", "2", "2"]);
+  assert.match(live(container), /^자산군 주식, 비중 55\.5%, 금액 555만원/);
+  rtl.fireEvent.keyDown(box, { key: "End" });
+  assert.match(text("category-readout"), /현금.*14\.5%.*145만원/);
+  assert.deepEqual(widths(), ["2", "2", "3"]);
+  rtl.fireEvent.keyDown(box, { key: "Escape" });
+  assert.deepEqual(widths(), ["2", "2", "2"]);
+
+  rtl.fireEvent.mouseEnter(sectors()[1]);
+  assert.match(text("category-readout"), /채권.*30\.0%.*300만원/);
+  rtl.fireEvent.mouseLeave(sectors()[1]);
+  assert.match(text("category-readout"), /고르면 값이 보입니다/);
+
+  rtl.fireEvent.touchStart(sectors()[2]);
+  assert.match(text("category-readout"), /현금/);
+  rtl.act(() => box.focus());
+  rtl.act(() => box.blur());
+  assert.match(text("category-readout"), /고르면 값이 보입니다/);
+});

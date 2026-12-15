@@ -388,28 +388,40 @@ for (const [label, respond] of rssFailures) {
   });
 }
 
-test("news: 응답이 없으면 3초 제한 시간으로 끊고 200 빈 목록", async (t) => {
+test("news: 응답이 없으면 3초 제한 시간 신호로 끊고 200 빈 목록", async (t) => {
   t.mock.method(console, "error", () => {});
   // 실제로 3초를 기다리지 않도록 제한 시간만 줄인다
   const realTimeout = AbortSignal.timeout.bind(AbortSignal);
   const timeout = t.mock.method(AbortSignal, "timeout", () => realTimeout(5));
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const endedBy: ("abort" | "safety")[] = [];
   stub(
     "google-news",
     "news.google.com/rss/search",
     (init) =>
       new Promise<Response>((_, reject) => {
-        const keepAlive = setTimeout(() => reject(new Error("제한 시간 신호가 없다")), 2000);
-        init?.signal?.addEventListener("abort", () => {
-          clearTimeout(keepAlive);
-          reject(init.signal!.reason);
+        const signal = init?.signal;
+        signals.push(signal);
+        // 안전장치: 테스트가 멈추지 않게만 한다. 이쪽으로 끝나면 아래 단언이 실패한다
+        const safety = setTimeout(() => {
+          endedBy.push("safety");
+          reject(new Error("중단 신호가 오지 않았다"));
+        }, 2000);
+        signal?.addEventListener("abort", () => {
+          clearTimeout(safety);
+          endedBy.push("abort");
+          reject(signal.reason);
         });
       })
   );
 
   const { status, body } = await getNews("timeout");
+  assert.deepEqual(endedBy, ["abort", "abort"]);
   assert.equal(status, 200);
   assert.deepEqual(body, { news: [], error: "조회 실패" });
   assert.deepEqual(timeout.mock.calls.map((c) => c.arguments[0]), [3000, 3000]);
+  // fetch 가 받은 것이 그 제한 시간 신호 자체여야 한다
+  signals.forEach((signal, i) => assert.equal(signal, timeout.mock.calls[i].result));
 });
 
 test("news: 첫 시도만 실패하면 재시도 결과를 돌려준다", async (t) => {
@@ -433,6 +445,26 @@ test("news: 계속 실패하면 같은 검색어의 마지막 성공 결과를 �
   stub("google-news", "news.google.com/rss/search", () => textResponse("no", { status: 500 }));
   assert.deepEqual(await getNews("stale"), first);
   assert.deepEqual((await getNews("stale-other")).body, { news: [], error: "조회 실패" });
+});
+
+test("news: 닫는 태그에 공백이 있는 '</rss >' 도 정상 RSS 다", async () => {
+  stub("google-news", "news.google.com/rss/search", () => textResponse(googleNewsRss.replace("</rss>", "</rss >\n")));
+
+  const { body } = await getNews("closing-space");
+  assert.equal(body.news.length, 2);
+  assert.equal(fetchCalls.length, 1);
+});
+
+test("news: 0건 성공도 마지막 성공이라, 이후 실패에 옛 기사를 되살리지 않는다", async (t) => {
+  t.mock.method(console, "error", () => {});
+  stub("google-news", "news.google.com/rss/search", () => textResponse(googleNewsRss));
+  assert.equal((await getNews("emptied")).body.news.length, 2);
+
+  stub("google-news", "news.google.com/rss/search", () => textResponse("<rss><channel></channel></rss>"));
+  assert.deepEqual((await getNews("emptied")).body, { news: [] });
+
+  stub("google-news", "news.google.com/rss/search", () => textResponse("no", { status: 500 }));
+  assert.deepEqual((await getNews("emptied")).body, { news: [] });
 });
 
 test("news: 마지막 성공 결과는 검색어 50개까지만 둔다", async (t) => {

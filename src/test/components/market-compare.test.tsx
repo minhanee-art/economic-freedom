@@ -13,6 +13,7 @@ let render: typeof import("@testing-library/react").render;
 let screen: typeof import("@testing-library/react").screen;
 let fireEvent: typeof import("@testing-library/react").fireEvent;
 let cleanup: typeof import("@testing-library/react").cleanup;
+let act: typeof import("@testing-library/react").act;
 let CompareClient: typeof import("@/app/dashboard/compare/compare-client").CompareClient;
 let MarketClient: typeof import("@/app/dashboard/market/market-client").MarketClient;
 
@@ -26,7 +27,7 @@ const ETFS = [
 
 before(async () => {
   setupDom();
-  ({ render, screen, fireEvent, cleanup } = await import("@testing-library/react"));
+  ({ render, screen, fireEvent, cleanup, act } = await import("@testing-library/react"));
   ({ CompareClient } = await import("@/app/dashboard/compare/compare-client"));
   ({ MarketClient } = await import("@/app/dashboard/market/market-client"));
 });
@@ -123,6 +124,52 @@ test("시장 현황: 뉴스 조회에 실패하면 '불러오지 못했습니다
   fireEvent.click(screen.getByRole("button", { name: "채권" }));
   assert.ok(await screen.findByText("뉴스를 찾을 수 없습니다."));
   assert.equal(screen.queryByText(/뉴스를 불러오지 못했습니다/), null);
+});
+
+/** 뉴스 요청을 붙잡아 두고 테스트가 원하는 순서로 응답한다 */
+function holdNewsRequests() {
+  const base = globalThis.fetch;
+  const pending: ((body: unknown) => Promise<void>)[] = [];
+  globalThis.fetch = ((url: string, init?: RequestInit) =>
+    url.startsWith("/api/market/news")
+      ? new Promise<Response>((resolve) => {
+          // json() 이 스트림을 읽지 않고 바로 풀리게 해, act 가 끝날 때 화면 반영까지 끝나 있게 한다
+          pending.push((body) => act(async () => resolve({ ok: true, json: async () => body } as Response)));
+        })
+      : base(url, init)) as typeof fetch;
+  return pending;
+}
+
+const article = (title: string) => ({ title, link: "https://news.example.com/x", source: "예시뉴스", date: "" });
+
+for (const [label, late] of [
+  ["실패", { news: [], error: "조회 실패" }],
+  ["성공", { news: [article("연금 기사")] }],
+] as const) {
+  test(`시장 현황: 늦게 도착한 이전 검색어의 ${label} 응답은 버린다`, async () => {
+    const pending = holdNewsRequests();
+    render(<MarketClient holdings={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "채권" }));
+    await pending[1]({ news: [article("채권 기사")] });
+    await pending[0](late);
+
+    assert.ok(screen.getByText("채권 기사"));
+    assert.ok(screen.queryByText("연금 기사") === null);
+    assert.ok(screen.queryByText(/뉴스를 불러오지 못했습니다/) === null);
+  });
+}
+
+test("시장 현황: 이전 검색어 응답이 먼저 와도 최신 요청이 끝날 때까지 불러오는 중이다", async () => {
+  const pending = holdNewsRequests();
+  render(<MarketClient holdings={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: "채권" }));
+  await pending[0]({ news: [article("연금 기사")] });
+
+  assert.ok(screen.queryByText("연금 기사") === null);
+  assert.ok(screen.queryByText("뉴스를 찾을 수 없습니다.") === null);
+
+  await pending[1]({ news: [article("채권 기사")] });
+  assert.ok(screen.getByText("채권 기사"));
 });
 
 const usdHolding = {

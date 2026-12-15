@@ -37,8 +37,8 @@ export async function GET(request: Request) {
   return NextResponse.json({ news: [], error: "조회 실패" });
 }
 
+// 0건도 성공이므로 기록한다 — 그러지 않으면 이후 장애 때 더 오래된 기사가 되살아난다.
 function remember(query: string, news: NewsItem[]) {
-  if (news.length === 0) return;
   lastNews.delete(query);
   lastNews.set(query, news);
   if (lastNews.size > LAST_NEWS_MAX) lastNews.delete(lastNews.keys().next().value!);
@@ -60,7 +60,7 @@ async function fetchGoogleNews(query: string): Promise<NewsItem[]> {
 
   const xml = await res.text();
   // 안내 HTML 이나 중간에 끊긴 본문을 '뉴스 0건' 성공으로 보지 않는다
-  if (!/<rss[\s>]/.test(xml) || !xml.includes("</rss>")) {
+  if (!/<rss[\s>]/.test(xml) || !/<\/rss\s*>/.test(xml)) {
     throw new Error("Google News RSS 형식이 아닌 응답");
   }
   const news: NewsItem[] = [];

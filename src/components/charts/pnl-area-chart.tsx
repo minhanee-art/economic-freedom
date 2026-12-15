@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import {
   AreaChart,
   Area,
@@ -35,9 +35,10 @@ function PointerArea({ times, onPick, onLeave }: { times: number[]; onPick: (ind
   if (!plot || !scale) return null;
 
   const pick = (event: PointerEvent<SVGRectElement>) => {
-    const svg = event.currentTarget.ownerSVGElement;
-    if (!svg) return;
-    const x = event.clientX - svg.getBoundingClientRect().left;
+    // 화면 좌표 → SVG 좌표. 판의 화면 크기와 비교해 확대·축소(CSS transform/zoom)를 되돌린다
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const x = plot.x + ((event.clientX - rect.left) / rect.width) * plot.width;
     const index = nearestIndex(times.map((t) => scale(t) ?? 0), x);
     if (index !== null) onPick(index);
   };
@@ -83,10 +84,24 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
     if (next === undefined) return;
     event.preventDefault();
     setSelected(next);
-    const p = next === null ? null : points[next];
+    const p = points[next ?? points.length - 1];
+    if (!p) return;
     setAnnouncement(
-      p ? `${p.date}, 누적 투입 ${formatKRW(p.invested)}, 평가금액 ${formatKRW(p.value)}, 차이 ${difference(p)}` : ""
+      `${next === null ? "선택 해제. " : ""}${p.date}, 누적 투입 ${formatKRW(p.invested)}, 평가금액 ${formatKRW(p.value)}, 차이 ${difference(p)}`
     );
+  };
+
+  // 누르면 recharts 가 tabindex="-1" 을 준 안쪽 <g> 가 포커스를 가져가므로, 차트가 직접 받는다
+  const onMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+  };
+
+  // 포커스가 차트 밖으로 나갈 때만 해제한다
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    setSelected(null);
+    setAnnouncement("");
   };
 
   return (
@@ -118,12 +133,10 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
         aria-roledescription="추이 차트"
         aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
         onKeyDown={onKeyDown}
-        onBlur={() => {
-          setSelected(null);
-          setAnnouncement("");
-        }}
+        onBlur={onBlur}
+        onMouseDown={onMouseDown}
         // touch-pan-y: 세로 스크롤은 브라우저에 맡기고 가로 끌기만 차트가 받는다
-        className="h-55 touch-pan-y select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className="h-55 touch-pan-y select-none **:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={points} accessibilityLayer={false} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
@@ -150,6 +163,7 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
               strokeDasharray="5 3"
               fill="none"
               dot={points.length === 1}
+              activeDot={false}
               isAnimationActive={!reduceMotion}
             />
             <Area
@@ -161,6 +175,7 @@ export function PnLAreaChart({ data }: { data: PnlPoint[] }) {
               fill="#533afd"
               fillOpacity={0.12}
               dot={points.length === 1}
+              activeDot={false}
               isAnimationActive={!reduceMotion}
             />
             {active && <ReferenceLine x={active.time} stroke="var(--ink-mute)" strokeDasharray="3 3" />}

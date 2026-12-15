@@ -252,7 +252,51 @@ export async function fetchDistributions(token: string, code: string): Promise<D
     .filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.date) && row.perShareAmount > 0);
 }
 
-export type DividendBatchItem = { holdingId: string; amount: number; date: string; memo: string };
+/**
+ * 미국 종목 배당 제안 한 건(GET /api/market/us-dividend). 금액은 원본 통화 Decimal 문자열이다.
+ * payDate 가 null 이면 출처에 지급일이 없다(지급일 미상) — 배당락일(exDate)로 대신 채우지 않는다.
+ * grossTotal = 주당 금액 × 보유 수량(서버가 decimal 로 계산해 통화 자릿수로 반올림한 세전 금액). 수량이 없으면 null.
+ */
+export type UsDividendSuggestion = {
+  source: "nasdaq" | "yahoo";
+  currency: string;
+  perShareAmount: string;
+  exDate: string;
+  payDate: string | null;
+  grossTotal: string | null;
+};
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DEC_TEXT = /^\d+(\.\d+)?$/;
+
+/**
+ * 미국 종목 배당 제안값을 불러온다. 저장하지 않는다 — 고른 값으로 입력 칸만 채우는 데 쓴다.
+ * 출처가 모두 실패하면 빈 배열이 온다. 계좌와 무관한 조회라 계좌 헤더를 보내지 않는다.
+ * 수량·통화는 이 앱의 서버에만 보내 합계 계산에 쓰고, 외부 출처로는 심볼만 나간다.
+ */
+export async function fetchUsDividendSuggestions(
+  token: string,
+  input: { symbol: string; currency: string; minorUnit: number; quantity: string | null }
+): Promise<UsDividendSuggestion[]> {
+  const params = [`symbol=${encodeURIComponent(input.symbol)}`, `currency=${encodeURIComponent(input.currency)}`, `minorUnit=${input.minorUnit}`];
+  if (input.quantity) params.push(`quantity=${encodeURIComponent(input.quantity)}`);
+  const data = await apiRequest<{ suggestions?: Array<Record<string, unknown>> }>(`/api/market/us-dividend?${params.join("&")}`, {
+    token,
+    fallbackError: "배당 이력을 불러오지 못했습니다.",
+  });
+  return (Array.isArray(data.suggestions) ? data.suggestions : []).flatMap((row) => {
+    const source = row.source === "nasdaq" || row.source === "yahoo" ? row.source : null;
+    const exDate = typeof row.exDate === "string" && ISO_DAY.test(row.exDate) ? row.exDate : null;
+    const perShareAmount = typeof row.perShareAmount === "string" && DEC_TEXT.test(row.perShareAmount) ? row.perShareAmount : null;
+    const currency = typeof row.currency === "string" ? row.currency : "";
+    if (!source || !exDate || !perShareAmount || !currency) return [];
+    const payDate = typeof row.payDate === "string" && ISO_DAY.test(row.payDate) ? row.payDate : null;
+    const grossTotal = typeof row.grossTotal === "string" && DEC_TEXT.test(row.grossTotal) ? row.grossTotal : null;
+    return [{ source, currency, perShareAmount, exDate, payDate, grossTotal }];
+  });
+}
+
+export type DividendBatchItem ={ holdingId: string; amount: number; date: string; memo: string };
 
 /** 여러 배당 기록을 한 번에 저장한다(POST /api/dividends/batch). 같은 종목·날짜는 덮어쓴다. */
 export async function saveDividendBatch(

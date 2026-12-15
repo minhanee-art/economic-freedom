@@ -1,14 +1,15 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, View, type TextInput } from "react-native";
+import { AccessibilityInfo, StyleSheet, View, type ScrollView, type TextInput } from "react-native";
 import { Text } from "@/components/AppText";
 import { ApiError } from "@/api/client";
-import { createDividend, createDividendBreakdown, deleteDividend, listDividends } from "@/api/records";
+import { createDividend, createDividendBreakdown, deleteDividend, listDividends, type UsDividendSuggestion } from "@/api/records";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { Card, Rows } from "@/components/Card";
 import { ChoiceGroup } from "@/components/Choice";
 import { DividendAutoFetch } from "@/components/DividendAutoFetch";
+import { UsDividendSuggest } from "@/components/UsDividendSuggest";
 import { DateField, TextField } from "@/components/Field";
 import { FxRateField, loadedFxMatches, type FxLoadedFor, type FxSource } from "@/components/FxRateField";
 import { EmojiLine, EmojiList } from "@/components/InfoTip";
@@ -22,6 +23,7 @@ import type { DividendRecord } from "@/types";
 import { confirmDestructive } from "@/utils/confirm";
 import { formatKRWFull } from "@/utils/format";
 import { baseCurrencyOf, findCurrency, formatFxRate, formatMoney, holdingCurrency, isForeignHolding } from "@/utils/money";
+import { dateAfterSave, errorsAfterHoldingChange, isFillStale, markUserEdited, newSuggestFill, receiptDateError, resetFilledFields, scrollAfterFill, type SuggestFill } from "@/utils/dividend-suggest";
 import { decimalInputError, FX_RATE_DECIMALS, parseDecimalInput, RequestKeyTracker, parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
 type Errors = { holding?: string; amount?: string; gross?: string; net?: string; date?: string; fxRate?: string; received?: string };
@@ -69,6 +71,22 @@ export default function RecordDividendScreen() {
   const [recordsError, setRecordsError] = useState("");
   const submitLock = useRef(false);
   const dateRef = useRef<TextInput>(null);
+  const scrollRef = useRef<ScrollView>(null);
+  // 제안 카드의 채움 안내 — 채운 뒤 이 안내가 화면 위쪽에 오게 스크롤한다(그 아래로 세전 칸·수령일 칸이 이어진다)
+  const appliedRef = useRef<View>(null);
+
+  // 배당 제안으로 채운 값 — 종목·계좌가 바뀌면 다른 보유의 값이 되므로 지운다(사용자가 고친 칸은 둔다: 기존 화면도 종목을 바꿀 때
+  // 사용자가 적은 금액·날짜는 두고 환율만 지운다). 렌더 중 조정(이전 값과 비교)이라 effect 를 쓰지 않는다.
+  const [fill, setFill] = useState<SuggestFill | null>(null);
+  if (fill && isFillStale(fill, holdingId, selectedAccountId)) {
+    const next = resetFilledFields(fill, { gross, date }, todayString());
+    setFill(null);
+    if (next.gross !== gross) setGross(next.gross);
+    if (next.date !== date) {
+      setDate(next.date);
+      if (fxSource === "naver_daily") setFx("", "user", null);
+    }
+  }
 
   const holdings = useMemo(() => summary?.holdings ?? [], [summary]);
   const holding = holdings.find((item) => item.id === holdingId) ?? null;
@@ -155,7 +173,8 @@ export default function RecordDividendScreen() {
     }
     const kErr = k ? decimalInputError("원화 입금액", k, 0) : null;
     if (kErr) found.received = kErr;
-    const dateError = validateDate(date);
+    // 빈 수령일은 빈 값 문구, 형식 오류 문구는 형식이 틀렸을 때만
+    const dateError = receiptDateError(date, validateDate);
     if (dateError) found.date = dateError;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -178,6 +197,9 @@ export default function RecordDividendScreen() {
       await createDividendBreakdown(session.token, selectedAccountId, { ...inputs, addRequestKey: addKey({ kind: "breakdown", ...inputs }) });
       const shown = n?.ok ? `세후 ${formatMoney(n.value, currencyCode, summary?.currencies, base)}` : g?.ok ? `세전 ${formatMoney(g.value, currencyCode, summary?.currencies, base)}` : "";
       setDone(`${holding.name} 배당 수령 ${shown}을 기록했습니다.`);
+      // 제안이 채운 뒤 손대지 않은 수령일은 오늘로(다음 종목에 이전 지급일이 남지 않게), 직접 넣은 날짜는 그대로 — dateAfterSave
+      setDate(dateAfterSave(fill, date, todayString()));
+      setFill(null);
       setGross("");
       setNet("");
       setFxRate("");
@@ -212,7 +234,8 @@ export default function RecordDividendScreen() {
     const found: Errors = {};
     if (!holding) found.holding = "배당을 받은 종목을 골라주세요.";
     if (won === null) found.amount = amount ? "금액은 1원 이상의 정수로 입력해주세요." : "수령 금액을 입력해주세요.";
-    const dateError = validateDate(date);
+    // 빈 수령일은 빈 값 문구, 형식 오류 문구는 형식이 틀렸을 때만
+    const dateError = receiptDateError(date, validateDate);
     if (dateError) found.date = dateError;
     setErrors(found);
     if (Object.keys(found).length > 0 || !holding || won === null) return;
@@ -290,6 +313,39 @@ export default function RecordDividendScreen() {
     return parts.filter(Boolean).join(" · ");
   }
 
+  // 미국 종목 배당 제안: 세전 배당금과 수령일(지급일)만 채운다. 세후·환율·입금액은 건드리지 않고, 저장하지 않는다.
+  // 지급일을 모르면(Yahoo) 수령일을 비운다 — 배당락일을 지급일로 쓰지 않는다(비운 채로는 저장이 막힌다).
+  const applySuggestion = (row: UsDividendSuggestion & { grossTotal: string }) => {
+    setDone("");
+    setGross(row.grossTotal);
+    clearError("gross");
+    clearError("net");
+    const nextDate = row.payDate ?? "";
+    if (nextDate !== date) clearLoadedFx();
+    setDate(nextDate);
+    clearError("date");
+    if (holding) setFill(newSuggestFill(holding.id, selectedAccountId));
+    // 채운 칸은 긴 제안 목록 아래(화면 밖)에 있다 — 채움 안내가 화면 위쪽에 오게 스크롤한다(그 아래 세전 칸, 지급일 미상이면
+    // 수령일 칸까지 함께 보인다). 위치는 채운 뒤 그려진 다음 프레임에 measureLayout(ScrollView 내용 기준)으로 그 자리에서 잰다 —
+    // 미리 저장한 onLayout 값은 목록이 열려 칸이 밀려도 갱신되지 않을 수 있다. 모션 줄이기면 애니메이션 없이.
+    // 입력 칸 포커스는 옮기지 않는다: 세전·수령일 칸에 포커스를 주면 소프트 키보드가 올라와 화면 아래 절반(채운 칸 아래 수령일 칸
+    // 포함)을 가리고, 사용자는 값을 확인만 하고 저장할 수도 있다. 채움 안내는 라이브 영역(iOS 는 직접 낭독)이 읽는다.
+    void scrollAfterFill({
+      nextFrame: () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      measureY: () =>
+        new Promise<number | null>((resolve) => {
+          const target = appliedRef.current;
+          // getInnerViewRef: 네이티브(ScrollView.js)와 react-native-web 모두 있는 메서드지만 .d.ts 에 빠져 있다.
+          // (d.ts 가 권하는 innerViewRef prop 은 react-native-web 이 지원하지 않는다.)
+          const inner = (scrollRef.current as (ScrollView & { getInnerViewRef?: () => View | null }) | null)?.getInnerViewRef?.();
+          if (!target || !inner) return resolve(null);
+          target.measureLayout(inner, (_x, y) => resolve(y), () => resolve(null));
+        }),
+      reduceMotion: () => AccessibilityInfo.isReduceMotionEnabled().catch(() => false),
+      scrollTo: (y, animated) => scrollRef.current?.scrollTo({ y, animated }),
+    });
+  };
+
   const handleAutoSaved = async (message: string) => {
     setError("");
     setDone(message);
@@ -298,7 +354,7 @@ export default function RecordDividendScreen() {
   };
 
   return (
-    <AppShell refreshing={isLoading} onRefresh={refresh}>
+    <AppShell refreshing={isLoading} onRefresh={refresh} scrollRef={scrollRef}>
       <EmojiList>
         <EmojiLine emoji="💸" size="sm">이미 받은 배당을 기록합니다.</EmojiLine>
         <EmojiLine emoji="🔎" size="sm">ETF는 종목을 고르면 분배금 조회 가능</EmojiLine>
@@ -318,7 +374,9 @@ export default function RecordDividendScreen() {
             clearLoadedFx((next ? holdingCurrency(next, base) : base) !== currencyCode);
           }
           setHoldingId(id);
-          clearError("holding");
+          // 이전 종목에서 난 수령일 오류는 새 종목에 맞지 않는다 — 종목이 바뀌면 지운다
+          if (id !== holdingId) setErrors((prev) => errorsAfterHoldingChange(prev));
+          else clearError("holding");
         }}
         error={errors.holding}
       />
@@ -326,8 +384,23 @@ export default function RecordDividendScreen() {
       {noHoldings ? null : (
         <>
           {foreignBlocked ? <Notice tone="caution">해외 종목 입력이 아직 열리지 않았습니다. 이 종목의 배당은 웹이나 다음 앱 버전에서 기록할 수 있습니다.</Notice> : null}
-          {/* 분배금 자동 조회는 국내 ETF 전용(원화)이라 해외 종목에서는 보이지 않는다 */}
-          {foreign ? null : (
+          {/* 분배금 자동 조회는 국내 ETF 전용(원화)이라 해외 종목에서는 보이지 않는다. 미국 종목(USD)은 배당 제안(칸 채우기만)을 쓴다. */}
+          {foreign ? (
+            holding && breakdownMode && !foreignBlocked && currencyCode === "USD" && currencyInfo ? (
+              <UsDividendSuggest
+                holding={holding}
+                token={session?.token ?? null}
+                currencyCode={currencyCode}
+                minorUnit={currencyInfo.minorUnit}
+                currencies={summary?.currencies}
+                base={base}
+                disabled={isSubmitting || deletingId !== null}
+                onApply={applySuggestion}
+                onAuthError={handleAuthErrors}
+                appliedRef={appliedRef}
+              />
+            ) : null
+          ) : (
           <DividendAutoFetch
             holding={holding}
             token={session?.token ?? null}
@@ -348,7 +421,7 @@ export default function RecordDividendScreen() {
                 keyboardType={currencyInfo?.minorUnit ? "decimal-pad" : "number-pad"}
                 placeholder="선택"
                 value={gross}
-                onChangeText={(t) => { setGross(t); clearError("gross"); clearError("net"); }}
+                onChangeText={(t) => { setGross(t); setFill((f) => markUserEdited(f, "gross")); clearError("gross"); clearError("net"); }}
                 error={errors.gross}
               />
               <TextField
@@ -400,6 +473,7 @@ export default function RecordDividendScreen() {
             onChange={(next) => {
               if (next !== date) clearLoadedFx();
               setDate(next);
+              setFill((f) => markUserEdited(f, "date"));
               clearError("date");
             }}
             error={errors.date}

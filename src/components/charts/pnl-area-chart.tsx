@@ -55,15 +55,22 @@ function describe(p: PnlPoint): string {
   );
 }
 
-/** 범례: 색 말고도 선 모양(점선 계단 / 실선 + 점)으로 구별한다 */
-function PnlLegend() {
+/**
+ * 범례: 색 말고도 선 모양(점선 계단 / 실선 + 점)으로 구별한다.
+ * investedLine = false: 누적 투입 값이 한 점뿐(매수 기록 없이 보유를 직접 입력한 계좌 — 오늘 원가만)이라 선 대신 점.
+ */
+function PnlLegend({ investedLine }: { investedLine: boolean }) {
   return (
     <ul className="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-ink-mute">
       <li className="flex items-center gap-1.5">
         <svg width="22" height="10" aria-hidden="true">
-          <path d="M1 8 H10 V2 H21" fill="none" stroke={CHART_MUTED} strokeWidth="2" strokeDasharray="4 2" />
+          {investedLine ? (
+            <path d="M1 8 H10 V2 H21" fill="none" stroke={CHART_MUTED} strokeWidth="2" strokeDasharray="4 2" />
+          ) : (
+            <circle cx="11" cy="5" r="3" fill={CHART_MUTED} stroke="var(--surface)" strokeWidth="1" />
+          )}
         </svg>
-        누적 투입(매수 기록)
+        {investedLine ? "누적 투입(매수 기록)" : "누적 투입(매수 기록 없음 · 오늘 원가만)"}
       </li>
       <li className="flex items-center gap-1.5">
         <svg width="22" height="10" aria-hidden="true" className={VALUE_COLOR_CLASS}>
@@ -114,7 +121,16 @@ function PointerArea({ times, onPick, onLeave }: { times: number[]; onPick: (ind
 }
 
 /** data 는 날짜순, 날짜당 한 점(sliceRange 의 결과) */
-export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; animate?: boolean }) {
+/** omittedToday: 환율이 없어 그리지 않은 오늘 날짜(낭독 요약에만 쓴다) */
+export function PnLAreaChart({
+  data,
+  animate = true,
+  omittedToday,
+}: {
+  data: PnlPoint[];
+  animate?: boolean;
+  omittedToday?: string;
+}) {
   const reduceMotion = usePrefersReducedMotion();
   const animated = animate && !reduceMotion;
   // 마우스로 누른 뒤의 포커스는 테두리를 숨기고, 키를 누르면 다시 보인다(:focus-visible 은 스크립트 포커스에 첫 클릭부터 켜질 수 있다)
@@ -135,6 +151,8 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
   // 촘촘한 기록(매일 스냅샷)은 점을 작게 해 선을 가리지 않는다
   const dotRadius = points.filter((p) => p.value !== null).length > 60 ? 2 : 3;
   const shownDiff = shown ? difference(shown) : null;
+  // 누적 투입 값이 한 점뿐이면 선이 그려지지 않으므로 점으로 보인다
+  const investedLine = points.filter((p) => p.invested !== null).length >= 2;
   const shownCost = shown ? separateCost(shown) : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -194,7 +212,7 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
       <div
         role="application"
         tabIndex={0}
-        aria-label={pnlTrendSummary(data)}
+        aria-label={pnlTrendSummary(data, omittedToday)}
         aria-roledescription="추이 차트"
         aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
         data-animated={animated}
@@ -232,7 +250,23 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
               strokeWidth={2}
               strokeDasharray="5 3"
               fill="none"
-              dot={false}
+              dot={
+                investedLine
+                  ? false
+                  : (props) =>
+                      props.payload?.invested != null && props.cx != null && props.cy != null ? (
+                        <circle
+                          key={`invested-dot-${props.index}`}
+                          data-testid="pnl-invested-dot"
+                          cx={props.cx}
+                          cy={props.cy}
+                          r={4}
+                          fill={CHART_MUTED}
+                          stroke="var(--surface)"
+                          strokeWidth={1}
+                        />
+                      ) : null
+              }
               activeDot={false}
               isAnimationActive={animated}
             />
@@ -280,7 +314,7 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <PnlLegend />
+      <PnlLegend investedLine={investedLine} />
     </div>
   );
 }

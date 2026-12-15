@@ -54,16 +54,17 @@ const DAY = 86_400_000;
  * - invested: 매수 기록(total_spent) 누적. 매수한 날에만 오른다(계단).
  * - value·cost: 그날의 평가 스냅샷과 그때 저장한 원가. 환율이 빠진 스냅샷(fxMissing)은 실제보다 낮은 값이라 쓰지 않는다.
  * - 오늘: current(화면에 표시된 총 투입금액·현재 평가금액)를 그대로 쓴다. 오늘 스냅샷이 있어도 current 가 이긴다.
+ *   원가가 0 이어도(원가 없는 보유) 그린다. current 가 null 이면 — 환율이 없어 합계에서 빠진 외화 보유가 있어
+ *   오늘 값이 실제보다 낮을 때(fxMissing 스냅샷과 같은 이유) — 오늘 점을 넣지 않고 마지막 기록일에서 끝낸다.
+ * - 매수 기록이 없어도(보유 직접 입력) 스냅샷과 오늘 점은 그린다. 이때 누적 투입은 오늘 점에만 있다.
  * today 는 한국 날짜(todayKstDateKey) — sliceRange 에도 같은 값을 준다.
  */
 export function buildChartData(
   records: PurchaseRecord[],
   snapshots: ValueRecord[],
-  current: { invested: number; value: number },
+  current: { invested: number; value: number } | null,
   today: string
 ): PnlPoint[] {
-  if (records.length === 0) return [];
-
   // 같은 날 여러 건이면 그날의 마지막 누적값. 미래 날짜는 입력에서 막지만, 남아 있어도 오늘 뒤에 놓지 않는다.
   // 외화 기록은 원화 total_spent 가 없어(null) 더하지 않는다 — 오늘 점(current)에만 환산해 들어간다.
   const investedByDate = new Map<string, number>();
@@ -87,7 +88,7 @@ export function buildChartData(
       : { date, invested, value: snapshot.value };
   });
 
-  if (current.invested <= 0) return points;
+  if (current === null) return points;
   return [...points, { date: today, invested: current.invested, value: current.value, cost: current.invested }];
 }
 

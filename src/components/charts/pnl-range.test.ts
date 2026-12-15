@@ -91,7 +91,19 @@ test("sliceRange: 같은 날짜는 마지막 점 하나", () => {
 test("buildChartData: 스냅샷이 없으면 과거는 누적 투입만, 평가금액은 오늘 한 점", () => {
   const data = buildChartData(buys(["2026-02-01", 200], ["2026-01-01", 100]), [], current, TODAY);
   assert.deepEqual(data, [past("2026-01-01", 100), past("2026-02-01", 300), now]);
-  assert.deepEqual(buildChartData([], [snap("2026-01-01", 10, 10)], current, TODAY), []);
+});
+
+test("buildChartData: 매수 기록이 없어도(보유 직접 입력) 스냅샷과 오늘 점을 그린다 — 누적 투입은 오늘 원가만", () => {
+  const data = buildChartData([], [snap("2026-10-01", 120, 100), snap("2026-11-01", 130, 100)], { invested: 100, value: 150 }, TODAY);
+  assert.deepEqual(data, [
+    rec("2026-10-01", null, 120, 100),
+    rec("2026-11-01", null, 130, 100),
+    { date: TODAY, invested: 100, value: 150, cost: 100 },
+  ]);
+  // 기록일의 차이는 그날 스냅샷 원가 기준이라 누적 투입이 없어도 계산된다
+  assert.deepEqual(pointDifference(data[0]), { base: 100, diff: 20, pct: 20 });
+  // 매수 기록도 스냅샷도 없으면 오늘 한 점뿐(카드는 점 2개 미만이라 보이지 않는다)
+  assert.deepEqual(buildChartData([], [], current, TODAY), [now]);
 });
 
 test("buildChartData: 드문 스냅샷 — 매수일과 기록일을 합쳐 날짜순, 누적 투입은 계단으로 이어진다", () => {
@@ -163,8 +175,18 @@ test("buildChartData: 미래 날짜 기록·스냅샷은 오늘 뒤에 놓지 �
   assert.deepEqual(data, [past("2026-12-01", 100), past("2026-12-03", 100), now]);
 });
 
-test("buildChartData: 원가 합계가 0 이하면 오늘 점을 붙이지 않는다", () => {
-  assert.deepEqual(buildChartData(buys(["2026-12-01", 100]), [], { invested: 0, value: 0 }, TODAY), [past("2026-12-01", 100)]);
+test("buildChartData: 오늘 원가가 0 이어도 값이 있으면 오늘 점을 그린다(원가 없는 보유)", () => {
+  const data = buildChartData(buys(["2026-12-01", 100]), [], { invested: 0, value: 50 }, TODAY);
+  assert.deepEqual(data, [past("2026-12-01", 100), { date: TODAY, invested: 0, value: 50, cost: 0 }]);
+  assert.deepEqual(pointDifference(data[1]), { base: 0, diff: 50, pct: null });
+});
+
+test("buildChartData: 오늘 값을 알 수 없으면(current = null, 환율 누락) 오늘 점을 0 으로 그리지 않고 마지막 기록일에서 끝난다", () => {
+  const data = buildChartData(buys(["2026-10-01", 100]), [snap("2026-11-01", 120, 100), snap("2026-12-01", 130, 100)], null, TODAY);
+  assert.deepEqual(data, [past("2026-10-01", 100), rec("2026-11-01", 100, 120, 100), rec("2026-12-01", 100, 130, 100)]);
+  assert.ok(data.every((p) => p.value !== 0), "0 으로 떨어지는 점이 없다");
+  // 오늘 스냅샷이 있어도 쓰지 않는다(오늘 값은 current 만 쓴다)
+  assert.equal(buildChartData(buys(["2026-10-01", 100]), [snap(TODAY, 999, 999)], null, TODAY).at(-1)?.date, "2026-10-01");
 });
 
 test("buildChartData → sliceRange: 기간을 잘라도 오늘 점은 화면의 현재 값", () => {

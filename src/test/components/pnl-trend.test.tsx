@@ -49,6 +49,16 @@ beforeEach(() => {
   rtl.cleanup();
 });
 
+/** PnLClient 는 오늘(한국 날짜)을 시계에서 읽는다 — 테스트가 어느 날 돌아도 TODAY 정오(KST)로 고정한다 */
+async function atToday(run: () => Promise<void>) {
+  mock.timers.enable({ apis: ["Date"], now: Date.parse(`${TODAY}T03:00:00Z`) });
+  try {
+    await run();
+  } finally {
+    mock.timers.reset();
+  }
+}
+
 const readout = () => rtl.screen.getByTestId("pnl-readout").textContent ?? "";
 const crosshair = () => document.querySelectorAll(".recharts-reference-line").length;
 
@@ -339,40 +349,42 @@ test("PnlTrendCard: 기간을 자르면 평가금액 선은 왼쪽 경계에서 
 });
 
 test("PnLClient: 스냅샷을 그리고, 마지막 점은 위 카드의 총 투입금액·현재 평가금액과 같다", async () => {
-  rtl.render(
-    <PnLClient
-      holdings={[{ id: "h1", code: "360750", name: "ETF", category: "주식", shares: 1, current_price: 3_300_000 } as Holding]}
-      costBases={[{ holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis]}
-      purchaseRecords={[
-        { date: "2026-01-02", total_spent: 1_000_000 },
-        { date: "2026-11-02", total_spent: 2_000_000 },
-      ] as PurchaseRecord[]}
-      valueSnapshots={[
-        { date: "2026-09-17", value: 1_100_000, cost: 1_000_000, fxMissing: false },
-        { date: "2026-10-01", value: 500_000, cost: 1_000_000, fxMissing: true },
-        // 매도 뒤: 스냅샷 원가(220만원)가 매수 누적(300만원)보다 작다
-        { date: "2026-12-01", value: 2_500_000, cost: 2_200_000, fxMissing: false },
-        { date: TODAY, value: 9_999_999, cost: 9_999_999, fxMissing: false },
-      ]}
-      totalDividend={0}
-    />
-  );
-  const chart = await rtl.screen.findByRole("application");
-  const live = () => document.querySelector('[aria-live="polite"]')?.textContent ?? "";
-  assert.match(chart.getAttribute("aria-label") ?? "", /기록한 3일의 값.*누적 투입 300만원, 평가금액 330만원/);
-  // 오늘: 화면 카드와 같은 값, 원가 = 누적 투입이라 원가를 따로 보이지 않는다
-  assert.match(readout(), new RegExp(`${TODAY}.*300만원.*330만원.*차이▲ \\+30만원 \\(\\+10\\.00%\\)`));
-  rtl.fireEvent.keyDown(chart, { key: "Home" });
-  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
-  assert.match(readout(), /2026-09-17.*100만원.*110만원.*차이▲ \+10만원/);
-  assert.doesNotMatch(readout(), /원가/);
-  assert.doesNotMatch(live(), /원가/);
-  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
-  assert.match(readout(), /2026-11-02.*300만원.*기록 없음.*차이—/);
-  // 매도 뒤 기록일: 차이는 그날 원가(220만원) 기준이고, 그 원가를 라벨에 따로 보인다
-  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
-  assert.match(readout(), /2026-12-01.*누적 투입300만원.*평가금액250만원.*차이 · 원가 220만원▲ \+30만원 \(\+13\.64%\)/);
-  assert.equal(live(), "2026-12-01, 누적 투입 300만원, 평가금액 250만원, 그날 원가 220만원, 차이 ▲ +30만원 (+13.64%)");
+  await atToday(async () => {
+    rtl.render(
+      <PnLClient
+        holdings={[{ id: "h1", code: "360750", name: "ETF", category: "주식", shares: 1, current_price: 3_300_000 } as Holding]}
+        costBases={[{ holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis]}
+        purchaseRecords={[
+          { date: "2026-01-02", total_spent: 1_000_000 },
+          { date: "2026-11-02", total_spent: 2_000_000 },
+        ] as PurchaseRecord[]}
+        valueSnapshots={[
+          { date: "2026-09-17", value: 1_100_000, cost: 1_000_000, fxMissing: false },
+          { date: "2026-10-01", value: 500_000, cost: 1_000_000, fxMissing: true },
+          // 매도 뒤: 스냅샷 원가(220만원)가 매수 누적(300만원)보다 작다
+          { date: "2026-12-01", value: 2_500_000, cost: 2_200_000, fxMissing: false },
+          { date: TODAY, value: 9_999_999, cost: 9_999_999, fxMissing: false },
+        ]}
+        totalDividend={0}
+      />
+    );
+    const chart = await rtl.screen.findByRole("application");
+    const live = () => document.querySelector('[aria-live="polite"]')?.textContent ?? "";
+    assert.match(chart.getAttribute("aria-label") ?? "", /기록한 3일의 값.*누적 투입 300만원, 평가금액 330만원/);
+    // 오늘: 화면 카드와 같은 값, 원가 = 누적 투입이라 원가를 따로 보이지 않는다
+    assert.match(readout(), new RegExp(`${TODAY}.*300만원.*330만원.*차이▲ \\+30만원 \\(\\+10\\.00%\\)`));
+    rtl.fireEvent.keyDown(chart, { key: "Home" });
+    rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+    assert.match(readout(), /2026-09-17.*100만원.*110만원.*차이▲ \+10만원/);
+    assert.doesNotMatch(readout(), /원가/);
+    assert.doesNotMatch(live(), /원가/);
+    rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+    assert.match(readout(), /2026-11-02.*300만원.*기록 없음.*차이—/);
+    // 매도 뒤 기록일: 차이는 그날 원가(220만원) 기준이고, 그 원가를 라벨에 따로 보인다
+    rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+    assert.match(readout(), /2026-12-01.*누적 투입300만원.*평가금액250만원.*차이 · 원가 220만원▲ \+30만원 \(\+13\.64%\)/);
+    assert.equal(live(), "2026-12-01, 누적 투입 300만원, 평가금액 250만원, 그날 원가 220만원, 차이 ▲ +30만원 (+13.64%)");
+  });
 });
 
 test("PnLAreaChart: 평가금액 색을 쓰는 곳(선·면·점·크로스헤어 점·범례)은 모두 같은 색 클래스를 따른다", async () => {
@@ -401,4 +413,91 @@ test("PnLAreaChart: 평가금액 색을 쓰는 곳(선·면·점·크로스헤�
   }
   // 차트 안 어디에도 브랜드 색 hex 를 직접 쓰지 않는다(다크에서 혼자 어두운 색이 남지 않게)
   assert.equal(document.querySelectorAll('[stroke="#533afd"], [fill="#533afd"]').length, 0);
+});
+
+// ── 오늘 값을 알 수 없을 때(환율 누락) · 매수 기록이 없을 때 ─────────────────────────
+
+const usd = (over: Record<string, unknown> = {}) => ({
+  currency_code: "USD", shares_dec: "1", current_price_original: "100", avg_price_original: "90", market_value_original: "100",
+  total_cost_original: "90", market_value_krw: null, cost_krw: null, price_pnl_krw: null, fx_pnl_krw: null, fee_other_krw: null,
+  cost_at_trade_fx_krw: null, cost_krw_basis: "settled", fx_rate: null, fx_status: "unavailable", fx_as_of: null,
+  fx_is_stale: false, valuation_included: false, ...over,
+});
+const krwHolding = { id: "h1", code: "360750", name: "ETF", category: "주식", shares: 1, current_price: 3_300_000 } as Holding;
+const usdHolding = { id: "h2", code: "AAPL", name: "애플", category: "주식", shares: 1, current_price: 0, valuation: usd() } as unknown as Holding;
+const twoSnapshots = [
+  { date: "2026-11-01", value: 2_200_000, cost: 2_000_000, fxMissing: false },
+  { date: "2026-12-01", value: 2_600_000, cost: 2_000_000, fxMissing: false },
+];
+
+test("PnLClient: 외화 보유가 전부 환율 없음이면 오늘 점을 0 으로 그리지 않고, 설명·요약이 마지막 날이 오늘이 아님을 알린다", async () => {
+  await atToday(async () => {
+    rtl.render(
+      <PnLClient
+        holdings={[usdHolding]}
+        costBases={[{ holding_id: "h2", total_cost: 0, total_shares: 1 } as CostBasis]}
+        purchaseRecords={[{ date: "2026-10-01", total_spent: 2_000_000 }] as PurchaseRecord[]}
+        valueSnapshots={twoSnapshots}
+        totalDividend={0}
+        valuationNotice={{ excludedHoldingCount: 1, dividendIncomplete: false }}
+      />
+    );
+    const chart = await rtl.screen.findByRole("application");
+    const label = chart.getAttribute("aria-label") ?? "";
+    assert.match(label, /2026-12-01까지/);
+    assert.match(label, /오늘\(2026-12-15\) 값은 환율이 없는 외화 보유가 있어 그리지 않았습니다/);
+    assert.doesNotMatch(label, /평가금액 0원/);
+    // 고정 줄의 기본은 마지막 기록일
+    assert.match(readout(), /2026-12-01.*260만원/);
+    assert.doesNotMatch(readout(), new RegExp(TODAY));
+    // 차트 설명(InfoTip)을 열면 오늘 값을 그리지 않았다는 문장이 있다(같은 내용인 카드 위 제외 안내와는 다른 말: 차트가 어디서 끝나는지)
+    rtl.fireEvent.click(rtl.screen.getByRole("button", { name: "추이 차트 설명" }));
+    const tip = rtl.screen.getByText(/오늘 값을 그리지 않았고, 차트는 마지막 기록일에서 끝납니다/);
+    assert.doesNotMatch(tip.textContent ?? "", /마지막 점은 지금의 총 투입금액/);
+  });
+});
+
+test("PnLClient: 일부 보유만 환율이 없어도(부분 합계) 오늘 점을 그리지 않는다 — fx_missing 스냅샷을 빼는 것과 같은 기준", async () => {
+  await atToday(async () => {
+    rtl.render(
+      <PnLClient
+        holdings={[krwHolding, usdHolding]}
+        costBases={[
+          { holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis,
+          { holding_id: "h2", total_cost: 0, total_shares: 1 } as CostBasis,
+        ]}
+        purchaseRecords={[{ date: "2026-10-01", total_spent: 2_000_000 }] as PurchaseRecord[]}
+        valueSnapshots={twoSnapshots}
+        totalDividend={0}
+        valuationNotice={{ excludedHoldingCount: 1, dividendIncomplete: false }}
+      />
+    );
+    // 위 카드는 부분 합계라고 이미 알린다
+    assert.ok(rtl.screen.getByTestId("pnl-partial"));
+    const chart = await rtl.screen.findByRole("application");
+    assert.match(chart.getAttribute("aria-label") ?? "", /2026-12-01까지.*오늘\(2026-12-15\) 값은 환율이 없는/);
+    assert.match(readout(), /2026-12-01/);
+  });
+});
+
+test("PnLClient: 매수 기록이 없어도 스냅샷과 오늘 점을 그리고, 누적 투입은 오늘 원가 한 점으로 보인다", async () => {
+  await atToday(async () => {
+    rtl.render(
+      <PnLClient
+        holdings={[krwHolding]}
+        costBases={[{ holding_id: "h1", total_cost: 3_000_000, total_shares: 1 } as CostBasis]}
+        purchaseRecords={[]}
+        valueSnapshots={twoSnapshots}
+        totalDividend={0}
+      />
+    );
+    const chart = await rtl.screen.findByRole("application");
+    assert.match(chart.getAttribute("aria-label") ?? "", /2026-11-01부터 2026-12-15까지.*기록한 3일의 값.*누적 투입 300만원, 평가금액 330만원/);
+    await rtl.waitFor(() => assert.equal(document.querySelectorAll('[data-testid="pnl-invested-dot"]').length, 1));
+    assert.equal(document.querySelectorAll('[data-testid="pnl-value-dot"]').length, 3);
+    assert.match(document.body.textContent ?? "", /누적 투입\(매수 기록 없음 · 오늘 원가만\)/);
+    rtl.fireEvent.keyDown(chart, { key: "Home" });
+    // 그날 원가(200만원)로 차이를 계산하고, 누적 투입은 기록 없음
+    assert.match(readout(), /2026-11-01.*누적 투입기록 없음.*평가금액220만원.*차이 · 원가 200만원▲ \+20만원 \(\+10\.00%\)/);
+  });
 });

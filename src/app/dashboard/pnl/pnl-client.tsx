@@ -128,16 +128,22 @@ function PnLView({
     });
   });
 
-  // 추이 차트 데이터
-  const today = todayKstDateKey(); // 데이터 생성과 기간 계산이 같은 날짜를 쓴다
-  // 마지막 점은 위 카드에 보이는 총 투입금액·현재 평가금액과 같은 값을 쓴다
-  const chartData = buildChartData(purchaseRecords, valueSnapshots, { invested: totalCost, value: totalValue }, today);
-
   const isEmpty = pnlList.length === 0;
   // 외화 보유가 있을 때만 원본 통화 보기·손익 3분할을 보인다
   const hasForeign = pnlList.some((h) => h.foreign !== null);
   // 환율이 없어 합계에서 뺀 외화 보유가 있으면 합계·수익률은 부분 값이다
   const anyFxMissing = pnlList.some((h) => h.fxMissing) || (valuationNotice?.excludedHoldingCount ?? 0) > 0;
+
+  // 추이 차트 데이터
+  const today = todayKstDateKey(); // 데이터 생성과 기간 계산이 같은 날짜를 쓴다
+  // 마지막 점은 위 카드에 보이는 총 투입금액·현재 평가금액과 같은 값을 쓴다. 다만 환율이 없어 합계가 부분 값이면
+  // (fx_missing 스냅샷을 빼는 것과 같은 이유로) 오늘 점을 그리지 않는다 — 폭락처럼 보이는 점을 만들지 않는다.
+  const chartData = buildChartData(
+    purchaseRecords,
+    valueSnapshots,
+    anyFxMissing ? null : { invested: totalCost, value: totalValue },
+    today
+  );
   const totals = valuationNotice?.totals;
   const staleFx = hasForeign ? valuationNotice?.fxRates?.find((fx) => fx.status !== "unavailable" && (fx.is_stale || fx.status === "stored")) : undefined;
 
@@ -216,7 +222,7 @@ function PnLView({
       ) : (
         <>
           {/* 추이 차트 */}
-          {chartData.length >= 2 && <PnlTrendCard data={chartData} hasForeign={hasForeign} today={today} />}
+          {chartData.length >= 2 && <PnlTrendCard data={chartData} hasForeign={hasForeign} today={today} todayOmitted={anyFxMissing} />}
 
           {/* 자산군별 손익 요약 */}
           <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">

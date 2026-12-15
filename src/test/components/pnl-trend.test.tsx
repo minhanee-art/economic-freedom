@@ -326,19 +326,29 @@ test("PnLClient: 스냅샷을 그리고, 마지막 점은 위 카드의 총 투�
         { date: "2026-11-02", total_spent: 2_000_000 },
       ] as PurchaseRecord[]}
       valueSnapshots={[
-        { date: "2026-09-17", value: 1_100_000, fxMissing: false },
-        { date: "2026-10-01", value: 500_000, fxMissing: true },
-        { date: TODAY, value: 9_999_999, fxMissing: false },
+        { date: "2026-09-17", value: 1_100_000, cost: 1_000_000, fxMissing: false },
+        { date: "2026-10-01", value: 500_000, cost: 1_000_000, fxMissing: true },
+        // 매도 뒤: 스냅샷 원가(220만원)가 매수 누적(300만원)보다 작다
+        { date: "2026-12-01", value: 2_500_000, cost: 2_200_000, fxMissing: false },
+        { date: TODAY, value: 9_999_999, cost: 9_999_999, fxMissing: false },
       ]}
       totalDividend={0}
     />
   );
   const chart = await rtl.screen.findByRole("application");
-  assert.match(chart.getAttribute("aria-label") ?? "", /기록한 2일의 값.*누적 투입 300만원, 평가금액 330만원/);
-  assert.match(readout(), new RegExp(`${TODAY}.*300만원.*330만원`));
+  const live = () => document.querySelector('[aria-live="polite"]')?.textContent ?? "";
+  assert.match(chart.getAttribute("aria-label") ?? "", /기록한 3일의 값.*누적 투입 300만원, 평가금액 330만원/);
+  // 오늘: 화면 카드와 같은 값, 원가 = 누적 투입이라 원가를 따로 보이지 않는다
+  assert.match(readout(), new RegExp(`${TODAY}.*300만원.*330만원.*차이▲ \\+30만원 \\(\\+10\\.00%\\)`));
   rtl.fireEvent.keyDown(chart, { key: "Home" });
   rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
-  assert.match(readout(), /2026-09-17.*100만원.*110만원/);
+  assert.match(readout(), /2026-09-17.*100만원.*110만원.*차이▲ \+10만원/);
+  assert.doesNotMatch(readout(), /원가/);
+  assert.doesNotMatch(live(), /원가/);
   rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
-  assert.match(readout(), /2026-11-02.*300만원.*기록 없음/);
+  assert.match(readout(), /2026-11-02.*300만원.*기록 없음.*차이—/);
+  // 매도 뒤 기록일: 차이는 그날 원가(220만원) 기준이고, 그 원가를 라벨에 따로 보인다
+  rtl.fireEvent.keyDown(chart, { key: "ArrowRight" });
+  assert.match(readout(), /2026-12-01.*누적 투입300만원.*평가금액250만원.*차이 · 원가 220만원▲ \+30만원 \(\+13\.64%\)/);
+  assert.equal(live(), "2026-12-01, 누적 투입 300만원, 평가금액 250만원, 그날 원가 220만원, 차이 ▲ +30만원 (+13.64%)");
 });

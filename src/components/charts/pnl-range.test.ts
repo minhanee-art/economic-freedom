@@ -8,6 +8,7 @@ import {
   monthsBefore,
   moveIndex,
   nearestIndex,
+  pointDifference,
   sliceRange,
   timeTicks,
   type PnlPoint,
@@ -17,12 +18,13 @@ import type { PurchaseRecord } from "@/types";
 const TODAY = "2026-12-15";
 /** 평가 기록이 없는 과거 점 */
 const past = (date: string, invested: number | null): PnlPoint => ({ date, invested, value: null });
-/** 평가 기록이 있는 과거 점 */
-const rec = (date: string, invested: number | null, value: number): PnlPoint => ({ date, invested, value });
-const now: PnlPoint = { date: TODAY, invested: 300, value: 360 };
+/** 평가 기록이 있는 과거 점. cost = 그날 스냅샷 원가 */
+const rec = (date: string, invested: number | null, value: number, cost?: number): PnlPoint =>
+  cost === undefined ? { date, invested, value } : { date, invested, value, cost };
+const now: PnlPoint = { date: TODAY, invested: 300, value: 360, cost: 300 };
 const current = { invested: 300, value: 360 };
 const buys = (...rows: [string, number | null][]) => rows.map(([date, total_spent]) => ({ date, total_spent })) as PurchaseRecord[];
-const snap = (date: string, value: number, fxMissing = false) => ({ date, value, fxMissing });
+const snap = (date: string, value: number, cost: number, fxMissing = false) => ({ date, value, cost, fxMissing });
 
 test("sliceRange: 전체는 그대로", () => {
   const data = [past("2025-01-02", 100), rec("2026-11-20", 300, 310), now];
@@ -89,21 +91,21 @@ test("sliceRange: 같은 날짜는 마지막 점 하나", () => {
 test("buildChartData: 스냅샷이 없으면 과거는 누적 투입만, 평가금액은 오늘 한 점", () => {
   const data = buildChartData(buys(["2026-02-01", 200], ["2026-01-01", 100]), [], current, TODAY);
   assert.deepEqual(data, [past("2026-01-01", 100), past("2026-02-01", 300), now]);
-  assert.deepEqual(buildChartData([], [snap("2026-01-01", 10)], current, TODAY), []);
+  assert.deepEqual(buildChartData([], [snap("2026-01-01", 10, 10)], current, TODAY), []);
 });
 
 test("buildChartData: 드문 스냅샷 — 매수일과 기록일을 합쳐 날짜순, 누적 투입은 계단으로 이어진다", () => {
   const data = buildChartData(
     buys(["2026-09-01", 100], ["2026-10-10", 100]),
-    [snap("2026-09-17", 110), snap("2026-10-23", 230)],
+    [snap("2026-09-17", 110, 100), snap("2026-10-23", 230, 200)],
     current,
     TODAY
   );
   assert.deepEqual(data, [
     past("2026-09-01", 100),
-    rec("2026-09-17", 100, 110),
+    rec("2026-09-17", 100, 110, 100),
     past("2026-10-10", 200),
-    rec("2026-10-23", 200, 230),
+    rec("2026-10-23", 200, 230, 200),
     now,
   ]);
 });
@@ -112,49 +114,49 @@ test("buildChartData: 촘촘한 스냅샷 — 기록한 날마다 한 점, 매�
   const days = Array.from({ length: 10 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
   const data = buildChartData(
     buys(["2026-12-01", 100], ["2026-12-05", 50]),
-    days.map((d, i) => snap(d, 100 + i)),
+    days.map((d, i) => snap(d, 100 + i, i < 4 ? 100 : 150)),
     current,
     TODAY
   );
   assert.equal(data.length, 11);
-  assert.deepEqual(data[0], rec("2026-12-01", 100, 100));
-  assert.deepEqual(data[4], rec("2026-12-05", 150, 104));
-  assert.deepEqual(data[9], rec("2026-12-10", 150, 109));
+  assert.deepEqual(data[0], rec("2026-12-01", 100, 100, 100));
+  assert.deepEqual(data[4], rec("2026-12-05", 150, 104, 150));
+  assert.deepEqual(data[9], rec("2026-12-10", 150, 109, 150));
   assert.ok(data.every((p) => p.value !== null));
 });
 
 test("buildChartData: 첫 스냅샷보다 앞선 매수는 평가 기록 없음, 첫 매수보다 앞선 스냅샷은 누적 투입 없음", () => {
-  assert.deepEqual(buildChartData(buys(["2026-03-01", 100]), [snap("2026-09-17", 150)], current, TODAY), [
+  assert.deepEqual(buildChartData(buys(["2026-03-01", 100]), [snap("2026-09-17", 150, 100)], current, TODAY), [
     past("2026-03-01", 100),
-    rec("2026-09-17", 100, 150),
+    rec("2026-09-17", 100, 150, 100),
     now,
   ]);
-  assert.deepEqual(buildChartData(buys(["2026-10-01", 100]), [snap("2026-09-17", 150)], current, TODAY), [
-    rec("2026-09-17", null, 150),
+  assert.deepEqual(buildChartData(buys(["2026-10-01", 100]), [snap("2026-09-17", 150, 100)], current, TODAY), [
+    rec("2026-09-17", null, 150, 100),
     past("2026-10-01", 100),
     now,
   ]);
 });
 
 test("buildChartData: 오늘 스냅샷과 겹치면 오늘 점은 화면의 현재 값(current) 한 점", () => {
-  const data = buildChartData(buys(["2026-12-01", 100], [TODAY, 150], [TODAY, 50]), [snap(TODAY, 999)], current, TODAY);
+  const data = buildChartData(buys(["2026-12-01", 100], [TODAY, 150], [TODAY, 50]), [snap(TODAY, 999, 999)], current, TODAY);
   assert.deepEqual(data, [past("2026-12-01", 100), now]);
 });
 
 test("buildChartData: 환율이 빠진 스냅샷(fxMissing)은 쓰지 않는다", () => {
   const data = buildChartData(
     buys(["2026-11-01", 100]),
-    [snap("2026-11-10", 120), snap("2026-11-20", 80, true)],
+    [snap("2026-11-10", 120, 100), snap("2026-11-20", 80, 100, true)],
     current,
     TODAY
   );
-  assert.deepEqual(data, [past("2026-11-01", 100), rec("2026-11-10", 100, 120), now]);
+  assert.deepEqual(data, [past("2026-11-01", 100), rec("2026-11-10", 100, 120, 100), now]);
 });
 
 test("buildChartData: 미래 날짜 기록·스냅샷은 오늘 뒤에 놓지 않고, 외화 기록(total_spent null)은 더하지 않는다", () => {
   const data = buildChartData(
     buys(["2026-12-01", 100], ["2026-12-03", null], ["2026-12-16", 200]),
-    [snap("2026-12-16", 500)],
+    [snap("2026-12-16", 500, 500)],
     current,
     TODAY
   );
@@ -166,7 +168,7 @@ test("buildChartData: 원가 합계가 0 이하면 오늘 점을 붙이지 않�
 });
 
 test("buildChartData → sliceRange: 기간을 잘라도 오늘 점은 화면의 현재 값", () => {
-  const data = buildChartData(buys(["2025-01-02", 100]), [snap("2025-06-01", 90), snap("2026-12-10", 330)], current, TODAY);
+  const data = buildChartData(buys(["2025-01-02", 100]), [snap("2025-06-01", 90, 100), snap("2026-12-10", 330, 100)], current, TODAY);
   for (const range of ["1m", "3m", "6m", "1y", "all"] as const) {
     assert.deepEqual(sliceRange(data, range, TODAY).at(-1), now, range);
   }
@@ -174,6 +176,50 @@ test("buildChartData → sliceRange: 기간을 잘라도 오늘 점은 화면의
   const [head] = sliceRange(data, "1m", TODAY);
   assert.equal(head.value, null);
   assert.ok(head.edge !== undefined && head.edge > 300 && head.edge < 330);
+});
+
+test("pointDifference: 차이는 그날 스냅샷 원가 기준 — 매도 뒤(원가 < 매수 누적)", () => {
+  // 1,000 을 사고 절반을 매도: 매수 누적은 1,000 그대로, 스냅샷 원가는 500
+  const [, sold] = buildChartData(
+    buys(["2026-10-01", 1000]),
+    [snap("2026-11-01", 600, 500)],
+    { invested: 500, value: 650 },
+    TODAY
+  );
+  assert.deepEqual(sold, rec("2026-11-01", 1000, 600, 500));
+  assert.deepEqual(pointDifference(sold), { base: 500, diff: 100, pct: 20 });
+});
+
+test("pointDifference: 보유 직접 수정(원가가 임의 값)이어도 그날 저장된 원가 기준", () => {
+  const [, edited] = buildChartData(buys(["2026-10-01", 1000]), [snap("2026-11-01", 900, 1234)], current, TODAY);
+  assert.equal(edited.invested, 1000);
+  const d = pointDifference(edited);
+  assert.equal(d?.base, 1234);
+  assert.equal(d?.diff, -334);
+  assert.ok(Math.abs((d?.pct ?? 0) - (-334 / 1234) * 100) < 1e-9);
+});
+
+test("pointDifference: 외화 매수(매수 누적에서 빠짐)는 스냅샷 원가에만 들어가 있다", () => {
+  // 원화 1,000 + 외화(total_spent null). 스냅샷 원가는 외화 원화 환산 원가 800 을 포함해 1,800
+  const data = buildChartData(
+    buys(["2026-10-01", 1000], ["2026-10-02", null]),
+    [snap("2026-11-01", 2000, 1800)],
+    { invested: 1800, value: 2100 },
+    TODAY
+  );
+  const recorded = data.find((p) => p.date === "2026-11-01");
+  assert.ok(recorded);
+  assert.equal(recorded.invested, 1000);
+  assert.deepEqual(pointDifference(recorded), { base: 1800, diff: 200, pct: (200 / 1800) * 100 });
+  // 오늘 점은 화면 카드의 총 투입금액·현재 평가금액 기준
+  assert.deepEqual(pointDifference(data[data.length - 1]), { base: 1800, diff: 300, pct: (300 / 1800) * 100 });
+});
+
+test("pointDifference: 평가 기록이 없는 날은 null, 원가가 없는 점은 누적 투입 기준", () => {
+  assert.equal(pointDifference(past("2026-10-01", 1000)), null);
+  assert.deepEqual(pointDifference(rec("2026-10-01", 1000, 1100)), { base: 1000, diff: 100, pct: 10 });
+  assert.equal(pointDifference(rec("2026-10-01", null, 1100)), null);
+  assert.deepEqual(pointDifference(rec("2026-10-01", 0, 50, 0)), { base: 0, diff: 50, pct: null });
 });
 
 test("dateToTime·눈금: UTC 기준이라 하루 밀리지 않고, 1년을 넘으면 YY-MM", () => {

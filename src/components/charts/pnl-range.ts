@@ -9,6 +9,11 @@ export interface PnlPoint {
   /** 그날 기록한 평가금액(스냅샷, 오늘은 현재 평가금액). 기록이 없는 날은 null — 직선으로 이은 값을 만들지 않는다 */
   value: number | null;
   /**
+   * 그날의 원가 합계 — "차이"의 기준. 기록한 날은 스냅샷에 저장된 원가(total_cost_dec), 오늘은 화면의 총 투입금액.
+   * 매도·보유 직접 수정·외화 매수 때문에 매수 기록 누적(invested)과 다를 수 있다. 없으면 invested 를 기준으로 쓴다.
+   */
+  cost?: number;
+  /**
    * 그리기 전용. 기간의 첫 점에 평가 기록이 없을 때, 앞뒤 기록을 이은 직선이 그 날짜를 지나는 높이.
    * 평가금액 선이 왼쪽 경계에서 끊기지 않게 할 뿐 화면의 값·낭독 문구로는 쓰지 않는다.
    */
@@ -19,7 +24,17 @@ export interface PnlPoint {
 export interface ValueRecord {
   date: string;
   value: number;
+  /** 그날 스냅샷에 저장된 원가 합계 */
+  cost: number;
   fxMissing: boolean;
+}
+
+/** 한 점의 "차이" = 평가금액 − 그날 원가(cost, 없으면 누적 투입). 평가 기록이 없거나 기준이 없으면 null */
+export function pointDifference(p: PnlPoint): { base: number; diff: number; pct: number | null } | null {
+  const base = p.cost ?? p.invested;
+  if (p.value === null || base === null) return null;
+  const diff = p.value - base;
+  return { base, diff, pct: base > 0 ? (diff / base) * 100 : null };
 }
 
 export const PNL_RANGES = [
@@ -37,7 +52,7 @@ const DAY = 86_400_000;
 /**
  * 추이 데이터: 매수일과 평가 기록일을 합친 날짜마다 한 점, 마지막은 오늘 한 점.
  * - invested: 매수 기록(total_spent) 누적. 매수한 날에만 오른다(계단).
- * - value: 그날의 평가 스냅샷. 환율이 빠진 스냅샷(fxMissing)은 실제보다 낮은 값이라 쓰지 않는다.
+ * - value·cost: 그날의 평가 스냅샷과 그때 저장한 원가. 환율이 빠진 스냅샷(fxMissing)은 실제보다 낮은 값이라 쓰지 않는다.
  * - 오늘: current(화면에 표시된 총 투입금액·현재 평가금액)를 그대로 쓴다. 오늘 스냅샷이 있어도 current 가 이긴다.
  * today 는 한국 날짜(todayKstDateKey) — sliceRange 에도 같은 값을 준다.
  */
@@ -57,19 +72,23 @@ export function buildChartData(
     cumulative += Number(r.total_spent ?? 0);
     if (r.date < today) investedByDate.set(r.date, cumulative);
   }
-  const valueByDate = new Map(
-    snapshots.filter((s) => !s.fxMissing && s.date < today && Number.isFinite(s.value)).map((s) => [s.date, s.value])
+  const snapshotByDate = new Map(
+    snapshots.filter((s) => !s.fxMissing && s.date < today && Number.isFinite(s.value)).map((s) => [s.date, s])
   );
 
-  const dates = [...new Set([...investedByDate.keys(), ...valueByDate.keys()])].sort();
+  const dates = [...new Set([...investedByDate.keys(), ...snapshotByDate.keys()])].sort();
   let invested: number | null = null;
   const points: PnlPoint[] = dates.map((date) => {
     invested = investedByDate.get(date) ?? invested;
-    return { date, invested, value: valueByDate.get(date) ?? null };
+    const snapshot = snapshotByDate.get(date);
+    if (!snapshot) return { date, invested, value: null };
+    return Number.isFinite(snapshot.cost)
+      ? { date, invested, value: snapshot.value, cost: snapshot.cost }
+      : { date, invested, value: snapshot.value };
   });
 
   if (current.invested <= 0) return points;
-  return [...points, { date: today, invested: current.invested, value: current.value }];
+  return [...points, { date: today, invested: current.invested, value: current.value, cost: current.invested }];
 }
 
 export function dateToTime(date: string): number {

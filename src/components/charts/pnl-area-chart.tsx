@@ -17,7 +17,7 @@ import {
 import { cn, formatKRW, formatKRWAxis, formatPercent, formatPnlKRW, pnlTextClass } from "@/lib/utils";
 import { CHART_MUTED } from "@/lib/colors";
 import { pnlTrendSummary } from "./chart-summary";
-import { dateToTime, formatTick, moveIndex, nearestIndex, timeTicks, type PnlPoint } from "./pnl-range";
+import { dateToTime, formatTick, moveIndex, nearestIndex, pointDifference, timeTicks, type PnlPoint } from "./pnl-range";
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 
 const TICK = { fontSize: 12, fill: "#5f6f88" };
@@ -29,17 +29,30 @@ const NO_RECORD = "기록 없음";
 
 const amount = (v: number | null) => (v === null ? NO_RECORD : formatKRW(v));
 
-/** 평가금액 − 누적 투입. 어느 한쪽이 없는 날은 null(직선으로 이은 값으로 계산하지 않는다) */
-function difference({ invested, value }: PnlPoint): string | null {
-  if (invested === null || value === null) return null;
-  const diff = value - invested;
-  return invested > 0 ? `${formatPnlKRW(diff)} (${formatPercent((diff / invested) * 100)})` : formatPnlKRW(diff);
+/** 평가금액 − 그날 원가(pointDifference). 평가 기록이 없는 날은 null(직선으로 이은 값으로 계산하지 않는다) */
+function difference(p: PnlPoint): string | null {
+  const d = pointDifference(p);
+  if (!d) return null;
+  return d.pct === null ? formatPnlKRW(d.diff) : `${formatPnlKRW(d.diff)} (${formatPercent(d.pct)})`;
 }
 
-/** 키보드로 옮길 때 화면 낭독기가 읽을 한 줄 */
+/**
+ * 차이의 기준 원가가 누적 투입 선 높이와 다를 때만 그 원가(같으면 null — 같은 금액을 두 번 보이지 않는다).
+ * 매도·보유 직접 수정·외화 매수가 있으면 스냅샷 원가가 매수 기록 누적과 달라진다.
+ */
+function separateCost(p: PnlPoint): number | null {
+  const d = pointDifference(p);
+  return d && d.base !== p.invested ? d.base : null;
+}
+
+/** 키보드로 옮길 때 화면 낭독기가 읽을 한 줄 — 고정 줄과 같은 값 */
 function describe(p: PnlPoint): string {
   const diff = difference(p);
-  return `${p.date}, 누적 투입 ${amount(p.invested)}, 평가금액 ${amount(p.value)}${diff === null ? "" : `, 차이 ${diff}`}`;
+  const cost = separateCost(p);
+  return (
+    `${p.date}, 누적 투입 ${amount(p.invested)}, 평가금액 ${amount(p.value)}` +
+    `${cost === null ? "" : `, 그날 원가 ${formatKRW(cost)}`}${diff === null ? "" : `, 차이 ${diff}`}`
+  );
 }
 
 /** 범례: 색 말고도 선 모양(점선 계단 / 실선 + 점)으로 구별한다 */
@@ -122,6 +135,7 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
   // 촘촘한 기록(매일 스냅샷)은 점을 작게 해 선을 가리지 않는다
   const dotRadius = points.filter((p) => p.value !== null).length > 60 ? 2 : 3;
   const shownDiff = shown ? difference(shown) : null;
+  const shownCost = shown ? separateCost(shown) : null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     setPointerFocus(false);
@@ -160,13 +174,14 @@ export function PnLAreaChart({ data, animate = true }: { data: PnlPoint[]; anima
             { label: "누적 투입", value: amount(shown.invested), tone: shown.invested === null ? "text-ink-mute" : undefined },
             { label: "평가금액", value: amount(shown.value), tone: shown.value === null ? "text-ink-mute" : undefined },
             {
-              label: "차이",
+              // 기준 원가가 누적 투입과 다를 때만 라벨에 그 원가를 붙인다
+              label: shownCost === null ? "차이" : `차이 · 원가 ${formatKRW(shownCost)}`,
               value: shownDiff ?? "—",
-              tone: shownDiff === null ? "text-ink-mute" : pnlTextClass((shown.value ?? 0) - (shown.invested ?? 0)),
+              tone: shownDiff === null ? "text-ink-mute" : pnlTextClass(pointDifference(shown)?.diff ?? 0),
             },
           ].map((item) => (
             <div key={item.label} className="flex h-6 items-center justify-between gap-2 md:h-auto md:flex-col md:items-start md:gap-0">
-              <dt className="text-ink-mute">{item.label}</dt>
+              <dt className="whitespace-nowrap text-ink-mute">{item.label}</dt>
               <dd className={cn("whitespace-nowrap text-sm font-semibold tabular-nums", item.tone ?? "text-ink")}>{item.value}</dd>
             </div>
           ))}

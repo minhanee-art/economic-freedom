@@ -1,12 +1,15 @@
 // 계좌별 포트폴리오 기간 수익률 스냅샷/계산
 // 다중 통화(PR4): 현재 평가는 새 NUMERIC 컬럼과 환율로 원화(기준 통화) 환산해 구한다(src/lib/valuation-data.ts).
-// - 스냅샷은 기준 통화로 저장한다(currency_code = 기준 통화). 환율이 없어 뺀 외화 보유가 있으면 fx_missing = true.
+// - 스냅샷은 기준 통화로 저장한다(currency_code = 기준 통화). 환율이 없어 뺀 외화 보유가 합계를 바꿀 수 있을 때만 fx_missing = true
+//   (수량이 있거나, 원가·결제액이 남아 있거나, 값이 비어 모르는 보유). 전량 매도해 수량·원가가 모두 0 인 외화 보유는 환율이
+//   없어도 평가액·원가에 0 을 더할 뿐이라 불완전으로 보지 않는다(그 0원 행이 기간 수익률의 비교 기준이 될 수 있게).
 // - 평가에 쓴 환율은 portfolio_value_snapshot_fx_rates 에 연결한다(같은 날 다시 쓰면 연결을 바꾼다).
 // - 현재 평가나 비교 스냅샷이 불완전(fx_missing)하면 그 기간 수익률은 계산하지 않는다(excludedReason = "fx_missing").
 import { sql } from "@/lib/db";
 import { parseDecimal, parseMinorUnit, roundToMinorUnit, toDecimalString, type Dec } from "@/lib/money";
 import { BASE_CURRENCY } from "@/lib/valuation";
-import { loadValuation, type FxResolver } from "@/lib/valuation-data";
+import type { HoldingValuation } from "@/lib/valuation";
+import { loadValuation, type FxResolver, type ValuedHolding } from "@/lib/valuation-data";
 import { ensureTelegramLinkSchema, toTelegramLinkStatus } from "@/lib/telegram-link";
 
 export type ReturnPeriodKey = "day" | "week" | "month";
@@ -57,6 +60,24 @@ type CurrentTotals = {
   totalCost: Dec;
   incomplete: boolean;
   fxRateIds: string[];
+  /** 평가에 들어간 보유(크론이 저장 전에 확인한다) */
+  holdings: ValuedHolding[];
+};
+
+/**
+ * 스냅샷을 쓰기 전에 평가에 들어간 보유를 보고 저장 여부를 정한다. 건너뛸 이유(문자열)를 돌려주면 쓰지 않는다.
+ * 크론이 "이번 실행에서 시세를 받아 저장을 확인한 보유로만 평가했는지"를 확인할 때 쓴다.
+ */
+export type SnapshotGuard = (holdings: readonly ValuedHolding[]) => string | null;
+
+export type DailySnapshotResult = {
+  /** saved = 썼다, skipped = guard 가 막았다 */
+  status: "saved" | "skipped";
+  reason?: string;
+  snapshotDate: string;
+  totalValue: string;
+  totalCost: string;
+  fxMissing: boolean;
 };
 
 const PERIODS: { key: ReturnPeriodKey; label: string; days: number }[] = [
@@ -134,6 +155,31 @@ export async function getPortfolioReturnSummary(
   };
 }
 
+/**
+ * 오늘(KST) 스냅샷 한 줄을 저장한다 — 화면 방문 경로(getPortfolioReturnSummary)와 같은 평가·반올림·fx_missing·upsert.
+ * 저장된 현재가(holdings.current_price_dec)로만 평가한다(값을 덮어쓸 수단이 없다 — 그래야 뒤이은 화면 조회가 같은 값을 쓴다).
+ * guard 가 이유를 돌려주면 쓰지 않는다. 같은 날 다시 불러도 한 줄이다(upsert).
+ */
+export async function recordDailyPortfolioSnapshot(
+  userId: string,
+  accountId: string,
+  options: { fxResolver?: FxResolver; guard?: SnapshotGuard } = {}
+): Promise<DailySnapshotResult> {
+  await ensurePortfolioReturnSchema();
+  const snapshotDate = toKstDateKey(new Date());
+  const current = await getCurrentPortfolioTotals(userId, accountId, options.fxResolver);
+  const result = {
+    snapshotDate,
+    totalValue: current.totalValue.toString(),
+    totalCost: current.totalCost.toString(),
+    fxMissing: current.incomplete,
+  };
+  const reason = options.guard?.(current.holdings) ?? null;
+  if (reason !== null) return { status: "skipped", reason, ...result };
+  await upsertPortfolioSnapshot(userId, accountId, snapshotDate, current);
+  return { status: "saved", ...result };
+}
+
 export function formatReturnReport(summary: PortfolioReturnSummary): string {
   const lines = [
     `📊 ${summary.accountName} 수익률 리포트`,
@@ -204,9 +250,22 @@ async function getCurrentPortfolioTotals(userId: string, accountId: string, fxRe
   return {
     totalValue: valuation.totals.marketValueBase,
     totalCost: valuation.totals.costBase,
-    incomplete: valuation.totals.incomplete,
+    incomplete: valuation.holdings.some(({ valuation: v }) => excludedButMatters(v)),
     fxRateIds: [...fxRateIds].sort(),
+    holdings: valuation.holdings,
   };
+}
+
+/**
+ * 합계에서 빠진 보유가 합계를 바꿀 수 있는지. 값이 비어 모르는 행, 수량이 있는 행, 원가(원본·결제액·거래 당시 환율 원가)가 남은 행은 true.
+ * 수량·원가가 모두 0 인(전량 매도한) 외화 보유는 환율이 있어도 평가액·원가에 0 을 더하므로 false.
+ * (공용 평가의 totals.incomplete·화면의 제외 안내 개수는 그대로 둔다 — 스냅샷 fx_missing 에만 쓴다.)
+ */
+function excludedButMatters(v: HoldingValuation): boolean {
+  if (v.included) return false;
+  if (v.dataMissing) return true;
+  const nonZero = (d: HoldingValuation["settledBase"]) => d !== null && !d.isZero();
+  return !v.shares.isZero() || !v.costOriginal.isZero() || nonZero(v.settledBase) || nonZero(v.costAtTradeFxBase);
 }
 
 /** 기준 통화의 currencies.minor_unit (프로세스마다 한 번 읽는다. 표에 없으면 BASE_CURRENCY 설정값) */

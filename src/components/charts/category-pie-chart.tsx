@@ -5,7 +5,7 @@ import type { CSSProperties } from "react";
 import { getCategoryColor } from "@/lib/colors";
 import { formatKRW } from "@/lib/utils";
 import { categorySummary } from "./chart-summary";
-import { CHART_BOX_CLASS, ChartAnnouncement, ChartReadout, useChartReadout, type ReadoutItem } from "./use-chart-readout";
+import { ChartAnnouncement, ChartReadout, useChartReadout, type ReadoutItem } from "./use-chart-readout";
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 
 interface PieData {
@@ -38,7 +38,7 @@ export function CategoryPieChart({ data }: CategoryPieChartProps) {
     <ChartAnnouncement text={readout.announcement} />
     <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
       <div
-        className={`w-40 h-40 shrink-0 ${CHART_BOX_CLASS}`}
+        className={`w-40 h-40 shrink-0 ${readout.boxClass}`}
         role="application"
         tabIndex={0}
         aria-label={categorySummary(data)}

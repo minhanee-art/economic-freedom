@@ -1,10 +1,10 @@
 "use client";
 
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer } from "recharts";
-import { formatKRW, formatKRWAxis } from "@/lib/utils";
+import { formatKRWAxis, formatKRWFull } from "@/lib/utils";
 import { dividendSummary } from "./chart-summary";
 import { BandPointerArea } from "./band-pointer-area";
-import { CHART_BOX_CLASS, ChartAnnouncement, ChartReadout, useChartReadout, type ReadoutItem } from "./use-chart-readout";
+import { ChartAnnouncement, ChartReadout, useChartReadout, type ReadoutItem } from "./use-chart-readout";
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 
 interface ChartData {
@@ -21,7 +21,7 @@ const TICK = { fontSize: 12, fill: "#5f6f88" };
 function items(d: ChartData): ReadoutItem[] {
   return [
     { label: "월", value: d.month },
-    { label: "배당금", value: formatKRW(d.amount) },
+    { label: "배당금", value: formatKRWFull(d.amount) },
   ];
 }
 
@@ -41,7 +41,7 @@ export function DividendBarChart({ data }: DividendBarChartProps) {
         aria-roledescription="월별 배당 막대 차트"
         aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
         {...readout.boxProps}
-        className={`h-50 ${CHART_BOX_CLASS}`}
+        className={`h-50 ${readout.boxClass}`}
       >
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 200 }}>
           <BarChart data={data} accessibilityLayer={false}>

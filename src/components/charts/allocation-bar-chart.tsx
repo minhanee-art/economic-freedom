@@ -4,7 +4,7 @@ import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Legend } from "rechar
 import { CHART_MUTED } from "@/lib/colors";
 import { allocationSummary } from "./chart-summary";
 import { BandPointerArea } from "./band-pointer-area";
-import { CHART_BOX_CLASS, ChartAnnouncement, ChartReadout, useChartReadout, type ReadoutItem } from "./use-chart-readout";
+import { ChartAnnouncement, ChartReadout, useChartReadout, type ReadoutItem } from "./use-chart-readout";
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 
 interface BarData {
@@ -45,7 +45,7 @@ export function AllocationBarChart({ data }: AllocationBarChartProps) {
         aria-roledescription="배분 막대 차트"
         aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home End Escape"
         {...readout.boxProps}
-        className={`h-50 ${CHART_BOX_CLASS}`}
+        className={`h-50 ${readout.boxClass}`}
       >
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 1, height: 200 }}>
           <BarChart data={data} layout="vertical" barGap={2} barSize={10} accessibilityLayer={false}>

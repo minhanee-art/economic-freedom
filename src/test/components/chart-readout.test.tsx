@@ -157,12 +157,12 @@ test("배당 막대: 값 표기는 기존 툴팁(원화)과 같고 가로로 옮
   assert.ok(rtl.screen.getByTestId("dividend-readout").className.includes("h-12"));
 
   press("ArrowRight");
-  assert.match(text("dividend-readout"), /1월.*12만원/);
-  assert.match(live(container), /^월 1월, 배당금 12만원/);
+  assert.match(text("dividend-readout"), /1월.*120,000원/);
+  assert.match(live(container), /^월 1월, 배당금 120,000원/);
   press("End");
-  assert.match(text("dividend-readout"), /4월.*5만원/);
+  assert.match(text("dividend-readout"), /4월.*50,000원/);
   press("ArrowLeft");
-  assert.match(text("dividend-readout"), /3월.*34만원/);
+  assert.match(text("dividend-readout"), /3월.*340,000원/);
   press("ArrowLeft");
   assert.match(text("dividend-readout"), /2월.*0원/);
 
@@ -291,4 +291,90 @@ test("recharts 경고: 세 차트 모두 width(-1) height(-1) 경고 없이 그�
     console.error = origError;
   }
   assert.deepEqual(messages.filter((m) => /width\(-?\d+\) and height\(-?\d+\)/.test(m)), []);
+});
+
+const ring = (box: HTMLElement) => box.className.includes("focus-visible:outline-2");
+const noOutline = (box: HTMLElement) => box.className.split(/\s+/).includes("outline-none");
+
+test("포커스 테두리: 세 차트 모두 누르는 동안 상자 outline 을 없애고, 키를 누르거나 포커스가 나가면 돌아온다", async () => {
+  const views = [
+    <AllocationBarChart key="a" data={allocation} />,
+    <DividendBarChart key="d" data={dividend} />,
+    <CategoryPieChart key="p" data={pie} />,
+  ];
+  for (const view of views) {
+    rtl.cleanup();
+    rtl.render(view);
+    const box = await rtl.screen.findByRole("application");
+    assert.equal(ring(box), true);
+    assert.equal(noOutline(box), false);
+
+    rtl.fireEvent.mouseDown(box);
+    assert.equal(ring(box), false);
+    assert.equal(noOutline(box), true);
+    rtl.fireEvent.keyDown(box, { key: "ArrowRight" });
+    assert.equal(ring(box), true);
+    assert.equal(noOutline(box), false);
+
+    rtl.fireEvent.mouseDown(box);
+    assert.equal(noOutline(box), true);
+    rtl.act(() => box.blur());
+    assert.equal(ring(box), true);
+    assert.equal(noOutline(box), false);
+
+    // 방향키가 아닌 키(Tab)도 키보드로 들어온 것으로 본다
+    rtl.fireEvent.mouseDown(box);
+    rtl.fireEvent.keyDown(box, { key: "Tab" });
+    assert.equal(ring(box), true);
+  }
+});
+
+test("배당 고정 줄: 1만원 이상도 원 단위 전체 값이라 막대 높이가 다른 달이 구분된다", async () => {
+  const data = [
+    { month: "1월", amount: 12_400 },
+    { month: "2월", amount: 13_500 },
+  ];
+  const { box, press, container } = await drawBars(<DividendBarChart data={data} />, "dividend-pointer-area");
+  press("ArrowRight");
+  assert.match(text("dividend-readout"), /12,400원/);
+  assert.match(live(container), /배당금 12,400원/);
+  press("ArrowRight");
+  assert.match(text("dividend-readout"), /13,500원/);
+  assert.doesNotMatch(text("dividend-readout"), /1만원/);
+  assert.ok(box);
+});
+
+test("파이 고정 줄: 금액이 파이 옆 범례와 같은 표기다", async () => {
+  const { container } = rtl.render(<CategoryPieChart data={pie} />);
+  const box = await rtl.screen.findByRole("application");
+  rtl.fireEvent.keyDown(box, { key: "ArrowRight" });
+  const legend = container.querySelector(".text-xs.text-zinc-500")?.textContent ?? "";
+  assert.ok(legend.length > 0);
+  assert.ok(text("category-readout").includes(legend), `${text("category-readout")} / ${legend}`);
+});
+
+test("자산군 파이: 터치가 취소되면(스와이프로 페이지가 스크롤되면) 선택이 해제된다", async () => {
+  rtl.render(<CategoryPieChart data={pie} />);
+  const box = await rtl.screen.findByRole("application");
+  await rtl.waitFor(() => assert.equal(document.querySelectorAll("path.recharts-sector").length, 3));
+  const sectors = Array.from(document.querySelectorAll<SVGElement>("path.recharts-sector"));
+  rtl.fireEvent.touchStart(sectors[1]);
+  assert.match(text("category-readout"), /채권/);
+  rtl.fireEvent.pointerCancel(document.querySelectorAll("path.recharts-sector")[1], { pointerType: "touch" });
+  assert.match(text("category-readout"), /고르면 값이 보입니다/);
+  assert.ok(box);
+});
+
+test("고정 줄: 값이 길어도 한 줄 말줄임이고 전체 값은 title 로 볼 수 있다", async () => {
+  const long = [{ name: "아주아주긴자산군이름입니다", value: 1_234_567_890_123, pct: 100 }];
+  rtl.render(<CategoryPieChart data={long} />);
+  const box = await rtl.screen.findByRole("application");
+  rtl.fireEvent.keyDown(box, { key: "ArrowRight" });
+  const values = Array.from(rtl.screen.getByTestId("category-readout").querySelectorAll("dd"));
+  assert.equal(values.length, 3);
+  for (const dd of values) {
+    assert.ok(dd.className.split(/\s+/).includes("truncate"));
+    assert.equal(dd.getAttribute("title"), dd.textContent);
+  }
+  assert.equal(values[0].getAttribute("title"), "아주아주긴자산군이름입니다");
 });

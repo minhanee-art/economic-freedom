@@ -16,6 +16,8 @@ export interface ReadoutItem {
 export function useChartReadout(count: number, describe: (index: number) => string) {
   const [selected, setSelected] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // 마우스·터치로 누른 뒤의 포커스는 테두리를 숨기고, 키를 누르면 다시 보인다(:focus-visible 은 스크립트 포커스에 첫 클릭부터 켜질 수 있다)
+  const [pointerFocus, setPointerFocus] = useState(false);
   // 항목 수가 줄어 범위를 벗어난 선택은 표시에서만 빼지 않고 상태에서도 버린다(다시 늘어도 되살아나지 않게)
   if (selected !== null && selected >= count) {
     setSelected(null);
@@ -30,6 +32,7 @@ export function useChartReadout(count: number, describe: (index: number) => stri
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    setPointerFocus(false);
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const next = moveBand(index, event.key, count);
     if (next === undefined) return;
@@ -41,16 +44,28 @@ export function useChartReadout(count: number, describe: (index: number) => stri
   // 누르면 recharts 가 tabindex="-1" 을 준 안쪽 <g> 가 포커스를 가져가므로, 차트 상자가 직접 받는다
   const onMouseDown = (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
+    setPointerFocus(true);
     event.currentTarget.focus({ preventScroll: true });
   };
 
   // 포커스가 차트 밖으로 나갈 때만 해제한다
   const onBlur = (event: FocusEvent<HTMLElement>) => {
     if (event.currentTarget.contains(event.relatedTarget)) return;
+    setPointerFocus(false);
     clear();
   };
 
-  return { index, select: setSelected, clear, announcement, boxProps: { onKeyDown, onMouseDown, onBlur } };
+  const boxClass = cn(CHART_BOX_BASE, pointerFocus ? "outline-none" : CHART_BOX_RING);
+
+  return {
+    index,
+    select: setSelected,
+    clear,
+    announcement,
+    boxClass,
+    // onPointerCancel: 스와이프로 페이지가 스크롤되면 브라우저가 포인터를 취소한다. 남은 선택을 버린다
+    boxProps: { onKeyDown, onMouseDown, onBlur, onPointerCancel: clear },
+  };
 }
 
 /** 차트 위의 고정 줄. 선택이 없어도 같은 높이를 차지해 화면이 밀리지 않는다. */
@@ -62,7 +77,9 @@ export function ChartReadout({ items, hint, testId }: { items: ReadoutItem[] | n
           {items.map((item) => (
             <div key={item.label} className="min-w-0">
               <dt className="text-ink-mute">{item.label}</dt>
-              <dd className={cn("text-sm font-semibold tabular-nums text-ink")}>{item.value}</dd>
+              <dd title={item.value} className="truncate text-sm font-semibold tabular-nums text-ink">
+                {item.value}
+              </dd>
             </div>
           ))}
         </dl>
@@ -82,5 +99,5 @@ export function ChartAnnouncement({ text }: { text: string }) {
   );
 }
 
-export const CHART_BOX_CLASS =
-  "touch-pan-y select-none **:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
+const CHART_BOX_BASE = "touch-pan-y select-none **:outline-none";
+const CHART_BOX_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";

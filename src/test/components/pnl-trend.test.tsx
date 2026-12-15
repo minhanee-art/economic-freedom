@@ -601,7 +601,7 @@ test("PnLClient: 과거 평가 기록이 없으면 설명·요약이 '평가금�
   });
 });
 
-test("PnLAreaChart: 고정 줄은 아주 긴 값에서 칸 안에 말줄임하고 전체 값을 title 로 둔다", async () => {
+test("PnLAreaChart: 고정 줄은 폭이 모자라면 라벨만 말줄임하고 값은 줄이지 않는다(값이 칸보다 길 때만 칸 폭에서 말줄임)", async () => {
   const long: PnlPoint[] = [
     { date: "2026-01-10", invested: 100_000_000, value: null },
     { date: "2026-11-18", invested: 123_456_789, value: 3_456_789, cost: 123_456_789 + 1 },
@@ -612,10 +612,20 @@ test("PnLAreaChart: 고정 줄은 아주 긴 값에서 칸 안에 말줄임하�
   assert.equal(cells.length, 4);
   for (const cell of cells) {
     assert.ok(cell.classList.contains("min-w-0"), "칸이 줄어들 수 있다");
-    for (const el of cell.querySelectorAll("dt, dd")) {
-      assert.ok(el.classList.contains("truncate") && el.classList.contains("min-w-0"), `${el.tagName} 말줄임`);
-      assert.equal(el.getAttribute("title"), el.textContent, `${el.tagName} 전체 값은 title`);
-    }
+    const dt = cell.querySelector("dt");
+    const dd = cell.querySelector("dd");
+    assert.ok(dt && dd);
+    // 라벨: 줄어들 수 있고(min-w-0) 넘치면 말줄임
+    assert.ok(dt.classList.contains("min-w-0") && dt.classList.contains("truncate"), "라벨 말줄임");
+    assert.ok(!dt.classList.contains("shrink-0"));
+    // 값: 줄어들지 않고(shrink-0, min-w-0 없음) 칸 폭을 넘지도 않는다(max-w-full + truncate)
+    assert.ok(dd.classList.contains("shrink-0"), "값은 줄어들지 않는다");
+    assert.ok(!dd.classList.contains("min-w-0"), "값에 min-w-0 이 있으면 라벨과 함께 줄어든다");
+    assert.ok(dd.classList.contains("max-w-full") && dd.classList.contains("truncate"), "값이 칸보다 길 때만 칸 폭에서 말줄임");
+    // 간격은 칸의 gap 이 아니라 값의 안쪽 여백 — 값이 칸 폭을 다 차지해도 칸 밖으로 넘치지 않는다
+    assert.ok(!cell.className.split(/\s+/).includes("gap-2"), "칸에 gap 을 두지 않는다");
+    assert.ok(dd.classList.contains("pl-2"));
+    for (const el of [dt, dd]) assert.equal(el.getAttribute("title"), el.textContent, `${el.tagName} 전체 값은 title`);
   }
   const diff = cells[3];
   assert.match(diff.querySelector("dt")?.getAttribute("title") ?? "", /^차이 · 원가 1억 2,346만원$/);

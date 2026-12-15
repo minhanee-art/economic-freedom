@@ -218,14 +218,15 @@ export function PnLAreaChart({
               tone: shownDiff === null ? "text-ink-mute" : pnlTextClass(pointDifference(shown)?.diff ?? 0),
             },
           ].map((item) => (
-            // min-w-0 + truncate: 아주 긴 값(억 단위 원가·차이)은 칸 안에서 말줄임하고 전체 값은 title 로 보인다.
-            // 보통 길이에서는 줄일 일이 없어 예전과 같다
-            <div key={item.label} className="flex h-6 min-w-0 items-center justify-between gap-2 md:h-auto md:flex-col md:items-start md:gap-0">
+            // 폭이 모자라면 라벨(dt)만 줄어들며 말줄임하고 값(dd)은 끝까지 보인다(shrink-0).
+            // 값이 칸 폭보다 긴 극단 경우에만 값도 칸 폭(max-w-full)에서 말줄임한다. 전체 문구는 각각 title 로 둔다.
+            // 라벨과의 간격은 gap 대신 값의 pl-2 로 둔다 — gap 이면 값이 칸 폭을 다 차지할 때 간격만큼 칸 밖으로 넘친다
+            <div key={item.label} className="flex h-6 min-w-0 items-center justify-between md:h-auto md:flex-col md:items-start">
               <dt className="min-w-0 truncate text-ink-mute md:max-w-full" title={item.label}>
                 {item.label}
               </dt>
               <dd
-                className={cn("min-w-0 truncate text-sm font-semibold tabular-nums md:max-w-full", item.tone ?? "text-ink")}
+                className={cn("max-w-full shrink-0 truncate pl-2 text-sm font-semibold tabular-nums md:pl-0", item.tone ?? "text-ink")}
                 title={item.value}
               >
                 {item.value}

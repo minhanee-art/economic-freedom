@@ -14,6 +14,8 @@ export function newSuggestFill(holdingId: string, accountId: string | null): Sug
 }
 
 /** 사용자가 칸을 편집했다 — 그 칸은 이제 사용자 값이다(한 번이라도 편집하면 다시 제안 값으로 보지 않는다) */
+export function markUserEdited(fill: SuggestFill, field: SuggestField): SuggestFill;
+export function markUserEdited(fill: SuggestFill | null, field: SuggestField): SuggestFill | null;
 export function markUserEdited(fill: SuggestFill | null, field: SuggestField): SuggestFill | null {
   if (!fill || !fill.owned[field]) return fill;
   return { ...fill, owned: { ...fill.owned, [field]: false } };

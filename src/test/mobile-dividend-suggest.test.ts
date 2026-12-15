@@ -95,7 +95,7 @@ test("[2차 2] 이전 요청의 401 처리를 기다리는 동안 새 조회가 
   const auth = deferred<boolean>();
   let authCalls = 0;
   // 첫 조회: 이전 토큰이라 401 → 화면 공통 처리(토큰 갱신 확인 등)를 기다린다
-  const a = runSuggestLoad(
+  const a = runSuggestLoad<string>(
     requests,
     async () => {
       throw Object.assign(new Error("401"), { status: 401 });

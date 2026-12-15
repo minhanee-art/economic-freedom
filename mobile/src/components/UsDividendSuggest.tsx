@@ -8,16 +8,17 @@ import { InfoTip } from "@/components/InfoTip";
 import { FormError, Notice } from "@/components/Parts";
 import { colors, radius, spacing, type } from "@/styles/theme";
 import type { CurrencyInfo, Holding } from "@/types";
+import { fillLabel, hasUnknownPayDate, LatestRequest, suggestContextKey } from "@/utils/dividend-suggest";
 import { formatMoney } from "@/utils/money";
 
 const SOURCE_LABEL: Record<UsDividendSuggestion["source"], string> = { nasdaq: "Nasdaq", yahoo: "Yahoo" };
 
 type State =
   | { status: "idle" }
-  | { status: "loading"; holdingId: string }
-  | { status: "empty"; holdingId: string }
-  | { status: "error"; holdingId: string; message: string }
-  | { status: "ready"; holdingId: string; rows: UsDividendSuggestion[] };
+  | { status: "loading"; key: string }
+  | { status: "empty"; key: string }
+  | { status: "error"; key: string; message: string }
+  | { status: "ready"; key: string; rows: UsDividendSuggestion[] };
 
 /**
  * 미국 종목 배당 제안 — 웹 배당 화면의 '배당 제안 불러오기'와 같은 API(/api/market/us-dividend)를 쓴다.
@@ -46,28 +47,34 @@ export function UsDividendSuggest({
   onApply: (row: UsDividendSuggestion & { grossTotal: string }) => void;
   onAuthError: (err: unknown, sentToken: string) => Promise<boolean>;
 }) {
-  const [state, setState] = useState<State>({ status: "idle" });
-  const [applied, setApplied] = useState<{ holdingId: string; row: UsDividendSuggestion } | null>(null);
-  // 다른 종목을 고르면 이전 종목의 제안은 보이지 않는다(늦게 온 응답도 버린다).
-  const view: State = state.status !== "idle" && state.holdingId !== holding.id ? { status: "idle" } : state;
-  const appliedRow = applied?.holdingId === holding.id ? applied.row : null;
   const quantity = holding.sharesDec && !/^0*(\.0*)?$/.test(holding.sharesDec) ? holding.sharesDec : null;
+  // 조회 조건(보유·수량·통화·자릿수)이 바뀌면 이전 목록(옛 수량 기준 합계)은 보이지 않는다 — 다시 불러와야 한다.
+  const contextKey = suggestContextKey({ holdingId: holding.id, quantity, currency: currencyCode, minorUnit });
+  const [state, setState] = useState<State>({ status: "idle" });
+  const [applied, setApplied] = useState<{ key: string; row: UsDividendSuggestion } | null>(null);
+  // 요청 순번 — 늦게 온 이전 요청의 응답이 지금 종목의 완료된 목록을 덮지 않게 버린다.
+  const [requests] = useState(() => new LatestRequest());
+  const view: State = state.status !== "idle" && state.key !== contextKey ? { status: "idle" } : state;
+  const appliedRow = applied?.key === contextKey ? applied.row : null;
   const money = (v: string) => formatMoney(v, currencyCode, currencies, base);
 
   const load = async () => {
     if (!token) return;
-    const forId = holding.id;
+    const key = contextKey;
+    const seq = requests.start();
     setApplied(null);
-    setState({ status: "loading", holdingId: forId });
+    setState({ status: "loading", key });
     try {
       const rows = await fetchUsDividendSuggestions(token, { symbol: holding.code, currency: currencyCode, minorUnit, quantity });
-      setState(rows.length > 0 ? { status: "ready", holdingId: forId, rows } : { status: "empty", holdingId: forId });
+      if (!requests.isLatest(seq)) return;
+      setState(rows.length > 0 ? { status: "ready", key, rows } : { status: "empty", key });
     } catch (err) {
+      if (!requests.isLatest(seq)) return;
       if (await onAuthError(err, token)) {
         setState({ status: "idle" });
         return;
       }
-      setState({ status: "error", holdingId: forId, message: err instanceof Error ? err.message : "배당 이력을 불러오지 못했습니다." });
+      setState({ status: "error", key, message: err instanceof Error ? err.message : "배당 이력을 불러오지 못했습니다." });
     }
   };
 
@@ -97,9 +104,12 @@ export function UsDividendSuggest({
               ? `보유 ${quantity}주 기준 세전 금액입니다. 그때의 보유 수량과 다를 수 있습니다.`
               : "보유 수량을 알 수 없어 금액을 계산하지 못했습니다. 주당 금액만 참고하세요."}
           </Text>
+          {hasUnknownPayDate(view.rows) ? (
+            <Notice tone="caution">지급일 미상인 배당은 배당락일만 지났을 뿐 아직 지급되지 않았을 수 있습니다. 실제로 받았는지 확인한 뒤 수령일을 적어주세요.</Notice>
+          ) : null}
           <View style={styles.list}>
             {view.rows.map((row, index) => (
-              <View key={`${row.source}-${row.exDate}`} style={[styles.row, index > 0 && styles.rowDivider]}>
+              <View key={`${index}-${row.source}-${row.exDate}-${row.perShareAmount}`} style={[styles.row, index > 0 && styles.rowDivider]}>
                 <View style={styles.rowMain}>
                   <Text style={[type.body, styles.tabular, row.payDate ? null : styles.unknown]}>
                     {row.payDate ? `지급일 ${row.payDate}` : "지급일 미상"}
@@ -113,11 +123,11 @@ export function UsDividendSuggest({
                   label="채우기"
                   variant="secondary"
                   compact
-                  accessibilityLabel={`${row.payDate ? `지급일 ${row.payDate}` : `배당락일 ${row.exDate}`} 배당으로 칸 채우기`}
+                  accessibilityLabel={fillLabel(row)}
                   disabled={disabled || !row.grossTotal}
                   onPress={() => {
                     if (!row.grossTotal) return;
-                    setApplied({ holdingId: holding.id, row });
+                    setApplied({ key: contextKey, row });
                     onApply({ ...row, grossTotal: row.grossTotal });
                   }}
                 />

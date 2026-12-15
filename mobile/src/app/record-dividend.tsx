@@ -23,6 +23,7 @@ import type { DividendRecord } from "@/types";
 import { confirmDestructive } from "@/utils/confirm";
 import { formatKRWFull } from "@/utils/format";
 import { baseCurrencyOf, findCurrency, formatFxRate, formatMoney, holdingCurrency, isForeignHolding } from "@/utils/money";
+import { isFillStale, resetFilledFields, type SuggestFill } from "@/utils/dividend-suggest";
 import { decimalInputError, FX_RATE_DECIMALS, parseDecimalInput, RequestKeyTracker, parsePositiveInt, todayString, validateDate } from "@/utils/records";
 
 type Errors = { holding?: string; amount?: string; gross?: string; net?: string; date?: string; fxRate?: string; received?: string };
@@ -70,6 +71,19 @@ export default function RecordDividendScreen() {
   const [recordsError, setRecordsError] = useState("");
   const submitLock = useRef(false);
   const dateRef = useRef<TextInput>(null);
+
+  // 배당 제안으로 채운 값 — 종목·계좌가 바뀌면 다른 보유의 값이 되므로 지운다(사용자가 고친 칸은 둔다: 기존 화면도 종목을 바꿀 때
+  // 사용자가 적은 금액·날짜는 두고 환율만 지운다). 렌더 중 조정(이전 값과 비교)이라 effect 를 쓰지 않는다.
+  const [fill, setFill] = useState<SuggestFill | null>(null);
+  if (fill && isFillStale(fill, holdingId, selectedAccountId)) {
+    const next = resetFilledFields(fill, { gross, date }, todayString());
+    setFill(null);
+    if (next.gross !== gross) setGross(next.gross);
+    if (next.date !== date) {
+      setDate(next.date);
+      if (fxSource === "naver_daily") setFx("", "user", null);
+    }
+  }
 
   const holdings = useMemo(() => summary?.holdings ?? [], [summary]);
   const holding = holdings.find((item) => item.id === holdingId) ?? null;
@@ -179,6 +193,7 @@ export default function RecordDividendScreen() {
       await createDividendBreakdown(session.token, selectedAccountId, { ...inputs, addRequestKey: addKey({ kind: "breakdown", ...inputs }) });
       const shown = n?.ok ? `세후 ${formatMoney(n.value, currencyCode, summary?.currencies, base)}` : g?.ok ? `세전 ${formatMoney(g.value, currencyCode, summary?.currencies, base)}` : "";
       setDone(`${holding.name} 배당 수령 ${shown}을 기록했습니다.`);
+      setFill(null);
       setGross("");
       setNet("");
       setFxRate("");
@@ -302,6 +317,7 @@ export default function RecordDividendScreen() {
     if (nextDate !== date) clearLoadedFx();
     setDate(nextDate);
     clearError("date");
+    if (holding) setFill({ holdingId: holding.id, accountId: selectedAccountId, gross: row.grossTotal, date: nextDate });
   };
 
   const handleAutoSaved = async (message: string) => {

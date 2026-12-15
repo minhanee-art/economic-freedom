@@ -43,6 +43,8 @@ function resetState() {
 
 function handler(query: string, values: unknown[]): unknown {
   if (/^(ALTER|CREATE|DROP)/.test(query)) return [];
+  // 수익률 스냅샷이 평가 전에 잡는 DB 시각(portfolio-returns.ts — 더 늦게 읽은 평가만 덮어쓴다)
+  if (query === "SELECT now()::text AS read_at") return [{ read_at: "2026-12-15 07:00:00.000001+00" }];
 
   if (query.startsWith("DELETE FROM telegram_link_codes WHERE user_id = ? AND ((account_id = ?")) {
     const [userId, accountId] = values as string[];

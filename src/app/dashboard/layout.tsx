@@ -431,14 +431,14 @@ export default function DashboardLayout({
                       <button
                         type="button"
                         onClick={closeAddAccount}
-                        className="h-11 flex-1 border border-hairline bg-surface text-sm font-semibold text-ink hover:bg-canvas-soft dark:border-zinc-700"
+                        className="btn btn-secondary flex-1"
                       >
                         취소
                       </button>
                       <button
                         type="submit"
                         disabled={isAccountSaving}
-                        className="h-11 flex-1 bg-brand text-sm font-semibold text-white hover:bg-brand-deep disabled:opacity-60"
+                        className="btn btn-primary flex-1"
                       >
                         {isAccountSaving ? "저장 중" : "계좌 추가"}
                       </button>
@@ -579,7 +579,7 @@ export default function DashboardLayout({
         aria-label="주요 메뉴"
         className="fixed inset-x-0 bottom-0 z-50 border-t border-hairline bg-surface pb-safe shadow-bar lg:hidden"
       >
-        <ul className="mx-auto grid h-20 max-w-140 grid-cols-5 items-center px-2">
+        <ul className="mx-auto grid h-16 max-w-140 grid-cols-5 items-center px-2">
           {bottomNavItems.map((item) => {
             const isActive = isNavItemActive(item, pathname);
             return (
@@ -592,7 +592,7 @@ export default function DashboardLayout({
                   onTouchStart={() => prefetchRoute(item.href)}
                   onMouseEnter={() => prefetchRoute(item.href)}
                   className={cn(
-                    "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
+                    "flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                     isActive
                       ? "text-brand-ink"
                       : "text-ink-mute hover:text-ink"

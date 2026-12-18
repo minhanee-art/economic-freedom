@@ -487,7 +487,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
         <button
           onClick={handleAdd}
           disabled={isAdding}
-          className="bg-brand hover:bg-brand-deep w-full h-11 text-white text-sm font-semibold shadow-card transition-shadow hover:shadow-float disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
+          className="btn btn-primary w-full"
         >
           {isAdding ? "추가 중..." : "배당금 추가"}
         </button>
@@ -518,11 +518,11 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
             <EmojiLine emoji="📅">위에서 직접 추가하거나 분배금을 자동조회하세요</EmojiLine>
           </ul>
         ) : (
-          <div className="space-y-2">
+          <ul className="panel list-rows">
             {dividends.map((d) => (
-              <div
+              <li
                 key={d.id}
-                className="flex items-center panel px-4 py-3 transition-shadow hover:shadow-float"
+                className="flex items-center px-4 py-3"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate" title={d.holding_name ?? undefined}>
@@ -558,9 +558,9 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                     />
                   </svg>
                 </button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </div>
@@ -669,7 +669,7 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
                 <button
                   onClick={() => handleFetch(h)}
                   disabled={status === "loading"}
-                  className="shrink-0 min-h-11 px-3.5 text-xs font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+                  className="btn btn-secondary shrink-0"
                 >
                   {status === "loading" ? "조회 중..." : "가져오기"}
                 </button>

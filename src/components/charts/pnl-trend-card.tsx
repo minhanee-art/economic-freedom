@@ -62,11 +62,7 @@ export function PnlTrendCard({
                 setRange(option.value);
                 setChanged(true);
               }}
-              className={`border px-2 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-                range === option.value
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950"
-                  : "border-zinc-200 bg-surface text-ink-mute hover:border-indigo-200 hover:text-indigo-600 dark:border-zinc-700"
-              }`}
+              className="chip"
             >
               {option.label}
             </button>

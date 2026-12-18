@@ -80,7 +80,7 @@ export function UsDividendSuggest({
           type="button"
           onClick={load}
           disabled={view.status === "loading"}
-          className="shrink-0 min-h-11 px-3.5 text-xs font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+          className="btn btn-secondary shrink-0"
         >
           {view.status === "loading" ? "불러오는 중..." : view.status === "ready" ? "다시 불러오기" : "배당 제안 불러오기"}
         </button>
@@ -129,7 +129,7 @@ export function UsDividendSuggest({
                     setApplied({ key: contextKey, row });
                     onApply({ ...row, grossTotal: row.grossTotal });
                   }}
-                  className="shrink-0 min-h-11 px-3 text-xs font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+                  className="btn btn-secondary btn-compact shrink-0"
                 >
                   채우기
                 </button>

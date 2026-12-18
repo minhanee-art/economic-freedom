@@ -184,7 +184,7 @@ export function ForeignPurchaseForm({
       </button>
       <p className="text-xs text-ink-mute">환율·결제액·수수료를 모르면 비워 두세요. 비운 값은 &quot;알 수 없음&quot;으로 남고 지어내 채우지 않습니다.</p>
       <button type="button" onClick={submit} disabled={saving}
-        className="h-11 w-full bg-brand text-sm font-semibold text-white hover:bg-brand-deep disabled:opacity-50">
+        className="btn btn-primary w-full">
         {saving ? "저장 중…" : "매수 기록 저장"}
       </button>
       {status && <StatusLine ok={status.ok} message={status.message} />}

@@ -378,7 +378,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
               type="button"
               onClick={handleAddHolding}
               disabled={isAdding}
-              className="w-full h-11 text-sm font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+              className="btn btn-secondary w-full"
             >
               {isAdding ? "추가 중…" : "종목 추가"}
             </button>

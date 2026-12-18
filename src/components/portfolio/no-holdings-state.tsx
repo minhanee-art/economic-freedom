@@ -36,7 +36,7 @@ export function NoHoldingsState({
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Link
           href={ADD_HOLDING_HREF}
-          className="inline-flex h-11 items-center justify-center border border-brand bg-brand px-4 text-xs font-bold text-white transition-colors hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+          className="btn btn-primary"
         >
           {actionLabel}
         </Link>

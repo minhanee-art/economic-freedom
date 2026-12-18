@@ -265,7 +265,7 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
           type="button"
           onClick={load}
           disabled={loading}
-          className="h-11 shrink-0 border border-hairline bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas-soft disabled:opacity-50 dark:border-zinc-700"
+          className="btn btn-secondary btn-compact shrink-0"
         >
           {loading ? "불러오는 중" : "그날 고시 환율 불러오기"}
         </button>

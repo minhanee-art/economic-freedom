@@ -177,7 +177,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
               type="button"
               onClick={handleAddWatchlist}
               disabled={isAddingWl}
-              className="h-11 px-4 text-sm font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+              className="btn btn-secondary"
             >
               {isAddingWl ? "추가 중…" : "+ 추가"}
             </button>
@@ -273,7 +273,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
             type="button"
             onClick={handleAddCalendar}
             disabled={isAddingCal}
-            className="w-full h-11 text-sm font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+            className="btn btn-secondary w-full"
           >
             {isAddingCal ? "추가 중…" : "+ 추가"}
           </button>

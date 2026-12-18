@@ -1138,11 +1138,8 @@ export function HoldingCandlePanel({ holding, className = "" }: { holding: Holdi
                 setRemoteCandles([]);
                 setChartError("");
               }}
-              className={`border px-2 py-1 text-xs font-semibold transition-colors ${
-                period === option.value
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950"
-                  : "border-zinc-200 bg-surface text-ink-mute hover:border-indigo-200 hover:text-indigo-600 dark:border-zinc-700"
-              }`}
+              aria-pressed={period === option.value}
+              className="chip"
             >
               {option.label}
             </button>

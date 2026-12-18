@@ -847,7 +847,7 @@ export function BuyClient({
           </div>
           <button
             onClick={() => setShowConfirm(true)}
-            className="w-full h-12 font-semibold text-white bg-brand hover:bg-brand-deep transition-colors mt-3"
+            className="btn btn-primary w-full mt-3"
           >
             기록 저장
           </button>
@@ -911,7 +911,7 @@ export function BuyClient({
               <button
                 onClick={handleExecute}
                 disabled={isExecuting || actualTotalSpent <= 0}
-                className="flex-1 h-11 bg-brand text-white text-sm font-semibold transition-colors hover:bg-brand-deep disabled:opacity-50"
+                className="btn btn-primary flex-1"
               >
                 {isExecuting ? "저장 중..." : "기록 저장"}
               </button>
@@ -1047,7 +1047,7 @@ function BuyPlanCard({
               type="button"
               onClick={onSaveRecord}
               disabled={isSaveDisabled}
-              className="mt-3 w-full h-11 text-xs font-semibold disabled:cursor-not-allowed border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+              className="btn btn-secondary mt-3 w-full"
             >
               {isSavingRecord ? "저장 중..." : "이 종목만 기록 저장"}
             </button>

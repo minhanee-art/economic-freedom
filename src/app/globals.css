@@ -162,10 +162,10 @@ body {
   overflow-wrap: break-word;
 }
 
-/* 고정 헤더(4rem)와 모바일 하단 탭(5rem)이 초점 받은 요소·앵커 이동을 가리지 않게 */
+/* 고정 헤더(4rem)와 모바일 하단 탭(4rem)이 초점 받은 요소·앵커 이동을 가리지 않게 */
 html {
   scroll-padding-top: 5rem;
-  scroll-padding-bottom: 6rem;
+  scroll-padding-bottom: 5rem;
 }
 
 /* 누를 수 있는 것은 손가락 모양, 두 번 탭 확대 지연 없이 */
@@ -232,7 +232,7 @@ input,
   padding-bottom: env(safe-area-inset-bottom);
 }
 @utility pb-bottom-nav {
-  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(4rem + env(safe-area-inset-bottom));
 }
 @utility max-h-below-header {
   max-height: calc(100dvh - 4rem);

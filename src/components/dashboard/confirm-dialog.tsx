@@ -161,7 +161,7 @@ export function ConfirmDialog({
             ref={cancelRef}
             type="button"
             onClick={() => onClose(false)}
-            className="h-11 border border-hairline bg-surface px-5 text-sm font-semibold text-ink transition-colors hover:bg-canvas-soft dark:border-zinc-700"
+            className="btn btn-secondary"
           >
             {cancelLabel}
           </button>

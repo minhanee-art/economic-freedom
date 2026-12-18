@@ -24,12 +24,7 @@ export function DisplayTab() {
             type="button"
             onClick={() => setTheme(opt.value)}
             aria-pressed={theme === opt.value}
-            className={cn(
-              "flex-1 h-11 border text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
-              theme === opt.value
-                ? "bg-brand text-white border-brand"
-                : "border-hairline dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800"
-            )}
+            className="chip flex-1"
           >
             {opt.label}
           </button>

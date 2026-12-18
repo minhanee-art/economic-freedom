@@ -679,7 +679,7 @@ function ReturnSummaryCard({
             type="button"
             onClick={onSend}
             disabled={isSending || !summary?.telegramChatIdMasked}
-            className="h-10 border border-hairline bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft dark:border-zinc-700 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+            className="btn btn-secondary btn-compact"
           >
             {isSending ? "전송 중" : "텔레그램 전송"}
           </button>

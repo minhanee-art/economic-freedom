@@ -107,7 +107,7 @@ export function PasswordCard({ session, onSessionChange }: { session: AuthSessio
       title="비밀번호"
       info={
         hasPassword === false ? (
-          <InfoTip label="비밀번호 설정 설명">Google로 가입한 계정입니다. 비밀번호를 만들면 앱에서도 이메일과 비밀번호로 로그인할 수 있습니다.</InfoTip>
+          <InfoTip label="비밀번호 설정 설명">소셜 로그인으로 가입한 계정입니다. 비밀번호를 만들면 이메일과 비밀번호로도 로그인할 수 있습니다.</InfoTip>
         ) : undefined
       }
     >

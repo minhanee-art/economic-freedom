@@ -78,3 +78,25 @@ export async function exchangeGoogleCode(
   });
   return { session: toSession(body), passwordCleared: body.passwordCleared === true };
 }
+
+export type AppleLoginPayload = {
+  identityToken: string;
+  nonce: string;
+  fullName?: string;
+  authorizationCode?: string;
+};
+
+/**
+ * Apple 로그인(iOS): identityToken 과 rawNonce 를 검증해 세션을 받는다.
+ * passwordCleared: 기존 이메일·비밀번호 계정에 Apple 을 처음 연결하면서 기존 비밀번호가 무효화됐으면 true.
+ */
+export async function loginWithApple(
+  payload: AppleLoginPayload
+): Promise<{ session: AuthSession; passwordCleared: boolean }> {
+  const body = await apiRequest<AuthResponse & { passwordCleared?: unknown }>("/api/mobile/auth/apple", {
+    method: "POST",
+    body: payload,
+    fallbackError: "Apple 로그인을 완료하지 못했습니다.",
+  });
+  return { session: toSession(body), passwordCleared: body.passwordCleared === true };
+}

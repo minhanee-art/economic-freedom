@@ -9,8 +9,10 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { TextField } from "@/components/Field";
 import { EmojiLine, EmojiList } from "@/components/InfoTip";
+import { AppleLoginButton } from "@/components/AppleLoginButton";
 import { GoogleLoginButton } from "@/components/GoogleLoginButton";
 import { FormError } from "@/components/Parts";
+import { appleLoginAvailable } from "@/auth/apple";
 import { googleLoginAvailable } from "@/auth/google";
 import { saveSession } from "@/storage/session";
 import { colors, radius, touchTarget, type } from "@/styles/theme";
@@ -114,6 +116,7 @@ export default function SignupScreen() {
         />
         {error ? <FormError>{error}</FormError> : null}
         <Button label="회원가입" busy={isSubmitting} busyLabel="가입 중" onPress={handleSignup} />
+        {appleLoginAvailable ? <AppleLoginButton mode="signup" onError={setError} disabled={isSubmitting} /> : null}
         {googleLoginAvailable ? (
           <GoogleLoginButton label="Google로 회원가입" onError={setError} disabled={isSubmitting} />
         ) : null}

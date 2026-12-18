@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { clearSessionCookie, getBearerSession, getRequestSession, getSession } from "@/lib/session";
 import { ensureProfile } from "@/lib/profile";
 import { authRateLimit, clientIp } from "@/lib/rate-limit";
+import { revokeAppleAccountIfLinked } from "@/lib/apple-auth";
 
 /** 프로필 조회 — 쿠키 세션 또는 Bearer 토큰(getRequestSession: 둘 다 session_version 폐기 검사를 거친다). */
 export async function GET(request: Request) {
@@ -63,6 +64,7 @@ export async function DELETE(request: Request) {
     }
   }
 
+  await revokeAppleAccountIfLinked(session.userId);
   await sql`DELETE FROM users WHERE id = ${session.userId}`;
 
   const res = NextResponse.json({ ok: true });

@@ -15,13 +15,11 @@ export interface SettingsTools {
   confirm: (options: ConfirmOptions) => Promise<boolean>;
 }
 
-/** 설정 패널 한 장(한 겹 테두리 + shadow-card). */
-export const panelClass = "border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card space-y-3";
+/** 설정 패널 한 장 — globals.css 의 공통 유틸리티(DESIGN.md 'Component Tokens'). */
+export const panelClass = "panel panel-pad space-y-3";
 
-/** 일반 입력칸. #main-content 규칙이 16px·44px 을 보장한다. */
-export const inputClass =
-  "w-full h-11 border border-hairline bg-white transition-colors px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus:border-brand dark:border-zinc-700 dark:bg-zinc-800";
+/** 일반 입력칸. */
+export const inputClass = "field";
 
-/** 보조 버튼(흰 면 + hairline + 잉크 글자). */
-export const secondaryButtonClass =
-  "h-11 border border-hairline bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:bg-canvas-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60 dark:border-zinc-700";
+/** 보조 버튼. */
+export const secondaryButtonClass = "btn btn-secondary";

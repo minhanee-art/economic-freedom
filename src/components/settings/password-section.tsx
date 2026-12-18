@@ -6,8 +6,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 
 type Status = { kind: "idle" | "saving" } | { kind: "done"; message: string } | { kind: "error"; message: string };
 
-const inputClass =
-  "w-full h-10 border border-hairline bg-white transition px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800";
+const inputClass = "field";
 
 export function PasswordSection() {
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);

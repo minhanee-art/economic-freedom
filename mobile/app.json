@@ -2,7 +2,7 @@
   "expo": {
     "name": "가족연금계획",
     "slug": "economic-freedom",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "economicfreedom",
     "orientation": "default",
     "icon": "./assets/icon.png",

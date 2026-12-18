@@ -2,7 +2,7 @@
   "expo": {
     "name": "가족연금계획",
     "slug": "economic-freedom",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "economicfreedom",
     "orientation": "default",
     "icon": "./assets/icon.png",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "family.pension.plan",
-      "versionCode": 9,
+      "versionCode": 10,
       "adaptiveIcon": {
         "backgroundColor": "#1c1e54",
         "foregroundImage": "./assets/android-icon-foreground.png",

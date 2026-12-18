@@ -13,7 +13,7 @@ type GoogleLoginButtonProps = {
   disabled?: boolean;
 };
 
-/** Android 전용 Google 로그인 버튼. 화면에서 googleLoginAvailable 로 감싸 쓴다. 브라우저를 닫아 취소하면 아무것도 띄우지 않는다. */
+/** Android·iOS용 Google 로그인 버튼. 화면에서 googleLoginAvailable 로 감싸 쓴다. 브라우저를 닫아 취소하면 아무것도 띄우지 않는다. */
 export function GoogleLoginButton({ label, onError, disabled }: GoogleLoginButtonProps) {
   const [busy, setBusy] = useState(false);
 

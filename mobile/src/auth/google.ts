@@ -3,20 +3,22 @@ import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import { exchangeGoogleCode } from "@/api/auth";
 import { webUrl } from "@/api/client";
-import { googleRedirectUrl } from "@/auth/googleRedirect";
+import { googleRedirectUrl, MOBILE_GOOGLE_SCHEME_REDIRECT } from "@/auth/googleRedirect";
 import type { AuthSession } from "@/types";
 
 /**
- * 앱 Google 로그인(Android 전용).
+ * 앱 Google 로그인(Android · iOS).
  *
- * 흐름: verifier·challenge 생성 → 브라우저 탭으로 {BASE}/api/auth/google?mobile=2&challenge=C →
- * 서버가 {BASE}/app-auth/google?code=… (Android App Link) 로 돌려보냄 → code 와 verifier 를 교환 API 에 보내 세션을 받는다.
- * 커스텀 스킴(economicfreedom://)은 같은 기기의 다른 앱이 가로챌 수 있어, 서명 지문으로 검증되는 App Link 를 쓴다.
- * iOS 는 App Store 4.8 때문에 넣지 않는다(화면에서 버튼을 Android 에서만 보인다).
+ * 흐름:
+ * - Android: verifier·challenge 생성 → {BASE}/api/auth/google?mobile=2&challenge=C →
+ *   서버가 {BASE}/app-auth/google?code=… (Android App Link) 로 돌려보냄 → code·verifier 교환.
+ * - iOS: ASWebAuthenticationSession 이 커스텀 스킴을 앱 세션 안에서 직접 가로채므로
+ *   {BASE}/api/auth/google?mobile=1&challenge=C → economicfreedom://auth/google?code=… 로 복귀 후 교환.
+ *   iOS 는 App Store 4.8 충족을 위해 Sign in with Apple 버튼과 함께 제공한다.
  */
 
 /** Google 로그인 버튼을 보일 플랫폼인지. */
-export const googleLoginAvailable = Platform.OS === "android";
+export const googleLoginAvailable = Platform.OS === "android" || Platform.OS === "ios";
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   google_failed: "Google 로그인에 실패했습니다. 잠시 후 다시 시도해주세요.",
@@ -68,7 +70,8 @@ export function parseGoogleRedirect(url: string, redirectUrl: string): Map<strin
   const withoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
   const queryIndex = withoutHash.indexOf("?");
   const base = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
-  if (!redirectUrl.startsWith("https://") || base !== redirectUrl) return null;
+  const allowedRedirect = redirectUrl.startsWith("https://") || redirectUrl === MOBILE_GOOGLE_SCHEME_REDIRECT;
+  if (!allowedRedirect || base !== redirectUrl) return null;
   const params = new Map<string, string>();
   if (queryIndex === -1) return params;
   for (const pair of withoutHash.slice(queryIndex + 1).split("&")) {
@@ -98,8 +101,9 @@ export type GoogleLoginResult =
  */
 export async function signInWithGoogle(): Promise<GoogleLoginResult> {
   const { verifier, challenge } = await createPkcePair();
-  const startUrl = webUrl(`/api/auth/google?mobile=2&challenge=${challenge}`);
-  const redirectUrl = googleRedirectUrl();
+  const isIos = Platform.OS === "ios";
+  const startUrl = webUrl(`/api/auth/google?mobile=${isIos ? "1" : "2"}&challenge=${challenge}`);
+  const redirectUrl = isIos ? MOBILE_GOOGLE_SCHEME_REDIRECT : googleRedirectUrl();
   if (!startUrl || !redirectUrl) throw new Error(CONNECTION_ERROR);
 
   const result = await WebBrowser.openAuthSessionAsync(startUrl, redirectUrl);

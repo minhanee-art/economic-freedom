@@ -11,6 +11,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "family.pension.plan",
       "buildNumber": "2",
+      "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -76,7 +77,8 @@
           "backgroundColor": "#1c1e54"
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-apple-authentication"
     ],
     "experiments": {
       "typedRoutes": true

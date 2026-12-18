@@ -241,7 +241,7 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
         {!isLogin && (
           <p className="text-sm leading-6 text-zinc-600 break-keep dark:text-zinc-400">
             가입하면{" "}
-            <Link href="/privacy" className="font-semibold text-indigo-600 underline underline-offset-4 dark:text-indigo-300">
+            <Link href="/privacy" className="font-semibold text-brand-ink underline underline-offset-4">
               개인정보처리방침
             </Link>
             에 동의한 것으로 봅니다.
@@ -280,7 +280,7 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
         {isLogin ? "계정이 없으신가요?" : "이미 계정이 있으신가요?"}{" "}
         <Link
           href={isLogin ? "/signup" : "/login"}
-          className="inline-flex min-h-11 items-center font-semibold text-indigo-600 underline underline-offset-4 hover:text-indigo-700 dark:text-indigo-300"
+          className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline underline-offset-4 hover:text-indigo-700"
         >
           {isLogin ? "회원가입" : "로그인"}
         </Link>
@@ -300,7 +300,7 @@ function AuthShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <main className="flex flex-1 items-start justify-center px-4 py-10 sm:items-center sm:py-16">
-        <div className="w-full max-w-sm border border-zinc-200 bg-white p-6 sm:p-8 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="w-full max-w-sm border border-hairline bg-surface p-6 sm:p-8">
           {children}
         </div>
       </main>

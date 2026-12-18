@@ -58,10 +58,10 @@ const CHILD_INVESTMENT_RECORDS: { title: string; desc: string }[] = [
 /** 접는 구역 — 첫 구역만 펼쳐 두고 나머지는 제목만 보이게 한다. */
 function Section({ title, defaultOpen = false, children }: { title: string; defaultOpen?: boolean; children: ReactNode }) {
   return (
-    <details className="group overflow-hidden border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900" open={defaultOpen}>
+    <details className="group overflow-hidden border border-hairline bg-surface" open={defaultOpen}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand">
         {title}
-        <svg aria-hidden="true" className="size-4 shrink-0 text-zinc-500 transition-transform group-open:rotate-180 dark:text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <svg aria-hidden="true" className="size-4 shrink-0 text-ink-mute transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
       </summary>
@@ -93,7 +93,7 @@ function Steps({ items }: { items: ReactNode[] }) {
     <ol className="space-y-2">
       {items.map((s, i) => (
         <li key={i} className="flex gap-2.5">
-          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center bg-indigo-100 text-xs font-bold text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300">
+          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center bg-indigo-100 text-xs font-bold text-brand-ink dark:bg-indigo-900/40">
             {i + 1}
           </span>
           <span className="min-w-0 flex-1 leading-relaxed">{s}</span>
@@ -141,12 +141,12 @@ export function GiftTaxGuide() {
 
         <div>
           <SubTitle>증여세 세율 (초과누진세율)</SubTitle>
-          <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400 sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
+          <p className="mb-1 text-xs text-ink-mute sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
           <div tabIndex={0} role="region" aria-label="증여세 세율 표" className="-mx-1 overflow-x-auto">
             <table className="w-full border-collapse text-xs">
               <caption className="sr-only">증여세 과세표준별 세율과 누진공제액</caption>
               <thead>
-                <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                <tr className="border-b border-zinc-200 text-ink-mute dark:border-zinc-700">
                   <th scope="col" className="px-1 py-1.5 text-left font-medium">과세표준</th>
                   <th scope="col" className="px-1 py-1.5 text-right font-medium">세율</th>
                   <th scope="col" className="px-1 py-1.5 text-right font-medium">누진공제액</th>
@@ -154,7 +154,7 @@ export function GiftTaxGuide() {
               </thead>
               <tbody>
                 {BRACKET_ROWS.map((r) => (
-                  <tr key={r.range} className="border-b border-zinc-100 last:border-0 dark:border-zinc-800">
+                  <tr key={r.range} className="border-b border-hairline last:border-0">
                     <td className="px-1 py-1.5">{r.range}</td>
                     <td className="px-1 py-1.5 text-right tabular-nums">{r.rate}</td>
                     <td className="px-1 py-1.5 text-right tabular-nums">{r.deduction}</td>
@@ -163,12 +163,12 @@ export function GiftTaxGuide() {
               </tbody>
             </table>
           </div>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">산출세액 = 과세표준 × 세율 − 누진공제액</p>
+          <p className="mt-1 text-xs text-ink-mute">산출세액 = 과세표준 × 세율 − 누진공제액</p>
         </div>
       </Section>
 
       <Section title="1-1. 일괄 증여 시 처리 방법">
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">목돈을 한 번에 자녀 계좌로 이체하는 경우</p>
+        <p className="text-xs text-ink-mute">목돈을 한 번에 자녀 계좌로 이체하는 경우</p>
         <Steps
           items={[
             <>
@@ -212,7 +212,7 @@ export function GiftTaxGuide() {
       </Section>
 
       <Section title="1-2. 분할 증여(적립식) 시 처리 방법 — 적금처럼 매달 넣는 경우">
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">매달 자녀 계좌에 일정 금액을 입금하는 경우 두 가지 방식이 있습니다.</p>
+        <p className="text-xs text-ink-mute">매달 자녀 계좌에 일정 금액을 입금하는 경우 두 가지 방식이 있습니다.</p>
 
         <div>
           <SubTitle>방식 A. 사전 신고 없이 매회 개별 증여로 처리</SubTitle>
@@ -277,7 +277,7 @@ export function GiftTaxGuide() {
         <div>
           <SubTitle>서류 만드는 순서</SubTitle>
           <Steps items={INSTALLMENT_DOC_STEPS} />
-          <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-2 text-xs text-ink-mute">
             외부 계산 도구를 써도 최종 신고 전 홈택스 자동계산 결과와 첨부서류 금액이 일치하는지 확인하세요.
           </p>
         </div>

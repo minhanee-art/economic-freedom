@@ -348,7 +348,7 @@ test("파이 고정 줄: 금액이 파이 옆 범례와 같은 표기다", async
   const { container } = rtl.render(<CategoryPieChart data={pie} />);
   const box = await rtl.screen.findByRole("application");
   rtl.fireEvent.keyDown(box, { key: "ArrowRight" });
-  const legend = container.querySelector(".text-xs.text-zinc-500")?.textContent ?? "";
+  const legend = container.querySelector(".text-xs.text-ink-mute")?.textContent ?? "";
   assert.ok(legend.length > 0);
   assert.ok(text("category-readout").includes(legend), `${text("category-readout")} / ${legend}`);
 });

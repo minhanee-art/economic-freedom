@@ -16,7 +16,7 @@ export function DisplayTab() {
   return (
     <section aria-labelledby="settings-theme" className={panelClass}>
       <h2 id="settings-theme" className="text-base font-bold tracking-tight">테마</h2>
-      <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">시스템을 고르면 기기의 라이트·다크 설정을 따릅니다.</p>
+      <p className="text-xs leading-relaxed text-ink-mute">시스템을 고르면 기기의 라이트·다크 설정을 따릅니다.</p>
       <div className="flex flex-wrap gap-2">
         {THEME_OPTIONS.map((opt) => (
           <button

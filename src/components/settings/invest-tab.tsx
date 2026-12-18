@@ -219,7 +219,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
           <label htmlFor="settings-field-2">월 적립금</label>
         </h2>
         <form onSubmit={saveBudget} className="space-y-2">
-          <p id="settings-monthly-budget-help" className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p id="settings-monthly-budget-help" className="text-xs leading-relaxed text-ink-mute">
             매달 넣을 금액입니다. 홈 요약과 &lsquo;적립 배분 계산&rsquo;이 이 금액을 목표 비중대로 나눠 보여 줍니다. 적립금을 쓰지 않으면 0 을 입력하세요.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -237,7 +237,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 placeholder="예: 500,000…"
                 className="w-full h-11 border border-hairline bg-white pl-3 pr-9 text-sm text-right tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus:border-brand dark:border-zinc-700 dark:bg-zinc-800"
               />
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-zinc-500 dark:text-zinc-400">원</span>
+              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-mute">원</span>
             </div>
             <SaveButton state={budgetState} label="월 적립금 저장" testId="settings-save-budget" />
           </div>
@@ -251,7 +251,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
         className={cn(
           "px-4 py-3 text-sm font-medium tabular-nums shadow-card",
           isTarget100
-            ? "bg-surface text-success border border-hairline dark:border-zinc-800"
+            ? "bg-surface text-success border border-hairline"
             : "bg-caution-soft text-caution border border-caution/30"
         )}
       >
@@ -266,7 +266,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
             종목 관리 ({holdings.length})
           </h2>
           <div className="flex items-center gap-2">
-            <div className="flex items-center border border-hairline dark:border-zinc-700 overflow-hidden text-xs bg-white dark:bg-zinc-900 shadow-card">
+            <div className="flex items-center panel dark:border-zinc-700 overflow-hidden text-xs">
               {(
                 [
                   { value: "none", label: "전체" },
@@ -283,7 +283,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                     "px-3 py-1.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand",
                     holdingGroupBy === opt.value
                       ? "bg-brand text-white"
-                      : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      : "text-ink-mute hover:bg-zinc-100 dark:hover:bg-zinc-800"
                   )}
                 >
                   {opt.label}
@@ -294,7 +294,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
               type="button"
               aria-expanded={showAdd}
               onClick={() => setShowAdd(!showAdd)}
-              className="border border-hairline dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-brand hover:bg-indigo-50 dark:hover:bg-zinc-800 shadow-card transition-colors dark:text-indigo-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="panel dark:border-zinc-700 px-3 py-1.5 text-xs font-semibold text-brand-ink hover:bg-indigo-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               {showAdd ? "닫기" : "+ 새 종목"}
             </button>
@@ -306,7 +306,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
           <div className="border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-900/10 p-5 space-y-3 shadow-card">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="settings-field-3" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">종목코드</label>
+                <label htmlFor="settings-field-3" className="block text-xs text-ink-mute mb-1">종목코드</label>
                 <input id="settings-field-3"
                   name="code"
                   type="text"
@@ -319,7 +319,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 />
               </div>
               <div>
-                <label htmlFor="settings-field-4" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">종목명</label>
+                <label htmlFor="settings-field-4" className="block text-xs text-ink-mute mb-1">종목명</label>
                 <input id="settings-field-4"
                   name="name"
                   type="text"
@@ -331,7 +331,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 />
               </div>
               <div>
-                <label htmlFor="settings-field-5" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">자산군</label>
+                <label htmlFor="settings-field-5" className="block text-xs text-ink-mute mb-1">자산군</label>
                 <select id="settings-field-5"
                   name="category"
                   value={newCategory}
@@ -346,7 +346,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 </select>
               </div>
               <div>
-                <label htmlFor="settings-field-6" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">소분류</label>
+                <label htmlFor="settings-field-6" className="block text-xs text-ink-mute mb-1">소분류</label>
                 <input id="settings-field-6"
                   name="subCategory"
                   type="text"
@@ -358,7 +358,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 />
               </div>
               <div className="col-span-2">
-                <label htmlFor="settings-field-7" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">현재가 (원)</label>
+                <label htmlFor="settings-field-7" className="block text-xs text-ink-mute mb-1">현재가 (원)</label>
                 <input id="settings-field-7"
                   name="currentPrice"
                   type="text"
@@ -395,11 +395,11 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                     className="dot-bg w-2.5 h-2.5 shrink-0"
                     style={{ "--dot-bg": getCategoryColor(group.categoryKey) } as CSSProperties}
                   />
-                  <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                  <span className="text-xs font-semibold text-ink-mute">
                     {group.label}
                   </span>
                   <div className="flex-1 h-px bg-zinc-100 dark:bg-zinc-800" />
-                  <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  <span className="text-xs font-semibold text-ink-mute tabular-nums">
                     {group.totalPct.toFixed(1)}%
                   </span>
                 </div>
@@ -439,12 +439,12 @@ function HoldingSettingCard({
   // 목표 비중 칸도 같다 — 비우면 0 으로 저장하지 않고 오류만 보인다(0% 는 0 을 입력)
   const [targetError, setTargetError] = useState<string | null>(null);
   return (
-    <div className="flex border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-card transition-shadow hover:shadow-float">
+    <div className="flex panel overflow-hidden transition-shadow hover:shadow-float">
       <div className="flex-1 px-4 py-3 space-y-2">
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-semibold"><span aria-hidden="true" className="dot-bg mr-1.5 inline-block h-2 w-2 shrink-0 align-middle" style={{"--dot-bg": getCategoryColor(h.category) } as CSSProperties} />{h.name}</p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+            <p className="text-xs text-ink-mute tabular-nums">
               {h.code} · {h.category}/{h.sub_category} · {foreignCurrency(h) ? formatQuantity(h.shares_dec) : Number(h.shares).toLocaleString()}주 보유
             </p>
           </div>
@@ -477,18 +477,18 @@ function HoldingSettingCard({
             {foreignCurrency(h) ? (
               // 외화 종목: 원본 통화로 보여 주기만 한다 — 원화 현재가 칸에 외화 값을 저장하는 경로를 만들지 않는다(서버도 409)
               <>
-                <p className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">현재가 ({foreignCurrency(h)})</p>
+                <p className="block text-xs text-ink-mute mb-0.5">현재가 ({foreignCurrency(h)})</p>
                 <p
                   data-testid={`holding-${h.id}-foreign-price`}
                   className="flex h-8 items-center justify-end border border-hairline bg-canvas-soft px-2 text-sm tabular-nums text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
                 >
                   {h.current_price_dec ? formatUnitPrice(h.current_price_dec, foreignCurrency(h)!) : "알 수 없음"}
                 </p>
-                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">외화 종목의 현재가는 이 탭에서 고치지 않습니다.</p>
+                <p className="mt-0.5 text-xs text-ink-mute">외화 종목의 현재가는 이 탭에서 고치지 않습니다.</p>
               </>
             ) : (
               <>
-                <label htmlFor={`holding-${h.id}-price`} className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">현재가 (원)</label>
+                <label htmlFor={`holding-${h.id}-price`} className="block text-xs text-ink-mute mb-0.5">현재가 (원)</label>
                 <input id={`holding-${h.id}-price`}
                   name={`holding-${h.id}-price`}
                   type="text"
@@ -512,7 +512,7 @@ function HoldingSettingCard({
             )}
           </div>
           <div>
-            <label htmlFor={`holding-${h.id}-target`} className="block text-xs text-zinc-500 dark:text-zinc-400 mb-0.5">목표 비중 (%)</label>
+            <label htmlFor={`holding-${h.id}-target`} className="block text-xs text-ink-mute mb-0.5">목표 비중 (%)</label>
             <input id={`holding-${h.id}-target`}
               name={`holding-${h.id}-target`}
               type="number"

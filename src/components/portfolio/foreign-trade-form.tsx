@@ -205,7 +205,7 @@ export function ForeignTradeForm({
   }
 
   return (
-    <div className="mt-3 space-y-3 border border-hairline bg-canvas-soft p-3 dark:border-zinc-800" data-testid={`foreign-${action}-form`}>
+    <div className="mt-3 space-y-3 border border-hairline bg-canvas-soft p-3" data-testid={`foreign-${action}-form`}>
       <p className="text-xs font-semibold text-ink">
         {holdingName} {label} 기록 <span className="font-normal text-ink-mute">({currency} 원본 통화)</span>
       </p>

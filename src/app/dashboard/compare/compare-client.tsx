@@ -362,7 +362,7 @@ export function CompareClient({ holdings }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight text-ink">ETF 종목 비교</h1>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs leading-relaxed text-ink-mute">
             공개 시세를 나란히 놓고 보는 참고 정보이며 투자 권유가 아닙니다. 주문은 실행되지 않습니다.
           </p>
         </div>
@@ -377,7 +377,7 @@ export function CompareClient({ holdings }: Props) {
           )}
           <button
             onClick={() => setShowSearch(!showSearch)}
-            className="border border-hairline bg-white px-4 py-1.5 text-xs font-medium text-indigo-600 shadow-card transition-colors hover:shadow-float hover:border-indigo-200 dark:bg-zinc-900 dark:border-zinc-700 dark:text-indigo-300"
+            className="panel px-4 py-1.5 text-xs font-medium text-brand-ink transition-colors hover:shadow-float hover:border-indigo-200 dark:border-zinc-700"
           >
             {showSearch ? "검색 닫기" : "종목 검색"}
           </button>
@@ -404,7 +404,7 @@ export function CompareClient({ holdings }: Props) {
               </button>
             </span>
           ))}
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 self-center tabular-nums">
+          <span className="text-xs text-ink-mute self-center tabular-nums">
             {selected.length}/{maxSelect}
           </span>
         </div>
@@ -412,13 +412,13 @@ export function CompareClient({ holdings }: Props) {
 
       {/* 검색 영역 */}
       {showSearch && (
-        <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-card space-y-3">
+        <div className="panel panel-pad space-y-3">
           {addStatus && (
             <p
               role={addStatus.kind === "error" ? "alert" : "status"}
               className={`border px-3 py-2 text-xs leading-relaxed ${
                 addStatus.kind === "done"
-                  ? "border-hairline bg-surface text-ink dark:border-zinc-800"
+                  ? "border-hairline bg-surface text-ink"
                   : "border-danger-line bg-danger-soft text-danger"
               }`}
             >
@@ -427,7 +427,7 @@ export function CompareClient({ holdings }: Props) {
           )}
           <div className="relative">
             <svg aria-hidden="true"
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 dark:text-zinc-400"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-mute"
               fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}
             >
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
@@ -450,7 +450,7 @@ export function CompareClient({ holdings }: Props) {
                   "inline-flex min-h-10 items-center px-3 text-xs font-medium whitespace-nowrap transition-colors",
                   activeTheme === t
                     ? "border border-brand bg-brand text-white"
-                    : "border border-hairline bg-white text-zinc-500 dark:text-zinc-400 hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:border-zinc-700"
+                    : "border border-hairline bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:border-zinc-700"
                 )}
               >
                 {t}
@@ -459,7 +459,7 @@ export function CompareClient({ holdings }: Props) {
           </div>
 
           <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            <label className="flex flex-col gap-1 text-xs font-medium text-ink-mute">
               정렬
               <select
                 value={sortBy}
@@ -471,16 +471,16 @@ export function CompareClient({ holdings }: Props) {
                 ))}
               </select>
             </label>
-            <EmojiLine as="p" emoji="💧" className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <EmojiLine as="p" emoji="💧" className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-ink-mute">
               거래량·거래대금이 적은 ETF 는 사고팔기 어려울 수 있습니다(유동성).
             </EmojiLine>
           </div>
 
           <div tabIndex={0} role="region" aria-label="ETF 검색 결과" className="max-h-112 overflow-y-auto space-y-1">
             {isSearching ? (
-              <p className="py-4 text-center text-sm text-zinc-500 dark:text-zinc-400">검색 중...</p>
+              <p className="py-4 text-center text-sm text-ink-mute">검색 중...</p>
             ) : searchResults.length === 0 ? (
-              <p className="py-4 text-center text-sm text-zinc-500 dark:text-zinc-400">결과 없음</p>
+              <p className="py-4 text-center text-sm text-ink-mute">결과 없음</p>
             ) : (
               searchResults.map((etf) => {
                 const isSel = selected.some((s) => s.code === etf.code);
@@ -502,18 +502,18 @@ export function CompareClient({ holdings }: Props) {
                       <div className="flex items-center gap-1.5">
                         <p className="text-sm font-medium truncate" title={etf.name}>{etf.name}</p>
                         {isMy && (
-                          <span className="shrink-0 px-2 py-0.5 text-xs font-medium bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300">
+                          <span className="shrink-0 px-2 py-0.5 text-xs font-medium bg-indigo-50 text-brand-ink dark:bg-indigo-900/30">
                             내 종목
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                      <p className="text-xs text-ink-mute tabular-nums">
                         <strong className="font-semibold text-zinc-700 dark:text-zinc-200">{etf.code}</strong> · {etf.category} · 거래량 {fmtVol(etf.volume)}주 · 거래대금 {etf.tradingValue > 0 ? formatKRW(etf.tradingValue) : "-"}
                       </p>
                     </button>
                     <div className="text-right shrink-0">
                       <p className="text-sm font-semibold tabular-nums">{formatKRWFull(etf.price)}</p>
-                      <p className={cn("text-xs tabular-nums", etf.changePct > 0 ? "text-gain" : etf.changePct < 0 ? "text-loss" : "text-zinc-500 dark:text-zinc-400")}>
+                      <p className={cn("text-xs tabular-nums", etf.changePct > 0 ? "text-gain" : etf.changePct < 0 ? "text-loss" : "text-ink-mute")}>
                         {etf.changePct > 0 ? "+" : ""}{etf.changePct.toFixed(2)}%
                       </p>
                     </div>
@@ -540,7 +540,7 @@ export function CompareClient({ holdings }: Props) {
         <>
           {/* 기간 선택 */}
           <div className="flex items-center gap-2">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">수익률 기간:</span>
+            <span className="text-xs text-ink-mute font-medium">수익률 기간:</span>
             {PERIOD_OPTIONS.map((p) => (
               <button
                 key={p.value}
@@ -549,7 +549,7 @@ export function CompareClient({ holdings }: Props) {
                   "px-3 py-1.5 text-xs font-medium transition-colors",
                   period === p.value
                     ? "border border-brand bg-brand text-white"
-                    : "border border-hairline bg-white text-zinc-500 dark:text-zinc-400 hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:border-zinc-700"
+                    : "border border-hairline bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:border-zinc-700"
                 )}
               >
                 {p.label}
@@ -558,26 +558,26 @@ export function CompareClient({ holdings }: Props) {
           </div>
 
           {/* 비교 테이블 */}
-          <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400 sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
-          <div tabIndex={0} role="region" aria-label="ETF 비교 표" className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-x-auto shadow-card">
+          <p className="mb-1 text-xs text-ink-mute sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
+          <div tabIndex={0} role="region" aria-label="ETF 비교 표" className="panel overflow-x-auto">
             <table className="w-full text-sm">
             <caption className="sr-only">선택한 ETF 항목별 비교</caption>
               <thead>
-                <tr className="border-b border-hairline dark:border-zinc-800">
-                  <th scope="col" className="px-3 py-3 text-left text-xs text-zinc-500 dark:text-zinc-400 font-semibold sticky left-0 bg-white dark:bg-zinc-900 z-10">
+                <tr className="border-b border-hairline">
+                  <th scope="col" className="px-3 py-3 text-left text-xs text-ink-mute font-semibold sticky left-0 bg-surface z-10">
                     항목
                   </th>
                   {selected.map((s, i) => (
                     <th scope="col" key={s.code} className="series-fg px-3 py-3 text-right min-w-35" style={{"--series-fg": SERIES_COLORS[i] } as CSSProperties}>
                       <span className="block text-sm font-bold tabular-nums">{s.code}</span>
-                      <span className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 whitespace-normal break-keep">
+                      <span className="block text-xs font-semibold text-ink-mute whitespace-normal break-keep">
                         {s.name}
                       </span>
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              <tbody className="divide-y divide-hairline">
                 <CRow label={COMPARISON_LABELS.code} vals={selected.map((s) => s.code)} bold />
                 <CRow label={COMPARISON_LABELS.category} vals={selected.map((s) => s.category)} />
                 <CRow label={COMPARISON_LABELS.price} vals={selected.map((s) => formatKRWFull(s.price))} />
@@ -624,7 +624,7 @@ export function CompareClient({ holdings }: Props) {
           </div>
 
           {/* ETF 구성 종목 */}
-          <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-card">
+          <div className="panel panel-pad">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold tracking-tight text-ink">
@@ -634,19 +634,19 @@ export function CompareClient({ holdings }: Props) {
                   </InfoTip>
                 </h2>
               </div>
-              {loadingDetail && <span className="text-xs text-zinc-500 dark:text-zinc-400">구성 종목 로딩 중...</span>}
+              {loadingDetail && <span className="text-xs text-ink-mute">구성 종목 로딩 중...</span>}
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {selected.map((s, i) => {
                 const components = s.detail?.components ?? [];
                 return (
-                  <div key={s.code} className="border border-zinc-100 bg-canvas-soft p-3 dark:border-zinc-800 dark:bg-zinc-950/40">
+                  <div key={s.code} className="border border-hairline bg-canvas-soft p-3 dark:bg-zinc-950/40">
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="series-fg text-sm font-bold tabular-nums" style={{"--series-fg": SERIES_COLORS[i] } as CSSProperties}>{s.code}</p>
                         <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 truncate">{s.name}</p>
                       </div>
-                      <span className="shrink-0 bg-white px-2 py-1 text-xs font-bold text-zinc-600 shadow-sm dark:bg-zinc-900 dark:text-zinc-300">
+                      <span className="shrink-0 bg-surface px-2 py-1 text-xs font-bold text-zinc-600 shadow-sm dark:text-zinc-300">
                         표시합계 {(s.detail?.componentTotalWeight ?? 0).toFixed(2)}%
                       </span>
                     </div>
@@ -659,7 +659,7 @@ export function CompareClient({ holdings }: Props) {
                                 <strong className="font-bold text-zinc-950 dark:text-white">{component.code || "코드없음"}</strong>
                                 <span className="ml-1">{component.name}</span>
                               </span>
-                              <span className="shrink-0 font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+                              <span className="shrink-0 font-bold tabular-nums text-ink">
                                 {component.weight.toFixed(2)}%
                               </span>
                             </div>
@@ -673,7 +673,7 @@ export function CompareClient({ holdings }: Props) {
                         ))}
                       </div>
                     ) : (
-                      <p className="bg-white px-3 py-4 text-center text-xs text-zinc-500 dark:text-zinc-400 dark:bg-zinc-900">
+                      <p className="bg-surface px-3 py-4 text-center text-xs text-ink-mute">
                         구성 종목 데이터 없음
                       </p>
                     )}
@@ -685,7 +685,7 @@ export function CompareClient({ holdings }: Props) {
 
           {/* 유사 ETF */}
           {selected.some((s) => s.detail?.similarETFs?.length) && (
-            <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-card">
+            <div className="panel panel-pad">
               <h2 className="mb-3 text-base font-bold tracking-tight text-ink">유사 ETF</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {selected.map((s, i) => (
@@ -695,7 +695,7 @@ export function CompareClient({ holdings }: Props) {
                         {s.name}
                       </p>
                       {s.detail.similarETFs.map((sim) => (
-                        <div key={sim.code} className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400">
+                        <div key={sim.code} className="flex justify-between text-xs text-ink-mute">
                           <span>{sim.name}</span>
                           <span className="tabular-nums">{sim.price}원</span>
                         </div>
@@ -710,7 +710,7 @@ export function CompareClient({ holdings }: Props) {
           {/* 차트 그리드 */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* 레이더 */}
-            <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-card">
+            <div className="panel panel-pad">
               <h2 className="mb-3 text-base font-bold tracking-tight text-ink">종합 비교</h2>
               <div className="h-65">
                 <ResponsiveContainer width="100%" height="100%">
@@ -736,7 +736,7 @@ export function CompareClient({ holdings }: Props) {
             </div>
 
             {/* 수익률 바 */}
-            <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-card">
+            <div className="panel panel-pad">
               <h2 className="mb-3 text-base font-bold tracking-tight text-ink">
                 수익률 비교 ({PERIOD_OPTIONS.find((p) => p.value === period)?.label})
               </h2>
@@ -757,7 +757,7 @@ export function CompareClient({ holdings }: Props) {
             </div>
 
             {/* 현재가 바 */}
-            <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-card">
+            <div className="panel panel-pad">
               <h2 className="mb-3 text-base font-bold tracking-tight text-ink">현재가 비교</h2>
               <div className="h-65">
                 <ResponsiveContainer width="100%" height="100%">
@@ -774,7 +774,7 @@ export function CompareClient({ holdings }: Props) {
             </div>
 
             {/* 거래량 바 */}
-            <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-card">
+            <div className="panel panel-pad">
               <h2 className="mb-3 text-base font-bold tracking-tight text-ink">거래량 비교</h2>
               <div className="h-65">
                 <ResponsiveContainer width="100%" height="100%">
@@ -792,13 +792,13 @@ export function CompareClient({ holdings }: Props) {
           </div>
 
           {loadingDetail && (
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center">상세 정보 로딩 중...</p>
+            <p className="text-xs text-ink-mute text-center">상세 정보 로딩 중...</p>
           )}
         </>
       )}
 
       {selected.length === 1 && (
-        <EmojiLine as="p" emoji="⚖️" className="mx-auto w-fit py-4 text-sm text-zinc-500 dark:text-zinc-400">
+        <EmojiLine as="p" emoji="⚖️" className="mx-auto w-fit py-4 text-sm text-ink-mute">
           1개 더 선택하면 비교가 시작됩니다
         </EmojiLine>
       )}
@@ -819,7 +819,7 @@ function CRow({
 }) {
   return (
     <tr>
-      <th scope="row" className="px-3 py-2.5 text-left text-xs font-normal text-zinc-500 dark:text-zinc-400 sticky left-0 bg-white dark:bg-zinc-900 z-10 whitespace-nowrap">
+      <th scope="row" className="px-3 py-2.5 text-left text-xs font-normal text-ink-mute sticky left-0 bg-surface z-10 whitespace-nowrap">
         {label}
       </th>
       {vals.map((v, i) => (
@@ -860,7 +860,7 @@ function AxisTick({
 
 function ChartLegend({ items }: { items: CompareItem[] }) {
   return (
-    <div className="mt-2 flex flex-wrap gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+    <div className="mt-2 flex flex-wrap gap-2 border-t border-hairline pt-3">
       {items.map((item, i) => (
         <div key={item.code} className="flex min-w-0 items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
           <span className="dot-bg h-2.5 w-2.5 shrink-0" style={{ "--dot-bg": SERIES_COLORS[i] } as CSSProperties} />

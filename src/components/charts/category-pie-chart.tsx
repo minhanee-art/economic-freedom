@@ -89,11 +89,11 @@ export function CategoryPieChart({ data }: CategoryPieChartProps) {
             />
             <span className="text-zinc-600 dark:text-zinc-400 w-10">{d.name}</span>
             <span className="font-medium">{d.pct.toFixed(1)}%</span>
-            <span className="text-zinc-500 dark:text-zinc-400 text-xs">{formatKRW(d.value)}</span>
+            <span className="text-ink-mute text-xs">{formatKRW(d.value)}</span>
           </div>
         ))}
         {total > 0 && (
-          <div className="pt-1 border-t border-zinc-200 dark:border-zinc-700 text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="pt-1 border-t border-zinc-200 dark:border-zinc-700 text-xs text-ink-mute">
             합계 {formatKRW(total)}
           </div>
         )}

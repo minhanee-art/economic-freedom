@@ -59,15 +59,15 @@ export function PasswordSection() {
   // 불러오는 동안에도 섹션 자리를 잡아 둬 아래 섹션이 늦게 밀려 내려가지 않게 한다(설정 화면 CLS)
   if (hasPassword === null) {
     return (
-      <section aria-busy="true" className="min-h-84 border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card space-y-3">
+      <section aria-busy="true" className="min-h-84 panel panel-pad space-y-3">
         <h2 className="text-base font-bold tracking-tight">비밀번호</h2>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">불러오는 중입니다.</p>
+        <p className="text-xs text-ink-mute">불러오는 중입니다.</p>
       </section>
     );
   }
 
   return (
-    <section className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card space-y-3">
+    <section className="panel panel-pad space-y-3">
       <h2 className="text-base font-bold tracking-tight">
         {hasPassword ? "비밀번호 변경" : "비밀번호 설정"}
         {!hasPassword && (
@@ -79,7 +79,7 @@ export function PasswordSection() {
       <form onSubmit={submit} className="space-y-3">
         {hasPassword && (
           <div>
-            <label htmlFor="current-password" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">현재 비밀번호</label>
+            <label htmlFor="current-password" className="block text-xs text-ink-mute mb-1">현재 비밀번호</label>
             <input
               id="current-password"
               type="password"
@@ -92,7 +92,7 @@ export function PasswordSection() {
           </div>
         )}
         <div>
-          <label htmlFor="new-password" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">새 비밀번호 (6자 이상)</label>
+          <label htmlFor="new-password" className="block text-xs text-ink-mute mb-1">새 비밀번호 (6자 이상)</label>
           <input
             id="new-password"
             type="password"
@@ -105,7 +105,7 @@ export function PasswordSection() {
           />
         </div>
         <div>
-          <label htmlFor="confirm-password" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">새 비밀번호 확인</label>
+          <label htmlFor="confirm-password" className="block text-xs text-ink-mute mb-1">새 비밀번호 확인</label>
           <input
             id="confirm-password"
             type="password"

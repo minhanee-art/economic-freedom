@@ -123,14 +123,14 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
       title="국민연금·퇴직연금·연금보험"
       description="국민연금공단 '내 연금 알아보기'와 금융감독원 통합연금포털의 조회값을 옮겨 적으세요."
     >
-      <EmojiList className="text-xs text-zinc-500 dark:text-zinc-400">
+      <EmojiList className="text-xs text-ink-mute">
         <EmojiLine emoji="🔎">
           조회처:{" "}
-          <a href="https://www.nps.or.kr" target="_blank" rel="noreferrer" className="text-indigo-500 underline dark:text-indigo-300">
+          <a href="https://www.nps.or.kr" target="_blank" rel="noreferrer" className="text-brand-ink underline">
             국민연금공단
           </a>{" "}
           ·{" "}
-          <a href="https://100lifeplan.fss.or.kr" target="_blank" rel="noreferrer" className="text-indigo-500 underline dark:text-indigo-300">
+          <a href="https://100lifeplan.fss.or.kr" target="_blank" rel="noreferrer" className="text-brand-ink underline">
             통합연금포털
           </a>
         </EmojiLine>
@@ -140,19 +140,19 @@ export function IncomeSourcesSection({ sources, onChange, showSpouse }: Props) {
         const items = sources.filter((s) => s.member === member);
         return (
           <div key={member} className="space-y-1">
-            <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">{FAMILY_MEMBER_LABELS[member]}</p>
+            <p className="text-xs font-semibold text-ink-mute">{FAMILY_MEMBER_LABELS[member]}</p>
             {items.length === 0 ? (
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">입력한 항목이 없습니다.</p>
+              <p className="text-xs text-ink-mute">입력한 항목이 없습니다.</p>
             ) : (
-              <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              <ul className="divide-y divide-hairline">
                 {items.map((s) => (
                   <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <div>
                       <p className="text-sm font-medium">
                         {INCOME_SOURCE_LABELS[s.source_type]}
-                        {s.label && <span className="text-zinc-500 dark:text-zinc-400"> · {s.label}</span>}
+                        {s.label && <span className="text-ink-mute"> · {s.label}</span>}
                       </p>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      <p className="text-xs text-ink-mute">
                         월 {formatKRWFull(s.monthly_amount)} · {s.start_age}세부터
                         {s.end_age === null ? " 종신" : ` ${s.end_age}세까지`}
                       </p>

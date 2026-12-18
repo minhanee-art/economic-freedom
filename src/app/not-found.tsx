@@ -27,7 +27,7 @@ export default function NotFound() {
             </Link>
             <Link
               href="/"
-              className="inline-flex h-12 items-center justify-center border border-zinc-300 bg-white px-6 text-base font-bold text-ink transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
+              className="inline-flex h-12 items-center justify-center border border-zinc-300 bg-surface px-6 text-base font-bold text-ink transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:text-white dark:hover:bg-zinc-800"
             >
               처음 화면
             </Link>

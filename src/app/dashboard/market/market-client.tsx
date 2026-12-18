@@ -138,9 +138,9 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
               return (
                 <div
                   key={idx.id}
-                  className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 shadow-card transition-shadow hover:shadow-float"
+                  className="panel px-4 py-3 transition-shadow hover:shadow-float"
                 >
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">{idx.name}</p>
+                  <p className="text-xs text-ink-mute mb-1">{idx.name}</p>
                   <p className="text-base font-bold tabular-nums text-ink">
                     {idx.value === "--" ? "--" : Number(idx.value.replace(/,/g, "")).toLocaleString()}
                   </p>
@@ -184,15 +184,15 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
           <p role="alert" className="mb-2 border border-danger-line bg-danger-soft px-3 py-2 text-xs text-danger">{priceStatus.text}</p>
         )}
         {priceStatus.kind === "done" && (
-          <p role="status" className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">{priceStatus.text} 조회한 값은 이 화면에만 보이며 저장하지 않습니다.</p>
+          <p role="status" className="mb-2 text-xs text-ink-mute">{priceStatus.text} 조회한 값은 이 화면에만 보이며 저장하지 않습니다.</p>
         )}
         {myHoldings.length === 0 ? (
-          <div className="space-y-2 border border-hairline bg-surface px-4 py-5 text-sm text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+          <div className="space-y-2 border border-hairline bg-surface px-4 py-5 text-sm text-ink-mute">
             <EmojiLine as="p" emoji="🏦">이 계좌에 종목코드가 있는 종목이 없습니다.</EmojiLine>
             <EmojiLine as="p" emoji="➕">홈의 &lsquo;보유 종목과 목표 비중&rsquo;에서 종목을 추가하면 시세를 볼 수 있습니다.</EmojiLine>
           </div>
         ) : (
-          <ul className="divide-y divide-hairline border border-hairline bg-surface dark:divide-zinc-800 dark:border-zinc-800">
+          <ul className="divide-y divide-hairline border border-hairline bg-surface">
             {myHoldings.map((h) => {
               const fc = foreignCode(h);
               const live = fc ? undefined : livePrices?.[h.code];
@@ -201,13 +201,13 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
                 <li key={h.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink" title={h.name}>{h.name}</p>
-                    <p className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+                    <p className="text-xs tabular-nums text-ink-mute">
                       {h.code} · {fc ? formatQuantity(h.sharesDec) : h.shares.toLocaleString("ko-KR")}주 보유
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-sm font-semibold tabular-nums text-ink">{fc ? (h.currentPriceDec && Number(h.currentPriceDec) > 0 ? formatUnitPrice(h.currentPriceDec, fc) : "-") : price > 0 ? formatKRWFull(price) : "-"}</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">{live !== undefined ? "방금 조회" : "저장된 시세"}</p>
+                    <p className="text-xs text-ink-mute">{live !== undefined ? "방금 조회" : "저장된 시세"}</p>
                   </div>
                 </li>
               );
@@ -219,7 +219,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
       {/* ETF 뉴스 */}
       <section>
         <h2 className="text-base font-bold tracking-tight text-ink">ETF 관련 뉴스</h2>
-        <p className="mb-3 mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="mb-3 mt-1 text-xs text-ink-mute">
           외부 언론 기사 링크이며 투자 권유가 아닙니다.
           <InfoTip label="뉴스 출처 설명" align="start">
             검색어로 찾은 외부 기사입니다. 이 서비스의 의견이 아닙니다.
@@ -236,7 +236,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
                   "inline-flex min-h-10 items-center px-3.5 text-xs font-medium whitespace-nowrap transition-colors",
                   newsQuery === keyword
                     ? "border border-brand bg-brand text-white"
-                    : "bg-white border border-hairline text-zinc-600 hover:border-indigo-200 hover:text-indigo-600 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    : "bg-surface border border-hairline text-zinc-600 hover:border-indigo-200 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-zinc-800"
                 )}
               >
                 {keyword}
@@ -252,7 +252,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
             ))}
           </div>
         ) : news.length === 0 ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 py-4 text-center">
+          <p className="text-sm text-ink-mute py-4 text-center">
             {newsFailed ? "뉴스를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요." : "뉴스를 찾을 수 없습니다."}
           </p>
         ) : (
@@ -263,10 +263,10 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
                 href={item.link}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 shadow-card transition-shadow hover:shadow-float"
+                className="block panel px-4 py-3 transition-shadow hover:shadow-float"
               >
                 <p className="text-sm font-medium line-clamp-2 text-ink">{item.title}</p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                <p className="text-xs text-ink-mute mt-1">
                   {item.source}
                   {item.date && ` · ${item.date}`}
                 </p>

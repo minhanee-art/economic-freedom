@@ -77,11 +77,11 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
       {dialog}
 
       {/* 자녀 추가 */}
-      <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+      <div className="border border-hairline bg-surface p-4 space-y-3">
         <h2 className="text-base font-bold tracking-tight">자녀 추가</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor="child-form-1" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">이름</label>
+            <label htmlFor="child-form-1" className="block text-xs text-ink-mute mb-1">이름</label>
             <input id="child-form-1"
               type="text"
               value={name}
@@ -91,7 +91,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
             />
           </div>
           <div>
-            <label htmlFor="child-form-2" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">생년월일</label>
+            <label htmlFor="child-form-2" className="block text-xs text-ink-mute mb-1">생년월일</label>
             <input id="child-form-2"
               type="date"
               value={birthDate}
@@ -116,11 +116,11 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
       ) : (
         <div className="space-y-3">
           {children.map((c) => (
-            <div key={c.id} className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden">
+            <div key={c.id} className="border border-hairline bg-surface overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3">
                 <Link href={`/dashboard/children/${c.id}`} className="flex min-h-11 flex-1 flex-col justify-center">
                   <p className="text-sm font-semibold">{c.name}</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{c.birth_date} 출생</p>
+                  <p className="text-xs text-ink-mute">{c.birth_date} 출생</p>
                 </Link>
                 <button
                   type="button"
@@ -138,7 +138,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
               </div>
               <Link
                 href={`/dashboard/children/${c.id}`}
-                className="flex min-h-11 items-center justify-center px-4 text-center text-xs font-medium text-indigo-500 border-t border-zinc-100 dark:border-zinc-800 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors dark:text-indigo-300"
+                className="flex min-h-11 items-center justify-center px-4 text-center text-xs font-medium text-brand-ink border-t border-hairline hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
               >
                 입금/증여 기록 · 보유 종목 · 신고 가이드 보기 →
               </Link>

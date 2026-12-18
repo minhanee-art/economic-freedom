@@ -352,7 +352,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
       {error && <InlineError message={error.message} onRetry={error.retry} onDismiss={() => setError(null)} />}
       {/* 요약 카드 */}
       <div
-        className="border border-hairline bg-surface px-6 py-6 shadow-card dark:border-zinc-800"
+        className="panel px-6 py-6"
       >
         <div className="grid grid-cols-3 gap-4">
           <div>
@@ -376,7 +376,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
       </div>
 
       {/* 입력 폼 */}
-      <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3 shadow-card transition-shadow hover:shadow-float">
+      <div className="panel panel-pad space-y-3 transition-shadow hover:shadow-float">
         <h2 className="text-base font-bold tracking-tight text-ink">배당금 추가</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -501,7 +501,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
 
       {/* 월별 차트 */}
       {monthlyData.length > 0 && (
-        <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
+        <div className="panel panel-pad transition-shadow hover:shadow-float">
           <h2 className="mb-3 text-base font-bold tracking-tight text-ink">월별 배당금</h2>
           <LazyDividendBarChart data={monthlyData} />
         </div>
@@ -513,7 +513,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
           배당 내역 ({dividends.length})
         </h2>
         {dividends.length === 0 ? (
-          <ul className="mx-auto w-fit space-y-2 py-8 text-sm text-zinc-500 dark:text-zinc-400">
+          <ul className="mx-auto w-fit space-y-2 py-8 text-sm text-ink-mute">
             <EmojiLine emoji="💸">아직 배당 기록이 없습니다</EmojiLine>
             <EmojiLine emoji="📅">위에서 직접 추가하거나 분배금을 자동조회하세요</EmojiLine>
           </ul>
@@ -522,13 +522,13 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
             {dividends.map((d) => (
               <div
                 key={d.id}
-                className="flex items-center border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 shadow-card transition-shadow hover:shadow-float"
+                className="flex items-center panel px-4 py-3 transition-shadow hover:shadow-float"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate" title={d.holding_name ?? undefined}>
                     {d.holding_name ?? "알 수 없음"}
                   </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  <p className="text-xs text-ink-mute tabular-nums">
                     {d.date}
                     {d.memo && ` · ${d.memo}`}
                   </p>
@@ -632,14 +632,14 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
 
   const statusColor: Record<FetchStatus, string> = {
     idle: "",
-    loading: "text-zinc-500 dark:text-zinc-400",
+    loading: "text-ink-mute",
     done: "text-success",
-    empty: "text-zinc-500 dark:text-zinc-400",
+    empty: "text-ink-mute",
     error: "text-danger",
   };
 
   return (
-    <section className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3 shadow-card transition-shadow hover:shadow-float">
+    <section className="panel panel-pad space-y-3 transition-shadow hover:shadow-float">
       <h2 className="text-base font-bold tracking-tight text-ink">
         분배금 자동조회
         <InfoTip label="분배금 자동조회 설명" align="start">
@@ -648,7 +648,7 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
       </h2>
 
       {holdings.length === 0 ? (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center py-2">보유 종목이 없습니다.</p>
+        <p className="text-xs text-ink-mute text-center py-2">보유 종목이 없습니다.</p>
       ) : (
         <ul className="space-y-2">
           {holdings.map((h) => {
@@ -657,11 +657,11 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
             return (
               <li
                 key={h.id}
-                className="flex items-center gap-3 border border-hairline dark:border-zinc-800 bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2"
+                className="flex items-center gap-3 border border-hairline bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{h.name}</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums tabular-nums">{h.code} · {(h.shares ?? 0).toLocaleString()}주</p>
+                  <p className="text-xs text-ink-mute tabular-nums tabular-nums">{h.code} · {(h.shares ?? 0).toLocaleString()}주</p>
                 </div>
                 {msg && (
                   <span className={`text-xs tabular-nums ${statusColor[status]}`}>{msg}</span>

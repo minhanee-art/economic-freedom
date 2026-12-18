@@ -118,7 +118,7 @@ export function ForeignPurchaseForm({
   if (currencyCodes.length === 0) return null;
 
   return (
-    <section className="space-y-3 border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800" data-testid="foreign-purchase-form">
+    <section className="space-y-3 panel panel-pad" data-testid="foreign-purchase-form">
       <h2 className="text-base font-bold tracking-tight text-ink">해외 종목 매수 기록</h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
@@ -151,7 +151,7 @@ export function ForeignPurchaseForm({
       <FxRateField idPrefix="fp" currency={currency} date={date} value={fx} onChange={setFx} />
 
       {rows.map((r, index) => (
-        <div key={r.key} className="space-y-2 border-t border-hairline pt-3 dark:border-zinc-800">
+        <div key={r.key} className="space-y-2 border-t border-hairline pt-3">
           <div className="flex items-end gap-2">
             <div className="min-w-0 flex-1">
               <label htmlFor={`fp-holding-${r.key}`} className="mb-1 block text-xs font-semibold text-ink-mute">종목 {index + 1}</label>

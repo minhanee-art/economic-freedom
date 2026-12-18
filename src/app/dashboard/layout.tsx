@@ -281,7 +281,7 @@ export default function DashboardLayout({
         <div
           id={panelId}
           hidden={!isOpen}
-          className="absolute left-0 top-full z-50 mt-1 w-64 border border-hairline bg-surface p-1.5 text-ink shadow-float dark:border-zinc-800"
+          className="absolute left-0 top-full z-50 mt-1 w-64 border border-hairline bg-surface p-1.5 text-ink shadow-float"
         >
           <ul>
             {group.items.map((item) => {
@@ -302,10 +302,10 @@ export default function DashboardLayout({
                         : "hover:bg-canvas-soft"
                     )}
                   >
-                    <span className="shrink-0 text-brand dark:text-indigo-300">{item.icon}</span>
+                    <span className="shrink-0 text-brand-ink">{item.icon}</span>
                     <span className="min-w-0">
                       <span className="block text-sm font-semibold">{item.label}</span>
-                      <span className="block text-xs leading-snug text-zinc-500 dark:text-zinc-400">{item.description}</span>
+                      <span className="block text-xs leading-snug text-ink-mute">{item.description}</span>
                     </span>
                   </Link>
                 </li>
@@ -390,7 +390,7 @@ export default function DashboardLayout({
                   ref={addAccountRef}
                   id={`${formId}-add-account`}
                   onKeyDown={(event) => closeOnEscape(event, closeAddAccount)}
-                  className="fixed inset-x-3 top-18 z-50 w-auto border border-hairline sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-popover bg-surface p-4 text-ink shadow-float dark:border-zinc-800"
+                  className="fixed inset-x-3 top-18 z-50 w-auto border border-hairline sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-popover bg-surface p-4 text-ink shadow-float"
                 >
                   <form onSubmit={addAccount} className="space-y-3" aria-label="계좌 추가">
                     <div>
@@ -509,12 +509,12 @@ export default function DashboardLayout({
         >
           <nav aria-label="전체 메뉴" className="mx-auto max-w-280 px-3 py-3 sm:px-6">
             {(isAuthenticated ? (displayName ?? email) : true) && (
-              <div data-testid="menu-account" className="mb-2 flex items-center justify-between gap-3 border-b border-hairline px-2 pb-3 empty:hidden dark:border-zinc-800 sm:[&:not(:has(p))]:hidden">
+              <div data-testid="menu-account" className="mb-2 flex items-center justify-between gap-3 border-b border-hairline px-2 pb-3 empty:hidden sm:[&:not(:has(p))]:hidden">
                 {isAuthenticated && (
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink">{displayName ?? email}</p>
                     {displayName && email && (
-                      <p className="truncate text-xs text-zinc-500 dark:text-zinc-400">{email}</p>
+                      <p className="truncate text-xs text-ink-mute">{email}</p>
                     )}
                   </div>
                 )}
@@ -530,9 +530,9 @@ export default function DashboardLayout({
             )}
             <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
               {dashboardNavGroups.map((group) => (
-                <li key={group.label} className="border-b border-hairline py-2 last:border-b-0 dark:border-zinc-800 sm:[&:nth-last-child(2)]:border-b-0">
+                <li key={group.label} className="border-b border-hairline py-2 last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0">
                   {group.items.length > 1 && (
-                    <p className="px-2 pb-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">{group.label}</p>
+                    <p className="px-2 pb-1 text-xs font-medium text-ink-mute">{group.label}</p>
                   )}
                   <ul>
                     {group.items.map((item) => {
@@ -549,7 +549,7 @@ export default function DashboardLayout({
                               active ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200" : "hover:bg-canvas-soft"
                             )}
                           >
-                            <span className="shrink-0 text-brand dark:text-indigo-300">{item.icon}</span>
+                            <span className="shrink-0 text-brand-ink">{item.icon}</span>
                             {item.label}
                           </Link>
                         </li>
@@ -563,13 +563,13 @@ export default function DashboardLayout({
         </div>
       </header>
 
-      <main id="main-content" tabIndex={-1} className="min-h-dvh flex-1 bg-canvas-soft focus:outline-none dark:bg-zinc-950">
+      <main id="main-content" tabIndex={-1} className="min-h-dvh flex-1 bg-canvas-soft focus:outline-none">
         <div className="mx-auto max-w-280 px-4 py-5 sm:px-6 md:py-7">
           {children}
         </div>
       </main>
 
-      <footer className="border-t border-hairline bg-surface px-4 py-4 dark:border-zinc-800 sm:px-6">
+      <footer className="border-t border-hairline bg-surface px-4 py-4 sm:px-6">
         <p className="mx-auto max-w-280 text-xs leading-relaxed text-ink-mute">
           가족연금계획은 사용자가 입력한 기록을 계산해 보여주는 도구이며 투자 자문이나 매매 권유를 하지 않습니다. 세금·수익 계산은 참고용입니다.
         </p>
@@ -577,7 +577,7 @@ export default function DashboardLayout({
 
       <nav
         aria-label="주요 메뉴"
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-hairline bg-surface pb-safe shadow-bar dark:border-zinc-800 lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-hairline bg-surface pb-safe shadow-bar lg:hidden"
       >
         <ul className="mx-auto grid h-20 max-w-140 grid-cols-5 items-center px-2">
           {bottomNavItems.map((item) => {
@@ -594,8 +594,8 @@ export default function DashboardLayout({
                   className={cn(
                     "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 px-1.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                     isActive
-                      ? "text-brand dark:text-indigo-300"
-                      : "text-zinc-500 hover:text-ink dark:text-zinc-400"
+                      ? "text-brand-ink"
+                      : "text-ink-mute hover:text-ink"
                   )}
                 >
                   {item.icon}

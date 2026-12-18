@@ -10,22 +10,22 @@ import { EmojiLine, EmojiList, InfoTip } from "@/components/ui/info-tip";
 const primaryButton =
   "inline-flex h-12 items-center justify-center bg-indigo-500 px-6 text-base font-bold text-white transition-colors hover:bg-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500";
 const secondaryButton =
-  "inline-flex h-12 items-center justify-center border border-zinc-300 bg-white px-6 text-base font-bold text-ink transition-colors hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800";
+  "inline-flex h-12 items-center justify-center border border-zinc-300 bg-surface px-6 text-base font-bold text-ink transition-colors hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:text-white dark:hover:bg-zinc-800";
 
 const h2 = "text-2xl font-bold tracking-tight text-dark-header text-balance break-keep dark:text-white sm:text-3xl";
 const lead = "mt-4 text-base leading-7 text-zinc-600 break-keep dark:text-zinc-400";
 
 function ExampleFrame({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
   return (
-    <figure className="border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <figure className="border border-hairline bg-surface">
+      <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
         <p className="text-sm font-bold text-dark-header break-keep dark:text-white">{title}</p>
         <p className="shrink-0 border border-zinc-300 px-2 py-0.5 text-xs font-semibold text-zinc-600 dark:border-zinc-700 dark:text-zinc-400">
           예시
         </p>
       </div>
       <div className="space-y-4 p-4">{children}</div>
-      <figcaption className="border-t border-zinc-200 px-4 py-3 text-xs leading-5 text-zinc-600 break-keep dark:border-zinc-800 dark:text-zinc-400">
+      <figcaption className="border-t border-hairline px-4 py-3 text-xs leading-5 text-zinc-600 break-keep dark:text-zinc-400">
         {note}
       </figcaption>
     </figure>
@@ -48,7 +48,7 @@ function Progress({ label, value, fill }: { label: string; value: string; fill: 
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="border border-zinc-200 p-3 dark:border-zinc-800">
+    <div className="border border-hairline p-3">
       <p className="text-xs text-zinc-600 dark:text-zinc-400">{label}</p>
       <p className="mt-1 text-base font-bold text-dark-header tabular-nums dark:text-white">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">{hint}</p>}
@@ -79,7 +79,7 @@ function CashflowExample() {
         <table className="w-full min-w-80 text-right text-xs tabular-nums sm:text-sm">
           <caption className="sr-only">나이별 예상 월 현금흐름 예시</caption>
           <thead>
-            <tr className="border-b border-zinc-200 text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
+            <tr className="border-b border-hairline text-zinc-600 dark:text-zinc-400">
               <th scope="col" className="py-2 text-left font-medium">나이</th>
               <th scope="col" className="py-2 font-medium">국민연금</th>
               <th scope="col" className="py-2 font-medium">퇴직연금</th>
@@ -90,7 +90,7 @@ function CashflowExample() {
           </thead>
           <tbody className="text-ink dark:text-zinc-200">
             {cashflowRows.map((row) => (
-              <tr key={row.age} className="border-b border-zinc-100 last:border-0 dark:border-zinc-800">
+              <tr key={row.age} className="border-b border-hairline last:border-0">
                 <th scope="row" className="py-2 text-left font-medium">{row.age}</th>
                 <td className="py-2">{row.national}</td>
                 <td className="py-2">{row.retirement}</td>
@@ -116,7 +116,7 @@ function ContributionExample() {
       note="가상의 계정으로 만든 예시입니다. 예상 세액공제액은 결정세액보다 클 수 없고, 다른 공제·감면에 따라 실제 환급액은 달라집니다."
     >
       <Progress label="가족 합계 공제 대상 720만 / 1,800만" value="40%" fill="w-2/5" />
-      <dl className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+      <dl className="divide-y divide-hairline text-sm">
         <div className="flex items-baseline justify-between gap-3 py-2">
           <dt className="text-ink dark:text-zinc-200">
             본인 연금저축 <span className="text-zinc-600 dark:text-zinc-400">· 공제율 16.5%</span>
@@ -189,7 +189,7 @@ export default function Home() {
                 로그인
               </Link>
             </div>
-            <div className="mt-8 max-w-prose border border-zinc-300 bg-white px-4 py-3 text-sm leading-6 text-ink break-keep dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+            <div className="mt-8 max-w-prose border border-zinc-300 bg-surface px-4 py-3 text-sm leading-6 text-ink break-keep dark:border-zinc-700 dark:text-zinc-300">
               <p>
                 <strong className="font-bold text-dark-header dark:text-white">기록과 계산만 하는 도구입니다.</strong>{" "}
                 증권사 계좌와 연결하지 않고 주문을 실행하지 않습니다. 투자 자문이나 중개를 하지 않으며, 세액과 수령액 계산은 참고용입니다.
@@ -199,7 +199,7 @@ export default function Home() {
           <CashflowExample />
         </section>
 
-        <section aria-labelledby="tax-credit" className="border-t border-hairline bg-white dark:border-zinc-800 dark:bg-zinc-900/40">
+        <section aria-labelledby="tax-credit" className="border-t border-hairline bg-white dark:bg-zinc-900/40">
           <div className="mx-auto grid max-w-280 grid-cols-1 gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:gap-14">
             <div>
               <h2 id="tax-credit" className={h2}>
@@ -223,7 +223,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section aria-labelledby="records" className="border-t border-hairline dark:border-zinc-800">
+        <section aria-labelledby="records" className="border-t border-hairline">
           <div className="mx-auto max-w-280 px-4 py-16 sm:px-6">
             <h2 id="records" className={`${h2} max-w-prose`}>
               기록을 채우는 순서
@@ -234,7 +234,7 @@ export default function Home() {
             <ol className="mt-10 grid grid-cols-1 gap-x-12 gap-y-8 md:grid-cols-2">
               {steps.map((step, index) => (
                 <li key={step.title} className="flex gap-4">
-                  <span aria-hidden="true" className="mt-0.5 shrink-0 text-base font-bold text-indigo-600 tabular-nums dark:text-indigo-300">
+                  <span aria-hidden="true" className="mt-0.5 shrink-0 text-base font-bold text-brand-ink tabular-nums">
                     {index + 1}.
                   </span>
                   <div className="min-w-0">
@@ -249,7 +249,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section aria-labelledby="more" className="border-t border-hairline bg-white dark:border-zinc-800 dark:bg-zinc-900/40">
+        <section aria-labelledby="more" className="border-t border-hairline bg-white dark:bg-zinc-900/40">
           <div className="mx-auto grid max-w-280 grid-cols-1 gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:gap-14">
             <div>
               <h2 id="more" className={h2}>
@@ -262,7 +262,7 @@ export default function Home() {
                   </EmojiLine>
                   <EmojiLine emoji="🔔">
                     <strong className="font-bold text-dark-header dark:text-white">텔레그램 리포트.</strong> 평가금액·손익·기간별 수익률을 내 텔레그램 채팅으로 받습니다.{" "}
-                    <Link href="/guide/telegram" className="whitespace-nowrap font-semibold text-indigo-600 underline underline-offset-4 dark:text-indigo-300">
+                    <Link href="/guide/telegram" className="whitespace-nowrap font-semibold text-brand-ink underline underline-offset-4">
                       연결 방법
                     </Link>
                   </EmojiLine>
@@ -278,10 +278,10 @@ export default function Home() {
                 </EmojiList>
               </div>
               <p className="mt-4 flex flex-wrap gap-x-5 text-base">
-                <Link href="/privacy" className="inline-flex min-h-11 items-center font-semibold text-indigo-600 underline underline-offset-4 dark:text-indigo-300">
+                <Link href="/privacy" className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline underline-offset-4">
                   개인정보처리방침
                 </Link>
-                <Link href="/account-deletion" className="inline-flex min-h-11 items-center font-semibold text-indigo-600 underline underline-offset-4 dark:text-indigo-300">
+                <Link href="/account-deletion" className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline underline-offset-4">
                   계정 및 데이터 삭제 안내
                 </Link>
               </p>
@@ -289,7 +289,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section className="border-t border-hairline dark:border-zinc-800">
+        <section className="border-t border-hairline">
           <div className="mx-auto flex max-w-280 flex-col gap-6 px-4 py-14 sm:px-6 md:flex-row md:items-center md:justify-between">
             <p className="text-xl font-bold text-dark-header break-keep dark:text-white">
               계정을 만들고 첫 계좌부터 등록해 보세요.

@@ -39,7 +39,7 @@ export function SummaryHeader({
   const pnlPct = hasCost ? (pnl / totalCost) * 100 : 0;
 
   return (
-    <div className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">
+    <div className="panel panel-pad">
       <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="text-xs font-medium text-ink-mute mb-1.5">

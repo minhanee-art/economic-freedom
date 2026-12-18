@@ -145,12 +145,12 @@ export function TelegramGuide({ botUsername }: { botUsername: string | null }) {
 
       <section>
         <h2 className={heading}>자주 막히는 경우</h2>
-        <div className="mt-4 divide-y divide-hairline border-y border-hairline dark:divide-zinc-800 dark:border-zinc-800">
+        <div className="mt-4 divide-y divide-hairline border-y border-hairline">
           {troubleshooting.map((item) => (
             <details key={item.q} className="group">
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
                 <span className={doc.strong}>{item.q}</span>
-                <svg aria-hidden="true" className="size-4 shrink-0 text-zinc-500 transition-transform group-open:rotate-180 dark:text-zinc-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <svg aria-hidden="true" className="size-4 shrink-0 text-ink-mute transition-transform group-open:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
               </summary>

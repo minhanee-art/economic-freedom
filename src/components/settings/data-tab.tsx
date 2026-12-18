@@ -58,7 +58,7 @@ export function DataTab({ tools }: { tools: SettingsTools }) {
           </svg>
           데이터 삭제
         </h2>
-        <p className="mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">아래 작업은 되돌릴 수 없습니다. 누르면 무엇이 지워지는지 한 번 더 확인합니다. 계정 자체 삭제는 계정 탭 맨 아래에 있습니다.</p>
+        <p className="mt-1 text-xs leading-relaxed text-ink-mute">아래 작업은 되돌릴 수 없습니다. 누르면 무엇이 지워지는지 한 번 더 확인합니다. 계정 자체 삭제는 계정 탭 맨 아래에 있습니다.</p>
       </div>
       <div className="space-y-2">
         <DangerButton label="보유 종목 전체 삭제" desc="현재 계좌의 종목을 모두 지워 빈 상태로 만듭니다" onClick={() => handleDangerAction("reset")} />
@@ -78,7 +78,7 @@ function DangerButton({ label, desc, onClick }: { label: string; desc: string; o
     >
       <div>
         <p className="text-sm font-medium text-danger">{label}</p>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">{desc}</p>
+        <p className="text-xs text-ink-mute">{desc}</p>
       </div>
       <svg aria-hidden="true" className="w-4 h-4 text-danger shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />

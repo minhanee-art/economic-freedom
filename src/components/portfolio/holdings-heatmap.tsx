@@ -112,7 +112,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
   return (
     <section
       aria-label="종목 히트맵"
-      className="border border-hairline bg-white p-5 shadow-card dark:border-zinc-800 dark:bg-zinc-900"
+      className="panel panel-pad"
     >
       <h2 className="mb-3 text-base font-bold tracking-tight text-ink">
         종목 히트맵
@@ -123,7 +123,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
 
       <div
         ref={areaRef}
-        className="relative h-48 w-full overflow-hidden bg-white dark:bg-zinc-900 sm:h-56"
+        className="relative h-48 w-full overflow-hidden bg-surface sm:h-56"
         role="list"
       >
         {measured && placed.map(({ r, level }) => {
@@ -184,7 +184,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
           aria-expanded={listOpen}
           aria-controls={listOpen ? listId : undefined}
           onClick={() => setListOpen((o) => !o)}
-          className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 border border-hairline px-3 text-left text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:border-zinc-800"
+          className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 border border-hairline px-3 text-left text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           <span>{listOpen ? "종목별 목록 접기" : `종목별 목록 펼치기 · ${items.length}종목`}</span>
           <svg
@@ -210,7 +210,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
                   className={`inline-block h-2.5 w-2.5 shrink-0 ${TONE_CLASS[heatmapTone(r.returnPct, r.hasCost)]}`}
                 />
                 <span className="truncate" title={r.name}>{r.name}</span>
-                {groupedIds.has(r.id) && <span className="shrink-0 text-zinc-500 dark:text-zinc-400">· 기타</span>}
+                {groupedIds.has(r.id) && <span className="shrink-0 text-ink-mute">· 기타</span>}
               </span>
               <span className="shrink-0 tabular-nums">
                 {shareOf(r).toFixed(1)}% · {pctText(r.returnPct, r.hasCost)}
@@ -220,7 +220,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
         </ul>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-mute">
         {LEGEND.map((l) => (
           <span key={l.tone} className="flex items-center gap-1.5">
             <span aria-hidden className={`inline-block h-2.5 w-2.5 ${TONE_CLASS[l.tone]}`} />

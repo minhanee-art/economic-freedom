@@ -44,7 +44,7 @@ export function HomeStatus() {
       {/* 숫자가 들어올 자리를 미리 잡아 둬 아래 패널이 밀리지 않게 한다 */}
       <div className="min-h-54 text-sm leading-relaxed text-ink sm:min-h-22" aria-live="polite">
         {state.kind === "loading" && (
-          <p className="text-zinc-500 dark:text-zinc-400">올해 세액공제와 은퇴 현금흐름을 불러오는 중입니다.</p>
+          <p className="text-ink-mute">올해 세액공제와 은퇴 현금흐름을 불러오는 중입니다.</p>
         )}
         {state.kind === "error" && (
           <p role="alert" className="text-danger">
@@ -82,7 +82,7 @@ function StatusLine({ summary }: { summary: PensionSummaryLite }) {
               <dd className="mt-0.5 text-xs tabular-nums text-ink-mute">한도의 {tax.progressPct}% 채움</dd>
             </>
           ) : (
-            <dd className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">연금저축·IRP 계좌가 없어 계산하지 않았습니다.</dd>
+            <dd className="mt-1 text-sm text-ink-mute">연금저축·IRP 계좌가 없어 계산하지 않았습니다.</dd>
           )}
         </div>
         <div data-testid="home-cashflow">
@@ -100,13 +100,13 @@ function StatusLine({ summary }: { summary: PensionSummaryLite }) {
               </dd>
             </>
           ) : (
-            <dd className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">은퇴 목표를 입력하면 계산합니다.</dd>
+            <dd className="mt-1 text-sm text-ink-mute">은퇴 목표를 입력하면 계산합니다.</dd>
           )}
         </div>
       </dl>
       <Link
         href="/dashboard/retirement"
-        className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-brand underline-offset-2 hover:underline sm:self-auto dark:text-indigo-300"
+        className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-brand-ink underline-offset-2 hover:underline sm:self-auto"
       >
         연금 설계 보기
       </Link>

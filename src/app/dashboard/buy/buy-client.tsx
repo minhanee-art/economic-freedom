@@ -478,16 +478,16 @@ export function BuyClient({
 
   return (
     <div className="space-y-5">
-      <div className="border border-hairline bg-canvas-soft px-4 py-3 shadow-card dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="border border-hairline bg-canvas-soft px-4 py-3 shadow-card dark:bg-zinc-900">
         <h1 className="text-xl font-bold tracking-tight text-ink">적립 배분 계산</h1>
-        <p className="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
+        <p className="mt-1 text-xs leading-5 text-ink-mute">
           사용자가 설정한 목표 비중에 따른 계산 결과이며 투자 권유가 아닙니다.
         </p>
         {/* 자동 시세 조회 상태 — 자리를 늘 잡아 두어 나타났다 사라질 때 아래 내용이 밀리지 않게 한다 */}
         <p
           role="status"
           className={`mt-1 min-h-5 text-xs font-medium ${
-            priceStatus.includes("실패") ? "text-danger" : priceStatus.includes("중") ? "text-zinc-500 dark:text-zinc-400" : "text-success"
+            priceStatus.includes("실패") ? "text-danger" : priceStatus.includes("중") ? "text-ink-mute" : "text-success"
           }`}
         >
           {priceStatus}
@@ -496,15 +496,15 @@ export function BuyClient({
 
       {saveError && <InlineError message={saveError.message} onRetry={saveError.retry} onDismiss={() => setSaveError(null)} />}
       {successMessage && (
-        <div role="status" className="bg-surface border border-hairline px-4 py-3 text-sm text-success font-medium shadow-card dark:border-zinc-800">
+        <div role="status" className="panel px-4 py-3 text-sm text-success font-medium">
           {successMessage}
         </div>
       )}
 
 
       {/* 투자금액 + 수수료 설정 */}
-      <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-4 shadow-card transition-shadow hover:shadow-float">
-        <h2 className="text-base font-bold tracking-tight text-ink dark:text-zinc-100">이번 달 적립금</h2>
+      <div className="panel p-6 space-y-4 transition-shadow hover:shadow-float">
+        <h2 className="text-base font-bold tracking-tight text-ink">이번 달 적립금</h2>
         <div className="relative">
           <input
             type="text"
@@ -514,9 +514,9 @@ export function BuyClient({
             aria-label="이번 달 적립금(원)"
             aria-invalid={budgetError ? true : undefined}
             aria-describedby={budgetError ? "buy-budget-error" : undefined}
-            className="w-full h-14 border border-hairline bg-canvas-soft pl-4 pr-12 text-2xl font-bold text-right tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+            className="w-full h-14 border border-hairline bg-canvas-soft pl-4 pr-12 text-2xl font-bold text-right tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent dark:border-zinc-700 dark:bg-zinc-800"
           />
-          <span aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-lg text-zinc-500 dark:text-zinc-400">원</span>
+          <span aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-lg text-ink-mute">원</span>
         </div>
         <IntegerFieldError id="buy-budget-error" error={budgetError} />
         <div className="flex flex-wrap gap-2">
@@ -537,8 +537,8 @@ export function BuyClient({
         </div>
 
         {/* 수수료율 설정 */}
-        <div className="flex items-center gap-2 pt-3 border-t border-hairline dark:border-zinc-800">
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 shrink-0">증권사 수수료</span>
+        <div className="flex items-center gap-2 pt-3 border-t border-hairline">
+          <span className="text-xs text-ink-mute shrink-0">증권사 수수료</span>
           <input
             type="number"
             aria-label="증권사 수수료(%)"
@@ -549,26 +549,26 @@ export function BuyClient({
             max="5"
             className="w-20 text-right text-sm tabular-nums px-2 py-1 border border-hairline dark:border-zinc-700 bg-canvas-soft dark:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
-          <span className="text-xs text-zinc-500 dark:text-zinc-400">%</span>
-          <span className="text-xs text-zinc-500 dark:text-zinc-400 ml-1 tabular-nums">
+          <span className="text-xs text-ink-mute">%</span>
+          <span className="text-xs text-ink-mute ml-1 tabular-nums">
             (0.014% = IRP 일반 / 0% = 수수료 무료 증권사)
           </span>
         </div>
       </div>
 
       {/* 테마별 비중 조정 */}
-      <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-3 shadow-card transition-shadow hover:shadow-float">
+      <div className="panel p-6 space-y-3 transition-shadow hover:shadow-float">
         <button
           type="button"
           onClick={() => setShowThemeEditor((v) => !v)}
           className="flex w-full items-center justify-between"
         >
-          <h2 className="text-base font-bold tracking-tight text-ink dark:text-zinc-100">테마별 비중 조정</h2>
-          <span className="text-xs font-medium text-indigo-500 dark:text-indigo-300">{showThemeEditor ? "닫기" : "열기"}</span>
+          <h2 className="text-base font-bold tracking-tight text-ink">테마별 비중 조정</h2>
+          <span className="text-xs font-medium text-brand-ink">{showThemeEditor ? "닫기" : "열기"}</span>
         </button>
 
         {themeStatus && (
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">{themeStatus}</p>
+          <p className="text-xs text-ink-mute">{themeStatus}</p>
         )}
 
         {showThemeEditor && (
@@ -591,9 +591,9 @@ export function BuyClient({
               return (
                 <div
                   key={category}
-                  className="flex items-center justify-between gap-3 border border-hairline dark:border-zinc-800 px-3 py-2"
+                  className="flex items-center justify-between gap-3 border border-hairline px-3 py-2"
                 >
-                  <span className="text-sm font-medium text-ink dark:text-zinc-100">{category}</span>
+                  <span className="text-sm font-medium text-ink">{category}</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="number"
@@ -605,14 +605,14 @@ export function BuyClient({
                       onChange={(e) => handleThemeDraftChange(category, e.target.value)}
                       disabled={savingTheme !== null}
                       aria-label={`${category} 테마 목표 비중`}
-                      className="h-8 w-20 border border-hairline bg-white px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      className="h-8 w-20 border border-hairline bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700"
                     />
-                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">%</span>
+                    <span className="text-xs font-medium text-ink-mute">%</span>
                     <button
                       type="button"
                       onClick={() => handleThemeSave(category)}
                       disabled={!hasChange || savingTheme !== null}
-                      className="h-8 border border-indigo-100 bg-indigo-50 px-3 text-xs font-bold text-indigo-600 transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:text-indigo-300 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                      className="h-8 border border-indigo-100 bg-indigo-50 px-3 text-xs font-bold text-brand-ink transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
                     >
                       {savingTheme === category ? "저장중" : "저장"}
                     </button>
@@ -620,7 +620,7 @@ export function BuyClient({
                 </div>
               );
             })}
-            <EmojiLine as="p" emoji="🎯" className="text-xs text-zinc-500 dark:text-zinc-400">
+            <EmojiLine as="p" emoji="🎯" className="text-xs text-ink-mute">
               테마 안 종목은 기존 비율대로 나뉘어 저장됩니다. 세부 비중은 설정 페이지에서 조정하세요.
             </EmojiLine>
           </div>
@@ -632,23 +632,23 @@ export function BuyClient({
         <div>
           {/* 연간 주문 계획 */}
           {annualPlan.items.length > 0 && (
-            <div className="mb-4 border border-hairline bg-white p-4 shadow-card dark:border-zinc-800 dark:bg-zinc-900">
+            <div className="mb-4 panel panel-pad">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-ink dark:text-zinc-100">
+                  <h3 className="text-sm font-semibold text-ink">
                     연간 배분 계획
                     <InfoTip label="연간 배분 계획 설명" align="start">
                       1주 단위로 계산해 종목별 연간 수량을 정수로 맞춥니다.
                     </InfoTip>
                   </h3>
-                  <p className="mt-0.5 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+                  <p className="mt-0.5 text-xs tabular-nums text-ink-mute">
                     월 {formatKRWFull(budget)} × 12개월 = {formatKRWFull(annualPlan.annualBudget)} 기준
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowAnnualPlan((v) => !v)}
-                  className="shrink-0 border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
+                  className="shrink-0 border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-mute transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700"
                 >
                   {showAnnualPlan ? "닫기" : "열기"}
                 </button>
@@ -656,12 +656,12 @@ export function BuyClient({
 
               {showAnnualPlan && (
                 <>
-                  <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400 sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
+                  <p className="mb-1 text-xs text-ink-mute sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
                   <div tabIndex={0} role="region" aria-label="연간 배분 계획 표" className="mt-3 overflow-x-auto">
                     <table className="w-full min-w-130 border-collapse text-xs tabular-nums">
                     <caption className="sr-only">종목별 연간 배분 계획: 목표 비중, 1주 가격, 연 수량, 배분 주기, 연 금액</caption>
                       <thead>
-                        <tr className="text-zinc-500 dark:text-zinc-400">
+                        <tr className="text-ink-mute">
                           <th scope="col" className="pb-2 text-left font-medium">종목</th>
                           <th scope="col" className="pb-2 text-right font-medium">목표 비중</th>
                           <th scope="col" className="pb-2 text-right font-medium">1주 가격</th>
@@ -674,7 +674,7 @@ export function BuyClient({
                         {annualPlan.items.map((item) => (
                           <tr
                             key={item.holding.id}
-                            className="border-t border-hairline dark:border-zinc-800"
+                            className="border-t border-hairline"
                           >
                             <td className="max-w-60 py-1.5 pr-2 text-ink dark:text-zinc-200">
                               <div className="flex min-w-0 items-center gap-1.5">
@@ -682,19 +682,19 @@ export function BuyClient({
                                   className="dot-bg inline-block h-1.5 w-1.5 shrink-0"
                                   style={{ "--dot-bg": getCategoryColor(item.holding.category) } as CSSProperties}
                                 />
-                                <span className="shrink-0 text-xs font-medium tabular-nums text-zinc-500 dark:text-zinc-400">
+                                <span className="shrink-0 text-xs font-medium tabular-nums text-ink-mute">
                                   {item.holding.code}
                                 </span>
                                 <span className="truncate">{item.holding.name}</span>
                               </div>
                             </td>
-                            <td className="py-1.5 text-right text-zinc-500 dark:text-zinc-400">
+                            <td className="py-1.5 text-right text-ink-mute">
                               {item.idealRatio * 100 < 10
                                 ? (item.idealRatio * 100).toFixed(1)
                                 : (item.idealRatio * 100).toFixed(0)}
                               %
                             </td>
-                            <td className="py-1.5 text-right text-zinc-500 dark:text-zinc-400">
+                            <td className="py-1.5 text-right text-ink-mute">
                               {item.price.toLocaleString()}
                             </td>
                             <td
@@ -702,12 +702,12 @@ export function BuyClient({
                                 "py-1.5 text-right font-semibold",
                                 item.quantity === 0
                                   ? "text-caution"
-                                  : "text-ink dark:text-zinc-100"
+                                  : "text-ink"
                               )}
                             >
                               {item.quantity.toLocaleString()}주
                             </td>
-                            <td className="py-1.5 text-right text-zinc-500 dark:text-zinc-400">
+                            <td className="py-1.5 text-right text-ink-mute">
                               {annualCadenceLabel(item)}
                             </td>
                             <td className="py-1.5 text-right text-zinc-600 dark:text-zinc-300">
@@ -718,12 +718,12 @@ export function BuyClient({
                       </tbody>
                     </table>
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-hairline pt-2 text-xs tabular-nums dark:border-zinc-800">
-                    <span className="text-zinc-500 dark:text-zinc-400">
-                      연 사용 <span className="font-semibold text-ink dark:text-zinc-100">{formatKRWFull(annualPlan.totalCost)}</span>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-hairline pt-2 text-xs tabular-nums">
+                    <span className="text-ink-mute">
+                      연 사용 <span className="font-semibold text-ink">{formatKRWFull(annualPlan.totalCost)}</span>
                     </span>
-                    <span className="text-zinc-500 dark:text-zinc-400">
-                      잔여 <span className="font-semibold text-ink dark:text-zinc-100">{formatKRWFull(annualPlan.leftover)}</span>
+                    <span className="text-ink-mute">
+                      잔여 <span className="font-semibold text-ink">{formatKRWFull(annualPlan.leftover)}</span>
                     </span>
                   </div>
                   {annualPlan.items.some((i) => i.quantity === 0) && (
@@ -738,7 +738,7 @@ export function BuyClient({
           )}
 
           <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <h3 className="text-base font-bold tracking-tight text-ink dark:text-zinc-100">
+            <h3 className="text-base font-bold tracking-tight text-ink">
               적립 배분 계산 (<span className="tabular-nums">{buyItems.length}</span>종목)
             </h3>
             <div className="flex flex-wrap gap-1.5" aria-label="적립 배분 계산 정렬">
@@ -751,7 +751,7 @@ export function BuyClient({
                     "px-3 py-1.5 text-xs font-medium transition-colors",
                     sortMode === option.value
                       ? "bg-indigo-500 text-white shadow-card"
-                      : "border border-hairline bg-white text-zinc-500 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                      : "border border-hairline bg-surface text-ink-mute hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:hover:bg-zinc-800"
                   )}
                 >
                   {option.label}
@@ -780,7 +780,7 @@ export function BuyClient({
                   >
                     <span className="truncate">
                       {item.holding.name}
-                      <span className="ml-1 text-zinc-500 dark:text-zinc-400">
+                      <span className="ml-1 text-ink-mute">
                         1주 {formatKRWFull(item.holding.current_price)}
                       </span>
                     </span>
@@ -789,7 +789,7 @@ export function BuyClient({
                         "shrink-0 font-medium",
                         item.isCycleBuy || item.isCycleDue
                           ? "text-caution"
-                          : "text-zinc-500 dark:text-zinc-400"
+                          : "text-ink-mute"
                       )}
                     >
                       {cycleStatusLabel(item)}
@@ -823,7 +823,7 @@ export function BuyClient({
       {/* 하단 요약 + 확정 버튼 */}
       {buyItems.length > 0 && (
         <div
-          className="border border-hairline bg-surface px-6 py-5 space-y-2 shadow-card dark:border-zinc-800"
+          className="panel px-6 py-5 space-y-2"
         >
           <div className="flex justify-between text-sm">
             <span className="text-ink-mute">순 배분금액</span>
@@ -856,44 +856,44 @@ export function BuyClient({
 
       {/* 확인 모달 */}
       {showConfirm && (
-        <DialogFrame labelledBy="buy-confirm-title" describedBy="buy-confirm-desc" onDismiss={() => !isExecuting && setShowConfirm(false)} className="max-w-lg space-y-4 border-hairline dark:border-zinc-800">
+        <DialogFrame labelledBy="buy-confirm-title" describedBy="buy-confirm-desc" onDismiss={() => !isExecuting && setShowConfirm(false)} className="max-w-lg space-y-4 border-hairline">
             <h2 id="buy-confirm-title" className="text-lg font-bold text-ink">이 매수 기록을 저장할까요?</h2>
-            <p id="buy-confirm-desc" className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <p id="buy-confirm-desc" className="text-xs leading-relaxed text-ink-mute">
               종목 카드에서 입력한 기록 단가로 매수 기록과 평균단가를 저장합니다. 주문은 실행되지 않습니다. 일부 종목만 먼저 샀다면 목록을 닫고 해당 카드의 &apos;이 종목만 기록 저장&apos;을 사용하세요.
             </p>
             <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1 text-sm">
               {actualBuyItems.map(({ item, executionPrice, actualCost }) => (
                 <div
                   key={item.holding.id}
-                  className="flex items-center justify-between gap-3 border border-hairline bg-canvas-soft p-3 dark:border-zinc-800 dark:bg-zinc-800/60"
+                  className="flex items-center justify-between gap-3 border border-hairline bg-canvas-soft p-3 dark:bg-zinc-800/60"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-ink dark:text-zinc-100">{item.holding.name}</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                    <p className="truncate font-medium text-ink">{item.holding.name}</p>
+                    <p className="text-xs text-ink-mute tabular-nums">
                       {item.quantity.toLocaleString()}주 × {formatKRWFull(executionPrice)}
                     </p>
                   </div>
-                  <span className="shrink-0 font-semibold tabular-nums text-ink dark:text-zinc-100">{formatKRWFull(actualCost)}</span>
+                  <span className="shrink-0 font-semibold tabular-nums text-ink">{formatKRWFull(actualCost)}</span>
                 </div>
               ))}
               <div className="border-t border-hairline dark:border-zinc-700 pt-3 space-y-1">
                 {feeRatePct > 0 && (
-                  <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  <div className="flex justify-between text-xs text-ink-mute tabular-nums">
                     <span>수수료 ({feeRatePct}%)</span>
                     <span>{formatKRWFull(actualFeeAmount)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <div className="flex justify-between text-xs text-ink-mute tabular-nums">
                   <span>계산 총 지출</span>
                   <span>{formatKRWFull(totalWithFee)}</span>
                 </div>
-                <div className="flex justify-between text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <div className="flex justify-between text-xs text-ink-mute tabular-nums">
                   <span>정정 차액</span>
                   <span className="text-ink">
                     {actualDifference === 0 ? "0원" : `${actualDifference > 0 ? "+" : ""}${formatKRWFull(actualDifference)}`}
                   </span>
                 </div>
-                <div className="flex justify-between font-semibold text-ink dark:text-zinc-100">
+                <div className="flex justify-between font-semibold text-ink">
                   <span>정정 후 총 지출</span>
                   <span className="tabular-nums">{formatKRWFull(actualTotalSpent)}</span>
                 </div>
@@ -958,17 +958,17 @@ function BuyPlanCard({
   return (
     <div
       className={cn(
-        "flex border bg-white dark:bg-zinc-900 overflow-hidden transition-shadow",
+        "flex border bg-surface overflow-hidden transition-shadow",
         isZero
-          ? "border-hairline dark:border-zinc-800 opacity-50"
-          : "border-hairline dark:border-zinc-800 shadow-card hover:shadow-float"
+          ? "border-hairline opacity-50"
+          : "border-hairline shadow-card hover:shadow-float"
       )}
     >
       <div className="flex-1 px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm font-semibold truncate text-ink dark:text-zinc-100"><span aria-hidden="true" className="dot-bg mr-1.5 inline-block h-2 w-2 shrink-0 align-middle" style={{"--dot-bg": getCategoryColor(h.category) } as CSSProperties} />{h.name}</p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+            <p className="text-sm font-semibold truncate text-ink"><span aria-hidden="true" className="dot-bg mr-1.5 inline-block h-2 w-2 shrink-0 align-middle" style={{"--dot-bg": getCategoryColor(h.category) } as CSSProperties} />{h.name}</p>
+            <p className="text-xs text-ink-mute tabular-nums">
               {h.code} · 현재가 {formatKRWFull(h.current_price)}
             </p>
           </div>
@@ -984,9 +984,9 @@ function BuyPlanCard({
               >
                 −
               </button>
-              <span className="w-10 text-center text-xl font-bold tabular-nums text-ink dark:text-zinc-100">
+              <span className="w-10 text-center text-xl font-bold tabular-nums text-ink">
                 {item.quantity}
-                <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400 ml-0.5">주</span>
+                <span className="text-xs font-normal text-ink-mute ml-0.5">주</span>
               </span>
               <button
                 type="button"
@@ -997,11 +997,11 @@ function BuyPlanCard({
                 +
               </button>
             </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums">{formatKRWFull(orderCost)}</p>
+            <p className="text-xs text-ink-mute mt-0.5 tabular-nums">{formatKRWFull(orderCost)}</p>
             {isOverridden && (
               <button
                 onClick={() => onQuantityChange(algorithmQty)}
-                className="text-xs text-indigo-500 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-300 transition-colors tabular-nums"
+                className="text-xs text-brand-ink hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors tabular-nums"
               >
                 계산 {algorithmQty.toLocaleString()}주로 복원
               </button>
@@ -1010,14 +1010,14 @@ function BuyPlanCard({
         </div>
 
         {item.quantity > 0 && (
-          <div className="mt-3 border border-hairline bg-canvas-soft p-3 dark:border-zinc-800 dark:bg-zinc-800/60">
+          <div className="mt-3 border border-hairline bg-canvas-soft p-3 dark:bg-zinc-800/60">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">기록 단가</span>
+              <span className="text-xs font-medium text-ink-mute">기록 단가</span>
               {isExecutionPriceOverridden && (
                 <button
                   type="button"
                   onClick={onResetExecutionPrice}
-                  className="text-xs font-medium text-indigo-500 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-300"
+                  className="text-xs font-medium text-brand-ink hover:text-indigo-700 dark:hover:text-indigo-300"
                 >
                   현재가로 복원
                 </button>
@@ -1033,13 +1033,13 @@ function BuyPlanCard({
                   onChange={(e) => onExecutionPriceChange(e.target.value)}
                   aria-invalid={executionPriceError ? true : undefined}
                   aria-describedby={executionPriceError ? executionPriceErrorId : undefined}
-                  className="h-10 w-full border border-hairline bg-white pl-3 pr-9 text-right font-semibold tabular-nums text-ink focus:border-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  className="h-10 w-full border border-hairline bg-surface pl-3 pr-9 text-right font-semibold tabular-nums text-ink focus:border-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700"
                 />
-                <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400">원</span>
+                <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-mute">원</span>
               </div>
               <div className="text-right">
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">기록 금액</p>
-                <p className="text-sm font-semibold tabular-nums text-ink dark:text-zinc-100">{formatKRWFull(orderCost)}</p>
+                <p className="text-xs text-ink-mute">기록 금액</p>
+                <p className="text-sm font-semibold tabular-nums text-ink">{formatKRWFull(orderCost)}</p>
               </div>
             </div>
             <IntegerFieldError id={executionPriceErrorId} error={executionPriceError} />
@@ -1069,7 +1069,7 @@ function BuyPlanCard({
                 "inline-flex items-center px-2 py-0.5 text-xs font-medium tabular-nums",
                 item.isCycleDue || item.isCycleBuy
                   ? "bg-caution-soft text-caution"
-                  : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
+                  : "bg-zinc-100 text-ink-mute dark:bg-zinc-800"
               )}
             >
               {item.isCycleBuy
@@ -1081,7 +1081,7 @@ function BuyPlanCard({
                       item.cycleMonths - (item.monthsSinceLastBuy ?? 0)
                     )}개월 뒤`}
             </span>
-            <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+            <span className="text-xs tabular-nums text-ink-mute">
               이 비중({(item.idealRatio * 100).toFixed(1)}%)으로 매달 사려면 월{" "}
               {formatKRWFull(Math.ceil(item.minBudget))} 필요
             </span>
@@ -1090,7 +1090,7 @@ function BuyPlanCard({
           isZero &&
           item.idealRatio > 0 && (
             <div className="mt-2">
-              <span className="inline-flex items-center bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+              <span className="inline-flex items-center bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-xs font-medium text-ink-mute tabular-nums">
                 이 비중({(item.idealRatio * 100).toFixed(1)}%)으로 1주를 배분하려면 최소 {formatKRWFull(Math.ceil(h.current_price / item.idealRatio))} 필요
               </span>
             </div>

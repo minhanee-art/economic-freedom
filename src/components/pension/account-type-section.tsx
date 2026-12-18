@@ -78,12 +78,12 @@ export function AccountTypeSection({ accounts, onChange }: Props) {
       title="계좌 세제 유형"
       description="계좌마다 연금저축·IRP·DC·ISA·일반·자녀 중 하나를 지정하세요. 유형을 정하지 않은 기존 계좌는 '일반'으로 계산합니다."
     >
-      <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+      <ul className="divide-y divide-hairline">
         {accounts.map((account) => (
           <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <div>
               <p className="text-sm font-medium">{account.name}</p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-ink-mute">
                 {OWNER_LABELS[account.owner_type] ?? "기타"} · 평가액 {formatKRW(account.value)}
               </p>
             </div>
@@ -148,7 +148,7 @@ export function AccountTypeSection({ accounts, onChange }: Props) {
           </button>
         </div>
       </div>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">새로 만든 계좌는 상단 계좌 선택에서 현재 계좌로 바뀝니다.</p>
+      <p className="text-xs text-ink-mute">새로 만든 계좌는 상단 계좌 선택에서 현재 계좌로 바뀝니다.</p>
       {error && <p role="alert" className="text-xs leading-relaxed text-danger">{error}</p>}
       <p role="status" className="min-h-5 text-xs text-success">{status}</p>
     </SectionCard>

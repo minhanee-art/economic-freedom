@@ -71,7 +71,7 @@ export function UsDividendSuggest({
   const fmt = (v: string) => formatMoney(v, holding.currency, currencies);
 
   return (
-    <div className="sm:col-span-2 space-y-2 border border-hairline bg-canvas-soft px-3 py-3 dark:border-zinc-800 dark:bg-zinc-800/50" data-testid="us-dividend-suggest">
+    <div className="sm:col-span-2 space-y-2 border border-hairline bg-canvas-soft px-3 py-3 dark:bg-zinc-800/50" data-testid="us-dividend-suggest">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-ink-mute">
           최근 배당 이력으로 칸을 미리 채울 수 있습니다. 채운 뒤 확인하고 &apos;배당금 추가&apos;를 눌러야 저장됩니다.
@@ -99,7 +99,7 @@ export function UsDividendSuggest({
             </p>
           )}
           {!quantity && <p className="text-xs text-caution">보유 수량을 알 수 없어 금액을 계산하지 못했습니다. 주당 금액만 참고하세요.</p>}
-          <ul className="divide-y divide-hairline border border-hairline bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+          <ul className="divide-y divide-hairline border border-hairline bg-surface">
             {view.rows.map((row, index) => (
               <li key={`${index}-${row.source}-${row.exDate}-${row.perShareAmount}`} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:gap-3">
                 {/* 좁은 화면(sm 미만)에서는 글 영역을 한 줄 전체로 쓰고 금액·버튼은 아래 줄로. 날짜 조각은 줄바꿈하지 않는다

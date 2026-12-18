@@ -117,7 +117,7 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings, fo
       {error && <InlineError message={error.message} onRetry={error.retry} onDismiss={() => setError(null)} />}
       {/* 누적 통계 */}
       <div
-        className="border border-hairline bg-surface px-6 py-6 shadow-card dark:border-zinc-800"
+        className="panel px-6 py-6"
       >
         <div className="grid grid-cols-3 gap-4">
           <div>
@@ -159,7 +159,7 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings, fo
       {/* 가져오기 버튼 */}
       <button
         onClick={() => setShowImport(true)}
-        className="w-full h-11 border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-zinc-900 text-sm font-semibold text-indigo-600 dark:text-indigo-300 shadow-card hover:shadow-float hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+        className="w-full h-11 border border-indigo-200 dark:border-indigo-800 bg-surface text-sm font-semibold text-brand-ink shadow-card hover:shadow-float hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
       >
         증권사 거래내역 가져오기 (CSV)
       </button>
@@ -175,8 +175,8 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings, fo
 
       {/* 기록 리스트 */}
       {records.length === 0 ? (
-        <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-card py-12 text-center">
-          <p className="text-sm text-ink-mute dark:text-zinc-400">
+        <div className="panel py-12 text-center">
+          <p className="text-sm text-ink-mute">
             아직 매수 기록이 없습니다.
           </p>
         </div>
@@ -196,7 +196,7 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings, fo
             <button
               onClick={loadMore}
               disabled={isLoadingMore}
-              className="w-full h-11 border border-hairline dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm font-semibold text-ink-mute dark:text-zinc-400 shadow-card hover:shadow-float hover:bg-canvas-soft dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+              className="w-full h-11 panel dark:border-zinc-700 text-sm font-semibold text-ink-mute hover:shadow-float hover:bg-canvas-soft dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
             >
               {isLoadingMore ? "불러오는 중..." : "더 보기"}
             </button>
@@ -223,12 +223,12 @@ function RecordCard({
   const cur = record.currency ?? BASE;
 
   return (
-    <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-card transition-shadow hover:shadow-float">
+    <div className="panel overflow-hidden transition-shadow hover:shadow-float">
       {/* 헤더 */}
-      <div className="flex items-center justify-between px-4 py-3 bg-canvas-soft dark:bg-zinc-800/50 border-b border-hairline dark:border-zinc-800">
-        <span className="text-sm font-semibold text-ink dark:text-zinc-100 tabular-nums">{record.date}</span>
+      <div className="flex items-center justify-between px-4 py-3 bg-canvas-soft dark:bg-zinc-800/50 border-b border-hairline">
+        <span className="text-sm font-semibold text-ink tabular-nums">{record.date}</span>
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center bg-indigo-50 dark:bg-indigo-900/30 px-3 py-0.5 text-xs font-semibold text-indigo-600 dark:text-indigo-300 tabular-nums">
+          <span className="inline-flex items-center bg-indigo-50 dark:bg-indigo-900/30 px-3 py-0.5 text-xs font-semibold text-brand-ink tabular-nums">
             {foreign ? formatMoneyOrUnknown(record.total_spent_dec, cur, currencies) : formatKRWFull(record.total_spent)}
           </span>
           <button
@@ -244,21 +244,21 @@ function RecordCard({
       </div>
 
       {/* 종목별 상세 */}
-      <div className="divide-y divide-hairline dark:divide-zinc-800">
+      <div className="divide-y divide-hairline">
         {items.map((item) => (
           <div key={item.id} className="flex items-center px-4 py-3">
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate text-ink dark:text-zinc-100" title={item.name}>{item.name}</p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">{item.code}</p>
+              <p className="text-sm font-medium truncate text-ink" title={item.name}>{item.name}</p>
+              <p className="text-xs text-ink-mute tabular-nums">{item.code}</p>
             </div>
             {foreign ? (
               <div className="text-right shrink-0 ml-3" data-testid="foreign-purchase-item">
-                <p className="text-sm font-semibold tabular-nums text-ink dark:text-zinc-100">{formatQuantity(item.quantity_dec)}주</p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <p className="text-sm font-semibold tabular-nums text-ink">{formatQuantity(item.quantity_dec)}주</p>
+                <p className="text-xs text-ink-mute tabular-nums">
                   {item.price_dec ? formatUnitPrice(item.price_dec, cur, currencies) : "-"} × {formatQuantity(item.quantity_dec)}주 ={" "}
                   {formatMoneyOrUnknown(item.amount_dec, cur, currencies)}
                 </p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <p className="text-xs text-ink-mute tabular-nums">
                   환율 {item.fx_rate ? formatQuantity(item.fx_rate) : "알 수 없음"} · 원화 결제{" "}
                   {item.settled_krw ? formatMoney(item.settled_krw, BASE, currencies) : "알 수 없음"} · 수수료{" "}
                   {formatMoneyOrUnknown(item.fee, cur, currencies)}
@@ -266,8 +266,8 @@ function RecordCard({
               </div>
             ) : (
             <div className="text-right shrink-0 ml-3">
-              <p className="text-sm font-semibold tabular-nums text-ink dark:text-zinc-100">{item.quantity.toLocaleString()}주</p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+              <p className="text-sm font-semibold tabular-nums text-ink">{item.quantity.toLocaleString()}주</p>
+              <p className="text-xs text-ink-mute tabular-nums">
                 {formatKRWFull(item.price_at_purchase)} × {item.quantity.toLocaleString()}주 ={" "}
                 {formatKRWFull(item.cost)}
               </p>

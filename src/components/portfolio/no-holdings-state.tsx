@@ -27,7 +27,7 @@ export function NoHoldingsState({
     <h1 className="text-xl font-bold tracking-tight text-ink">{pageTitle}</h1>
     <section
       aria-labelledby="no-holdings-title"
-      className="border border-hairline bg-surface px-5 py-8 shadow-card dark:border-zinc-800 sm:px-8 sm:py-10"
+      className="panel px-5 py-8 sm:px-8 sm:py-10"
     >
       <h2 id="no-holdings-title" className="text-lg font-bold tracking-tight text-ink">
         {title}

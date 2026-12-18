@@ -1,7 +1,6 @@
 "use client";
 
 // 설정 > 화면 — 테마(라이트/다크/시스템). 누르는 즉시 이 기기에 저장된다.
-import { cn } from "@/lib/utils";
 import { useTheme, type Theme } from "@/lib/theme";
 import { panelClass } from "@/components/settings/settings-shared";
 

@@ -238,7 +238,7 @@ export default function DashboardLayout({
           onClick={() => handleRouteIntent(item.href)}
           onMouseEnter={() => prefetchRoute(item.href)}
           className={cn(
-            "inline-flex h-10 items-center whitespace-nowrap border border-transparent px-3 text-sm font-semibold transition-colors",
+            "inline-flex h-11 items-center whitespace-nowrap border border-transparent px-3 text-sm font-semibold transition-colors",
             focusRing,
             active ? "border-white/15 bg-white/10 text-white" : "text-zinc-200 hover:bg-white/10 hover:text-white"
           )}
@@ -265,7 +265,7 @@ export default function DashboardLayout({
           aria-controls={panelId}
           onClick={() => setOpenGroup(isOpen ? null : group.label)}
           className={cn(
-            "inline-flex h-10 items-center gap-1 whitespace-nowrap border border-transparent px-3 text-sm font-semibold transition-colors",
+            "inline-flex h-11 items-center gap-1 whitespace-nowrap border border-transparent px-3 text-sm font-semibold transition-colors",
             focusRing,
             isGroupActive || isOpen
               ? "border-white/15 bg-white/10 text-white"

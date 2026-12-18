@@ -555,7 +555,7 @@ export function RebalanceAlert({
               onClick={() => setIsCollapsed((value) => !value)}
               aria-expanded={!isCollapsed}
               aria-controls="holdings-weights-body"
-              className={`inline-flex min-h-10 items-center justify-center gap-1.5 border px-3 py-2 text-sm font-semibold transition-colors border-hairline bg-surface text-ink hover:bg-canvas-soft dark:border-zinc-700`}
+              className={`inline-flex min-h-10 items-center justify-center gap-1.5 border px-3 py-2 text-sm font-semibold transition-colors border-line-strong bg-surface text-ink hover:bg-canvas-soft`}
             >
               {isCollapsed ? "펼치기" : "접기"}
             </button>
@@ -589,7 +589,7 @@ export function RebalanceAlert({
               <button
                 type="button"
                 onClick={() => setShowAddHolding(false)}
-                className="min-h-11 border border-zinc-200 bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-mute transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                className="min-h-11 border border-line-strong bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-mute transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:hover:border-zinc-600 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
               >
                 닫기
               </button>
@@ -611,7 +611,7 @@ export function RebalanceAlert({
               <button
                 type="button"
                 onClick={() => setManualHiddenHoldingIds([])}
-                className="self-start border border-zinc-200 bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-mute transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                className="self-start border border-line-strong bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-mute transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:hover:border-zinc-600 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
               >
                 전체 숨김 해제
               </button>
@@ -661,14 +661,14 @@ export function RebalanceAlert({
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex">
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-mute">
             묶음
-            <select value={groupMode} onChange={(e) => setGroupMode(e.target.value as "theme" | "all")} className="h-10 min-w-0 border border-hairline bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-zinc-700">
+            <select value={groupMode} onChange={(e) => setGroupMode(e.target.value as "theme" | "all")} className="h-10 min-w-0 border border-line-strong bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
               <option value="theme">테마별</option>
               <option value="all">전체 종목</option>
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-mute">
             카드 보기
-            <select value={holdingViewMode} onChange={(e) => setHoldingViewMode(e.target.value as HoldingViewMode)} className="h-10 min-w-0 border border-hairline bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-zinc-700">
+            <select value={holdingViewMode} onChange={(e) => setHoldingViewMode(e.target.value as HoldingViewMode)} className="h-10 min-w-0 border border-line-strong bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
               {HOLDING_VIEW_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
@@ -676,7 +676,7 @@ export function RebalanceAlert({
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-mute">
             종목 정렬
-            <select value={holdingSort} onChange={(e) => setHoldingSort(e.target.value as HoldingSort)} className="h-10 min-w-0 border border-hairline bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-zinc-700">
+            <select value={holdingSort} onChange={(e) => setHoldingSort(e.target.value as HoldingSort)} className="h-10 min-w-0 border border-line-strong bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
               {HOLDING_SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
@@ -685,7 +685,7 @@ export function RebalanceAlert({
           {groupMode === "theme" && (
             <label className="flex flex-col gap-1 text-xs font-medium text-ink-mute">
               테마 정렬
-              <select value={categorySort} onChange={(e) => setCategorySort(e.target.value as CategorySort)} className="h-10 min-w-0 border border-hairline bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-zinc-700">
+              <select value={categorySort} onChange={(e) => setCategorySort(e.target.value as CategorySort)} className="h-10 min-w-0 border border-line-strong bg-surface px-2 text-sm font-medium text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
                 {CATEGORY_SORT_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
@@ -1294,7 +1294,7 @@ function CategoryTargetEditor({
         }}
         disabled={!onCategoryTargetPctChange || isSaving}
         aria-label={`${category} 테마 목표 비중`}
-        className="h-8 w-20 border border-zinc-200 bg-surface px-2 text-right text-xs font-bold tabular-nums text-zinc-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-100"
+        className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-xs font-bold tabular-nums text-zinc-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
       />
       <span>%</span>
       <button
@@ -1372,7 +1372,7 @@ function JustAddedNotice({
           type="button"
           onClick={onDismiss}
           aria-label="추가 안내 닫기"
-          className="min-h-9 border border-hairline bg-surface px-3 font-semibold text-ink-mute transition-colors hover:bg-canvas-soft dark:border-zinc-700"
+          className="min-h-9 border border-line-strong bg-surface px-3 font-semibold text-ink-mute transition-colors hover:bg-canvas-soft"
         >
           닫기
         </button>
@@ -1437,7 +1437,7 @@ function HiddenHoldingManager({
             <button
               type="button"
               onClick={() => onManualHiddenChange?.(holding.id, false)}
-              className="border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-semibold text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              className="border border-line-strong bg-zinc-50 px-2.5 py-1.5 font-semibold text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >
               숨김 해제
             </button>
@@ -1616,7 +1616,7 @@ function AddHoldingForm({
               setSelectedEtf(null);
             }}
             placeholder="예: 삼성전자, TIGER 미국S&P500, 005930"
-            className="h-10 w-full border border-zinc-200 bg-surface px-3 text-sm font-semibold focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:text-zinc-100"
+            className="h-10 w-full border border-line-strong bg-surface px-3 text-sm font-semibold focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
           />
         </Field>
 
@@ -1710,7 +1710,7 @@ function AddHoldingForm({
             placeholder="0"
             aria-invalid={sharesError ? true : undefined}
             aria-describedby={sharesError ? "add-holding-shares-error" : undefined}
-            className="h-9 w-full border border-zinc-200 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:text-zinc-100"
+            className="h-9 w-full border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
           />
         </Field>
         <Field label="평균단가" after={<IntegerFieldError id="add-holding-avg-price-error" error={avgPriceError} />}>
@@ -1725,7 +1725,7 @@ function AddHoldingForm({
             placeholder="0"
             aria-invalid={avgPriceError ? true : undefined}
             aria-describedby={avgPriceError ? "add-holding-avg-price-error" : undefined}
-            className="h-9 w-full border border-zinc-200 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:text-zinc-100"
+            className="h-9 w-full border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
           />
         </Field>
         <Field label="목표 비중 (%)">
@@ -1741,7 +1741,7 @@ function AddHoldingForm({
             }}
             onChange={(e) => setTargetPct(e.target.value)}
             placeholder="0"
-            className="h-9 w-full border border-zinc-200 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-zinc-700 dark:text-zinc-100"
+            className="h-9 w-full border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
           />
         </Field>
       </div>

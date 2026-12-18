@@ -184,7 +184,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
           aria-expanded={listOpen}
           aria-controls={listOpen ? listId : undefined}
           onClick={() => setListOpen((o) => !o)}
-          className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 border border-hairline px-3 text-left text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 border border-line-strong px-3 text-left text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           <span>{listOpen ? "종목별 목록 접기" : `종목별 목록 펼치기 · ${items.length}종목`}</span>
           <svg

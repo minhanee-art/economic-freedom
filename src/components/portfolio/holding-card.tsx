@@ -313,7 +313,7 @@ export function HoldingCard({
                 value={h.category}
                 onChange={(e) => saveCategory(e.target.value)}
                 disabled={!onHoldingDetailsChange || isSavingCategory}
-                className="h-8 border border-zinc-200 bg-surface px-2 text-xs font-semibold text-zinc-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-100"
+                className="h-8 border border-line-strong bg-surface px-2 text-xs font-semibold text-zinc-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
                 aria-label={`${h.name} 테마 변경`}
               >
                 {CATEGORIES.map((category) => (
@@ -439,7 +439,7 @@ export function HoldingCard({
                 }}
                 disabled={!onTargetPctChange || isSavingTargetPct}
                 aria-label={`${h.name} 목표 비중`}
-                className="h-8 w-20 border border-zinc-200 bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700"
+                className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
               />
               <span className="text-xs font-semibold text-ink-mute">%</span>
               <button
@@ -513,7 +513,7 @@ export function HoldingCard({
                   setForeignTradeAction(foreignTradeAction === "sell" ? null : "sell");
                 }}
                 disabled={!fvHasShares || foreignTradeSaving}
-                className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                className="h-9 border border-line-strong bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
               >
                 매도 기록
               </button>
@@ -566,7 +566,7 @@ export function HoldingCard({
               type="button"
               onClick={() => setTradeAction(tradeAction === "sell" ? null : "sell")}
               disabled={h.shares <= 0}
-              className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+              className="h-9 border border-line-strong bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
             >
               매도 기록
             </button>
@@ -581,7 +581,7 @@ export function HoldingCard({
                   setDetailsStatus("");
                   setShowDetailsEditor((value) => !value);
                 }}
-                className="h-9 border border-zinc-200 bg-zinc-50 px-3 text-xs font-bold text-zinc-600 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                className="h-9 border border-line-strong bg-zinc-50 px-3 text-xs font-bold text-zinc-600 transition-colors hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
               >
                 종목 정보 정정
               </button>
@@ -682,7 +682,7 @@ export function HoldingCard({
                   onChange={(e) => setTradeQuantity(e.target.value)}
                   disabled={isTrading}
                   aria-label={`${h.name} 거래 수량`}
-                  className="h-9 border border-zinc-200 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-100"
+                  className="h-9 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
                 />
                 <input
                   type="number"
@@ -693,7 +693,7 @@ export function HoldingCard({
                   onChange={(e) => setTradePrice(e.target.value)}
                   disabled={isTrading}
                   aria-label={`${h.name} 거래 단가`}
-                  className="h-9 border border-zinc-200 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-100"
+                  className="h-9 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
                 />
                 <button
                   type="button"
@@ -733,7 +733,7 @@ export function HoldingCard({
                       <button
                         type="button"
                         onClick={() => setTradeQuantity(String(targetBuyQuantity))}
-                        className="mt-2 border border-hairline bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
+                        className="mt-2 border border-line-strong bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
                       >
                         계산 {targetBuyQuantity.toLocaleString()}주 적용
                       </button>
@@ -759,7 +759,7 @@ export function HoldingCard({
                     <button
                       type="button"
                       onClick={() => setTradeQuantity(String(targetSellQuantity))}
-                      className="mt-2 border border-hairline bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
+                      className="mt-2 border border-line-strong bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
                     >
                       계산 {targetSellQuantity.toLocaleString()}주 적용
                     </button>

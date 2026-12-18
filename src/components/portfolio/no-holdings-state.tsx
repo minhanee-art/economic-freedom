@@ -49,4 +49,4 @@ export function NoHoldingsState({
 
 /** 빈 상태 옆에 두는 보조 동작 — 테두리 버튼 모양 */
 export const noHoldingsSecondaryClass =
-  "inline-flex h-11 items-center justify-center border border-hairline bg-surface px-4 text-xs font-bold text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300";
+  "inline-flex h-11 items-center justify-center border border-line-strong bg-surface px-4 text-xs font-bold text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-zinc-200 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300";

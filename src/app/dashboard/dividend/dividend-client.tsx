@@ -389,7 +389,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                 // 종목(통화)이 바뀌면 지급일 환율은 다른 통화 기준이라 지운다
                 setPayFx(EMPTY_FX);
               }}
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="field"
             >
               <option value="">종목 선택</option>
               {holdings
@@ -438,7 +438,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               placeholder="0"
               aria-invalid={amountError ? true : undefined}
               aria-describedby={amountError ? "dividend-form-2-error" : undefined}
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm text-right tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm text-right tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
             />
             <IntegerFieldError id="dividend-form-2-error" error={amountError} />
           </div>
@@ -458,7 +458,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                 // 지급일이 바뀌면 그 전에 불러온 고시 환율은 지운다(직접 입력값은 남긴다)
                 setPayFx((prev) => fxAfterContextChange(prev, { currency: selectedHolding?.currency ?? "", date: e.target.value }, false));
               }}
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="field tabular-nums"
             />
             <IntegerFieldError id="dividend-form-3-error" error={showDateMissing ? DATE_REQUIRED_MESSAGE : null} />
           </div>
@@ -470,7 +470,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               value={memo}
               onChange={(e) => { setMemo(e.target.value); userEdited("memo"); }}
               placeholder="예: 분기배당"
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="field"
             />
           </div>
         </div>

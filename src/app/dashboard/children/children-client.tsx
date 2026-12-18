@@ -87,7 +87,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="예: 김민준"
-              className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
             />
           </div>
           <div>
@@ -96,7 +96,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
               type="date"
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
-              className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
             />
           </div>
         </div>

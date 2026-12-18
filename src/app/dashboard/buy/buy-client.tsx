@@ -514,7 +514,7 @@ export function BuyClient({
             aria-label="이번 달 적립금(원)"
             aria-invalid={budgetError ? true : undefined}
             aria-describedby={budgetError ? "buy-budget-error" : undefined}
-            className="w-full h-14 border border-hairline bg-canvas-soft pl-4 pr-12 text-2xl font-bold text-right tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent dark:border-zinc-700 dark:bg-zinc-800"
+            className="w-full h-14 border border-line-strong bg-canvas-soft pl-4 pr-12 text-2xl font-bold text-right tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent dark:bg-zinc-800"
           />
           <span aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-lg text-ink-mute">원</span>
         </div>
@@ -528,7 +528,7 @@ export function BuyClient({
                 "px-4 py-2 text-sm font-medium tabular-nums transition-colors",
                 budget === amount
                   ? "bg-indigo-500 text-white shadow-card"
-                  : "bg-canvas-soft text-zinc-600 border border-hairline hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700 dark:hover:bg-zinc-700"
+                  : "bg-canvas-soft text-zinc-600 border border-line-strong hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
               )}
             >
               {formatKRW(amount)}
@@ -547,7 +547,7 @@ export function BuyClient({
             step="0.001"
             min="0"
             max="5"
-            className="w-20 text-right text-sm tabular-nums px-2 py-1 border border-hairline dark:border-zinc-700 bg-canvas-soft dark:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-20 text-right text-sm tabular-nums px-2 py-1 border border-line-strong bg-canvas-soft dark:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <span className="text-xs text-ink-mute">%</span>
           <span className="text-xs text-ink-mute ml-1 tabular-nums">
@@ -605,7 +605,7 @@ export function BuyClient({
                       onChange={(e) => handleThemeDraftChange(category, e.target.value)}
                       disabled={savingTheme !== null}
                       aria-label={`${category} 테마 목표 비중`}
-                      className="h-8 w-20 border border-hairline bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700"
+                      className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
                     />
                     <span className="text-xs font-medium text-ink-mute">%</span>
                     <button
@@ -648,7 +648,7 @@ export function BuyClient({
                 <button
                   type="button"
                   onClick={() => setShowAnnualPlan((v) => !v)}
-                  className="shrink-0 border border-hairline bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-mute transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-800 dark:hover:bg-zinc-700"
+                  className="shrink-0 border border-line-strong bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-mute transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:hover:bg-zinc-700"
                 >
                   {showAnnualPlan ? "닫기" : "열기"}
                 </button>
@@ -751,7 +751,7 @@ export function BuyClient({
                     "px-3 py-1.5 text-xs font-medium transition-colors",
                     sortMode === option.value
                       ? "bg-indigo-500 text-white shadow-card"
-                      : "border border-hairline bg-surface text-ink-mute hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                      : "border border-line-strong bg-surface text-ink-mute hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-zinc-800"
                   )}
                 >
                   {option.label}
@@ -904,7 +904,7 @@ export function BuyClient({
                 type="button"
                 onClick={() => setShowConfirm(false)}
                 disabled={isExecuting}
-                className="flex-1 h-11 border border-hairline dark:border-zinc-700 text-sm font-medium transition-colors hover:bg-canvas-soft dark:hover:bg-zinc-800"
+                className="flex-1 h-11 border border-line-strong text-sm font-medium transition-colors hover:bg-canvas-soft dark:hover:bg-zinc-800"
               >
                 취소
               </button>
@@ -980,7 +980,7 @@ function BuyPlanCard({
                 type="button"
                 onClick={() => onQuantityChange(item.quantity - 1)}
                 aria-label={`${h.name} 수량 1주 줄이기`}
-                className="h-11 w-11 bg-canvas-soft border border-hairline dark:bg-zinc-800 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:hover:bg-zinc-700 flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
+                className="h-11 w-11 bg-canvas-soft border border-line-strong dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:hover:bg-zinc-700 flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
               >
                 −
               </button>
@@ -992,7 +992,7 @@ function BuyPlanCard({
                 type="button"
                 onClick={() => onQuantityChange(item.quantity + 1)}
                 aria-label={`${h.name} 수량 1주 늘리기`}
-                className="h-11 w-11 bg-canvas-soft border border-hairline dark:bg-zinc-800 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:hover:bg-zinc-700 flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
+                className="h-11 w-11 bg-canvas-soft border border-line-strong dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:hover:bg-zinc-700 flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
               >
                 +
               </button>
@@ -1033,7 +1033,7 @@ function BuyPlanCard({
                   onChange={(e) => onExecutionPriceChange(e.target.value)}
                   aria-invalid={executionPriceError ? true : undefined}
                   aria-describedby={executionPriceError ? executionPriceErrorId : undefined}
-                  className="h-10 w-full border border-hairline bg-surface pl-3 pr-9 text-right font-semibold tabular-nums text-ink focus:border-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700"
+                  className="h-10 w-full border border-line-strong bg-surface pl-3 pr-9 text-right font-semibold tabular-nums text-ink focus:border-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-mute">원</span>
               </div>

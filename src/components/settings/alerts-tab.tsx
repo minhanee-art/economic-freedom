@@ -119,7 +119,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
   };
 
   const fieldClass =
-    "h-11 border border-hairline bg-white transition-colors text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800";
+    "h-11 border border-line-strong bg-white transition-colors text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800";
 
   return (
     <div className="space-y-5">

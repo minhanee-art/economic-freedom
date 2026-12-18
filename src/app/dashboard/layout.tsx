@@ -238,7 +238,7 @@ export default function DashboardLayout({
           onClick={() => handleRouteIntent(item.href)}
           onMouseEnter={() => prefetchRoute(item.href)}
           className={cn(
-            "inline-flex h-11 items-center whitespace-nowrap border border-transparent px-3 text-sm font-semibold transition-colors",
+            "inline-flex h-11 min-w-11 items-center justify-center whitespace-nowrap border border-transparent px-3 text-sm font-semibold transition-colors",
             focusRing,
             active ? "border-white/15 bg-white/10 text-white" : "text-zinc-200 hover:bg-white/10 hover:text-white"
           )}

@@ -16,7 +16,7 @@ interface AuthFormProps {
 }
 
 const inputClass =
-  "h-12 w-full border border-zinc-300 bg-white px-3.5 text-base text-ink placeholder:text-zinc-500 transition-colors focus:border-indigo-500 focus:outline-2 focus:outline-offset-0 focus:outline-indigo-500 aria-invalid:border-danger dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:placeholder:text-zinc-400";
+  "h-12 w-full border border-line-strong bg-white px-3.5 text-base text-ink placeholder:text-zinc-500 transition-colors focus:border-indigo-500 focus:outline-2 focus:outline-offset-0 focus:outline-indigo-500 aria-invalid:border-danger dark:bg-zinc-950 dark:text-white dark:placeholder:text-zinc-400";
 const labelClass = "block text-sm font-semibold text-ink dark:text-zinc-200";
 
 function PasswordField({
@@ -265,7 +265,7 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
 
       <a
         href="/api/auth/google"
-        className="flex h-12 w-full items-center justify-center gap-3 border border-zinc-300 bg-white text-base font-semibold text-ink transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
+        className="flex h-12 w-full items-center justify-center gap-3 border border-line-strong bg-white text-base font-semibold text-ink transition-colors hover:bg-zinc-50 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
       >
         <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>

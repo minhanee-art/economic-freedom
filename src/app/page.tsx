@@ -10,7 +10,7 @@ import { EmojiLine, EmojiList, InfoTip } from "@/components/ui/info-tip";
 const primaryButton =
   "inline-flex h-12 items-center justify-center bg-indigo-500 px-6 text-base font-bold text-white transition-colors hover:bg-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500";
 const secondaryButton =
-  "inline-flex h-12 items-center justify-center border border-zinc-300 bg-surface px-6 text-base font-bold text-ink transition-colors hover:border-zinc-400 hover:bg-zinc-50 dark:border-zinc-700 dark:text-white dark:hover:bg-zinc-800";
+  "inline-flex h-12 items-center justify-center border border-line-strong bg-surface px-6 text-base font-bold text-ink transition-colors hover:border-zinc-400 hover:bg-zinc-50 dark:text-white dark:hover:bg-zinc-800";
 
 const h2 = "text-2xl font-bold tracking-tight text-dark-header text-balance break-keep dark:text-white sm:text-3xl";
 const lead = "mt-4 text-base leading-7 text-zinc-600 break-keep dark:text-zinc-400";

@@ -118,7 +118,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
           <button
             type="button"
             onClick={fetchIndices}
-            className="inline-flex min-h-10 items-center border border-hairline bg-surface px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft dark:border-zinc-700"
+            className="inline-flex min-h-10 items-center border border-line-strong bg-surface px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft"
           >
             지수 새로고침
           </button>
@@ -174,7 +174,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
               type="button"
               onClick={fetchMyPrices}
               disabled={priceStatus.kind === "loading"}
-              className="inline-flex min-h-10 items-center border border-hairline bg-surface px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft disabled:opacity-60 dark:border-zinc-700"
+              className="inline-flex min-h-10 items-center border border-line-strong bg-surface px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft disabled:opacity-60"
             >
               {priceStatus.kind === "loading" ? "조회 중" : "지금 시세 조회"}
             </button>
@@ -236,7 +236,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
                   "inline-flex min-h-10 items-center px-3.5 text-xs font-medium whitespace-nowrap transition-colors",
                   newsQuery === keyword
                     ? "border border-brand bg-brand text-white"
-                    : "bg-surface border border-hairline text-zinc-600 hover:border-indigo-200 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    : "bg-surface border border-line-strong text-zinc-600 hover:border-indigo-200 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-zinc-800"
                 )}
               >
                 {keyword}

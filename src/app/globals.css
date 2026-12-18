@@ -36,6 +36,7 @@
   /* 브랜드 글자·선택 표시 — 다크에서는 밝은 인디고로 바뀐다(#18181b 위 4.5:1 이상) */
   --color-brand-ink: var(--brand-ink);
   --color-brand-tint: var(--brand-tint);
+  --color-brand-edge: var(--brand-edge);
   /* 비활성 컨트롤 — 흐리게(opacity) 하지 않고 면·글자 값을 따로 둔다(글자 4.5:1 이상) */
   --color-disabled: var(--disabled);
   --color-disabled-ink: var(--disabled-ink);
@@ -92,9 +93,10 @@
   --hairline: #e3e8ee;
   --canvas-soft: #f6f9fc;
   --surface: #ffffff;
-  --line-strong: #8792a2;
+  --line-strong: #7d8799;
   --brand-ink: #533afd;
   --brand-tint: #f1f0ff;
+  --brand-edge: #533afd;
   --disabled: #e3e8ee;
   --disabled-ink: #4a5870;
   --gain: #d01f2e;
@@ -128,6 +130,8 @@
   --line-strong: #71717a;
   --brand-ink: #a5b4fc;
   --brand-tint: #25234d;
+  /* 다크 면 위 주 버튼의 경계: 채움(#533afd, 2.9:1)만으로는 3:1 이 안 돼 밝은 테두리를 두른다 */
+  --brand-edge: #7c74ff;
   --disabled: #27272a;
   --disabled-ink: #a1a1aa;
   --gain: #ff7b7b;
@@ -302,6 +306,7 @@ input,
   }
 }
 @utility btn-primary {
+  border-color: var(--brand-edge);
   background-color: var(--color-brand);
   color: #ffffff;
   &:hover:not(:disabled, [aria-disabled="true"]) {
@@ -325,7 +330,7 @@ input,
 }
 /* 위험 작업을 여는 버튼(확인 대화상자 밖): 테두리 + 글자 */
 @utility btn-danger-outline {
-  border-color: var(--danger-line);
+  border-color: var(--danger);
   background-color: var(--surface);
   color: var(--danger);
   &:hover:not(:disabled, [aria-disabled="true"]) {

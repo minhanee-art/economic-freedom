@@ -14,7 +14,7 @@ colors:
   canvas: "#ffffff"
   canvas-soft: "#f6f9fc"
   hairline: "#e3e8ee"
-  line-strong: "#8792a2"
+  line-strong: "#7d8799"
   brand-ink: "#533afd"
   brand-tint: "#f1f0ff"
   disabled: "#e3e8ee"
@@ -218,9 +218,10 @@ components:
 | `surface` | #ffffff | #18181b | 패널 면 |
 | `canvas-soft` | #f6f9fc | #09090b | 페이지 바탕 |
 | `hairline` | #e3e8ee | #27272a | 구분선·패널 테두리 |
-| `line-strong` | #8792a2 | #71717a | 컨트롤 테두리(버튼·입력·칩). 면과 3:1 이상 — 누를 수 있는 것의 경계가 보여야 한다 |
+| `line-strong` | #7d8799 | #71717a | 컨트롤 테두리(버튼·입력·칩). 면과 3:1 이상 — 누를 수 있는 것의 경계가 보여야 한다 |
 | `brand-ink` | #533afd | #a5b4fc | 브랜드 색 **글자·선**(링크, 선택한 칩·탭, 포커스 윤곽선, 진행 막대). 다크에서 밝은 인디고로 바뀐다 |
 | `brand-tint` | #f1f0ff | #25234d | 선택한 칩·메뉴 항목의 옅은 바탕 |
+| `brand-edge` | #533afd | #7c74ff | 주 버튼 테두리. 다크 면 위에서 채움만으로는 경계가 2.9:1 이라 밝은 테두리로 3:1 을 넘긴다 |
 | `disabled` / `disabled-ink` | #e3e8ee / #4a5870 | #27272a / #a1a1aa | 비활성 컨트롤의 면·글자(글자 4.5:1 이상) |
 
 웹에서는 `--color-ink` 등이 `:root`/`.dark`의 변수를 가리키므로 `text-ink`만 쓰면 다크에서도 읽힌다. **`text-zinc-500 dark:text-zinc-400` 처럼 라이트·다크 클래스를 짝으로 쓰지 않는다** — 토큰 하나(`text-ink-mute`, `bg-surface`, `border-hairline`, `text-brand-ink`)로 쓴다. 채운 면의 브랜드 색(주 버튼)은 테마와 무관하게 `bg-brand`, 글자·선은 `brand-ink`. 데이터·라벨 글자에 `zinc-400`(흰 바탕 2.6:1)을 쓰지 않는다. 회색 보조 글자는 `zinc-500`(라이트, #696972) / `zinc-400`(다크)이 최소다.
@@ -368,7 +369,7 @@ components:
 | `page-title` / `panel-title` | 20px/700 · 16px/700, 자간 -0.02/-0.01em | h1 · h2 |
 | `btn` + `btn-primary` | 높이 44px, 좌우 16px, 14px/600, 브랜드 채움 + 흰 글자 | 화면의 주 행동 하나 |
 | `btn` + `btn-secondary` | 흰 면 + `line-strong` 테두리 + 잉크 글자 | 그 밖의 행동 |
-| `btn` + `btn-danger` / `btn-danger-outline` | `danger-fill` 채움 / `danger-line` 테두리 + `danger` 글자 | 확인 대화상자 안의 실행 / 위험 작업을 여는 버튼 |
+| `btn` + `btn-danger` / `btn-danger-outline` | `danger-fill` 채움 / `danger` 테두리 + `danger` 글자 | 확인 대화상자 안의 실행 / 위험 작업을 여는 버튼 |
 | `btn` + `btn-ghost` | 테두리 없음, `brand-ink` 글자 | 줄 끝의 보조 행동("열기", "복사") |
 | `btn-compact` | 좌우 12px(높이는 44px 그대로) | 한 줄에 여러 개 놓는 버튼(수정·삭제) |
 | `field` / `field-label` | 높이 44px, 16px 글자, `line-strong` 테두리, 포커스 `brand-ink` 2px / 12px·500 `ink-mute` | input·select·textarea 와 그 라벨 |
@@ -403,7 +404,7 @@ components:
 | `canvas` | #f6f9fc | `canvas-soft` |
 | `surface` | #ffffff | `surface` |
 | `line` | #e3e8ee | `hairline` |
-| `lineStrong` | #8792a2 | `line-strong` |
+| `lineStrong` | #8792a2 (웹은 #7d8799 — 바탕 `canvas-soft` 위에서도 3:1 이 되게 한 단계 어둡다. 앱도 다음 손질 때 맞춘다) | `line-strong` |
 | `disabled` / `disabledInk` | #e3e8ee / #4a5870 | `disabled` / `disabled-ink` |
 | `gain` (기존 `positive`) | #d01f2e | `gain` |
 | `loss` (기존 `negative`) | #1f5ed6 | `loss` |

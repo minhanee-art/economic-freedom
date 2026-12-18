@@ -370,7 +370,7 @@ export function CompareClient({ holdings }: Props) {
           {selected.length > 0 && (
             <button
               onClick={resetCompare}
-              className="border border-hairline bg-surface px-4 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft dark:border-zinc-700"
+              className="border border-line-strong bg-surface px-4 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft"
             >
               비교 초기화
             </button>
@@ -437,7 +437,7 @@ export function CompareClient({ holdings }: Props) {
               value={searchQuery}
               onChange={(e) => handleSearch(e.target.value)}
               placeholder="ETF 이름 또는 종목코드 검색"
-              className="w-full h-11 border border-hairline bg-canvas-soft pl-10 pr-4 text-sm text-ink placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-11 border border-line-strong bg-canvas-soft pl-10 pr-4 text-sm text-ink placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 dark:bg-zinc-800"
             />
           </div>
 
@@ -450,7 +450,7 @@ export function CompareClient({ holdings }: Props) {
                   "inline-flex min-h-10 items-center px-3 text-xs font-medium whitespace-nowrap transition-colors",
                   activeTheme === t
                     ? "border border-brand bg-brand text-white"
-                    : "border border-hairline bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:border-zinc-700"
+                    : "border border-line-strong bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800"
                 )}
               >
                 {t}
@@ -464,7 +464,7 @@ export function CompareClient({ holdings }: Props) {
               <select
                 value={sortBy}
                 onChange={(e) => handleSort(e.target.value)}
-                className="h-10 border border-hairline bg-surface px-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-zinc-700"
+                className="h-10 border border-line-strong bg-surface px-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
               >
                 {SORT_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
@@ -549,7 +549,7 @@ export function CompareClient({ holdings }: Props) {
                   "px-3 py-1.5 text-xs font-medium transition-colors",
                   period === p.value
                     ? "border border-brand bg-brand text-white"
-                    : "border border-hairline bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:border-zinc-700"
+                    : "border border-line-strong bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800"
                 )}
               >
                 {p.label}

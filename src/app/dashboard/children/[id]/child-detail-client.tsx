@@ -280,7 +280,7 @@ function GiftsTab({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
             />
           </div>
           <div>
@@ -293,7 +293,7 @@ function GiftsTab({
               placeholder="0"
               aria-invalid={amountError ? true : undefined}
               aria-describedby={amountError ? "child-detail-2-error" : undefined}
-              className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
             />
             <IntegerFieldError id="child-detail-2-error" error={amountError} />
           </div>
@@ -311,7 +311,7 @@ function GiftsTab({
                   ? "예: 아동수당, 부모급여, 지자체 지원금"
                   : "예: 세뱃돈, 입학축하금"
             }
-            className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+            className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
           />
         </div>
 

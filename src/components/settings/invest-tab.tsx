@@ -235,7 +235,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 aria-invalid={budgetError ? true : undefined}
                 aria-describedby={budgetError ? "settings-monthly-budget-help settings-monthly-budget-error" : "settings-monthly-budget-help"}
                 placeholder="예: 500,000…"
-                className="w-full h-11 border border-hairline bg-white pl-3 pr-9 text-sm text-right tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus:border-brand dark:border-zinc-700 dark:bg-zinc-800"
+                className="w-full h-11 border border-line-strong bg-white pl-3 pr-9 text-sm text-right tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus:border-brand dark:bg-zinc-800"
               />
               <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-mute">원</span>
             </div>
@@ -315,7 +315,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   value={newCode}
                   onChange={(e) => setNewCode(e.target.value)}
                   placeholder="예: 069500…"
-                  className="w-full h-9 border border-hairline bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
                 />
               </div>
               <div>
@@ -327,7 +327,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="예: KODEX 200…"
-                  className="w-full h-9 border border-hairline bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
                 />
               </div>
               <div>
@@ -336,7 +336,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   name="category"
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="w-full h-9 border border-hairline bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -354,7 +354,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   value={newSubCategory}
                   onChange={(e) => setNewSubCategory(e.target.value)}
                   placeholder="예: 국장, 배당…"
-                  className="w-full h-9 border border-hairline bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
                 />
               </div>
               <div className="col-span-2">
@@ -369,7 +369,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   placeholder="0"
                   aria-invalid={newPriceError ? true : undefined}
                   aria-describedby={newPriceError ? "settings-field-7-error" : undefined}
-                  className="w-full h-9 border border-hairline bg-white transition-colors px-3 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
                 />
                 <IntegerFieldError id="settings-field-7-error" error={newPriceError} />
               </div>
@@ -505,7 +505,7 @@ function HoldingSettingCard({
                   }}
                   aria-invalid={priceError ? true : undefined}
                   aria-describedby={priceError ? `holding-${h.id}-price-error` : undefined}
-                  className="w-full h-8 border border-hairline bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+                  className="w-full h-8 border border-line-strong bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
                 />
                 <IntegerFieldError id={`holding-${h.id}-price-error`} error={priceError} />
               </>
@@ -533,7 +533,7 @@ function HoldingSettingCard({
               }}
               aria-invalid={targetError ? true : undefined}
               aria-describedby={targetError ? `holding-${h.id}-target-error` : undefined}
-              className="w-full h-8 border border-hairline bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-8 border border-line-strong bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
             />
             <IntegerFieldError id={`holding-${h.id}-target-error`} error={targetError} />
           </div>

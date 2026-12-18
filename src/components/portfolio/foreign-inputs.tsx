@@ -259,7 +259,7 @@ export function FxRateField({ currency, date, value, onChange, label = "거래 �
             onChange(manualFx(sanitizeDecimal(e.target.value)));
           }}
           placeholder="모르면 비워 두세요"
-          className="h-11 min-w-0 flex-1 border border-hairline bg-surface px-3 text-sm tabular-nums text-ink outline-none focus:border-brand dark:border-zinc-700"
+          className="h-11 min-w-0 flex-1 border border-line-strong bg-surface px-3 text-sm tabular-nums text-ink outline-none focus:border-brand"
         />
         <button
           type="button"
@@ -320,7 +320,7 @@ export function DecimalField({
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
-        className="h-11 w-full border border-hairline bg-surface px-3 text-sm tabular-nums text-ink outline-none focus:border-brand dark:border-zinc-700"
+        className="h-11 w-full border border-line-strong bg-surface px-3 text-sm tabular-nums text-ink outline-none focus:border-brand"
       />
       {error && (
         <p id={`${id}-error`} className="mt-1 text-xs font-semibold text-caution" role="alert">

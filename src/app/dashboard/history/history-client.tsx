@@ -159,7 +159,7 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings, fo
       {/* 가져오기 버튼 */}
       <button
         onClick={() => setShowImport(true)}
-        className="w-full h-11 border border-indigo-200 dark:border-indigo-800 bg-surface text-sm font-semibold text-brand-ink shadow-card hover:shadow-float hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+        className="btn btn-secondary w-full"
       >
         증권사 거래내역 가져오기 (CSV)
       </button>

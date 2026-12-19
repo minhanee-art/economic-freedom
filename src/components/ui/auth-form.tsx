@@ -280,7 +280,7 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
         {isLogin ? "계정이 없으신가요?" : "이미 계정이 있으신가요?"}{" "}
         <Link
           href={isLogin ? "/signup" : "/login"}
-          className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline underline-offset-4 hover:text-ink"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center font-semibold text-brand-ink underline underline-offset-4 hover:text-ink"
         >
           {isLogin ? "회원가입" : "로그인"}
         </Link>

@@ -7,16 +7,16 @@ export default function DashboardLoading() {
       >
         <div className="mb-5 flex items-start justify-between animate-pulse">
           <div className="space-y-2.5">
-            <div className="h-3 w-20 bg-zinc-100 dark:bg-zinc-800" />
-            <div className="h-8 w-44 bg-zinc-100 dark:bg-zinc-800" />
+            <div className="h-3 w-20 bg-hairline" />
+            <div className="h-8 w-44 bg-hairline" />
           </div>
-          <div className="h-7 w-24 bg-zinc-100 dark:bg-zinc-800" />
+          <div className="h-7 w-24 bg-hairline" />
         </div>
         <div className="grid grid-cols-3 gap-4 animate-pulse">
           {[0, 1, 2].map((i) => (
             <div key={i} className="space-y-2">
-              <div className="h-3 w-12 bg-zinc-100 dark:bg-zinc-800" />
-              <div className="h-4 w-16 bg-zinc-100 dark:bg-zinc-800" />
+              <div className="h-3 w-12 bg-hairline" />
+              <div className="h-4 w-16 bg-hairline" />
             </div>
           ))}
         </div>
@@ -29,8 +29,8 @@ export default function DashboardLoading() {
             key={i}
             className="panel panel-pad"
           >
-            <div className="h-4 w-28 bg-zinc-100 animate-pulse dark:bg-zinc-800" />
-            <div className="mt-4 h-40 bg-zinc-100 animate-pulse dark:bg-zinc-800" />
+            <div className="h-4 w-28 bg-hairline animate-pulse" />
+            <div className="mt-4 h-40 bg-hairline animate-pulse" />
           </div>
         ))}
       </div>
@@ -45,18 +45,18 @@ export default function DashboardLoading() {
             <div className="flex-1 space-y-2 px-4 py-3 animate-pulse">
               <div className="flex items-center justify-between">
                 <div className="space-y-1.5">
-                  <div className="h-4 w-32 bg-zinc-100 dark:bg-zinc-800" />
-                  <div className="h-3 w-16 bg-zinc-100 dark:bg-zinc-800" />
+                  <div className="h-4 w-32 bg-hairline" />
+                  <div className="h-3 w-16 bg-hairline" />
                 </div>
                 <div className="space-y-1.5 text-right">
-                  <div className="ml-auto h-4 w-20 bg-zinc-100 dark:bg-zinc-800" />
-                  <div className="ml-auto h-3 w-24 bg-zinc-100 dark:bg-zinc-800" />
+                  <div className="ml-auto h-4 w-20 bg-hairline" />
+                  <div className="ml-auto h-3 w-24 bg-hairline" />
                 </div>
               </div>
               <div className="flex gap-1.5">
-                <div className="h-5 w-14 bg-zinc-100 dark:bg-zinc-800" />
-                <div className="h-5 w-16 bg-zinc-100 dark:bg-zinc-800" />
-                <div className="h-5 w-20 bg-zinc-100 dark:bg-zinc-800" />
+                <div className="h-5 w-14 bg-hairline" />
+                <div className="h-5 w-16 bg-hairline" />
+                <div className="h-5 w-20 bg-hairline" />
               </div>
             </div>
           </div>

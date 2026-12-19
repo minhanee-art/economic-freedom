@@ -196,7 +196,7 @@ export function HistoryClient({ initialRecords, totalCount, userId, holdings, fo
             <button
               onClick={loadMore}
               disabled={isLoadingMore}
-              className="w-full h-11 panel dark:border-zinc-700 text-sm font-semibold text-ink-mute hover:shadow-float hover:bg-canvas-soft dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+              className="w-full h-11 panel text-sm font-semibold text-ink-mute hover:shadow-float hover:bg-canvas-soft transition-colors disabled:opacity-50"
             >
               {isLoadingMore ? "불러오는 중..." : "더 보기"}
             </button>
@@ -225,10 +225,10 @@ function RecordCard({
   return (
     <div className="panel overflow-hidden transition-shadow hover:shadow-float">
       {/* 헤더 */}
-      <div className="flex items-center justify-between px-4 py-3 bg-canvas-soft dark:bg-zinc-800/50 border-b border-hairline">
+      <div className="flex items-center justify-between px-4 py-3 bg-canvas-soft border-b border-hairline">
         <span className="text-sm font-semibold text-ink tabular-nums">{record.date}</span>
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center bg-indigo-50 dark:bg-indigo-900/30 px-3 py-0.5 text-xs font-semibold text-brand-ink tabular-nums">
+          <span className="inline-flex items-center bg-brand-tint px-3 py-0.5 text-xs font-semibold text-brand-ink tabular-nums">
             {foreign ? formatMoneyOrUnknown(record.total_spent_dec, cur, currencies) : formatKRWFull(record.total_spent)}
           </span>
           <button
@@ -236,7 +236,7 @@ function RecordCard({
             onClick={onDelete}
             disabled={isDeleting}
             aria-label={`${record.date} 매수 기록 삭제`}
-            className="-my-2 -mr-2 inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-danger transition-colors disabled:opacity-50"
+            className="-my-2 -mr-2 inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-xs font-medium text-ink-mute hover:text-danger transition-colors disabled:opacity-50"
           >
             {isDeleting ? "삭제 중" : "삭제"}
           </button>

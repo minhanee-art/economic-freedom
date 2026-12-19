@@ -162,13 +162,13 @@ function HoldingRow({ holding, base, mode, currencies }: { holding: Holding; bas
           <Text style={[type.body, styles.name]} numberOfLines={2}>
             {holding.name}
           </Text>
-          <Text style={type.number}>{formatKRWFull(holding.currentValue)}</Text>
+          <Text style={[type.number, styles.amount]}>{formatKRWFull(holding.currentValue)}</Text>
         </View>
         <View style={styles.line}>
           <Text style={[type.caption, styles.tabular, styles.meta]}>
             {holding.code} · {holding.category} · 비중 {holding.allocationPct.toFixed(1)}%
           </Text>
-          <Text style={[type.label, styles.tabular, { color }]}>
+          <Text style={[type.label, styles.tabular, styles.amount, { color }]}>
             {hasCost ? `${arrow} ${formatSignedKRW(holding.profitLoss, true)} (${formatPercent(holding.profitLossPct)})`.trim() : "매수 기록 전"}
           </Text>
         </View>
@@ -190,13 +190,13 @@ function HoldingRow({ holding, base, mode, currencies }: { holding: Holding; bas
         <Text style={[type.body, styles.name]} numberOfLines={2}>
           {holding.name}
         </Text>
-        <Text style={type.number}>{value}</Text>
+        <Text style={[type.number, styles.amount]}>{value}</Text>
       </View>
       <View style={styles.line}>
         <Text style={[type.caption, styles.tabular, styles.meta]}>
           {included ? `${holding.code} · ${code} · 비중 ${holding.allocationPct.toFixed(1)}%` : `${holding.code} · ${code} · 원화 합계에서 뺌`}
         </Text>
-        <Text style={[type.label, styles.tabular, { color: included ? color : colors.inkMuted }]}>
+        <Text style={[type.label, styles.tabular, styles.amount, { color: included ? color : colors.inkMuted }]}>
           {!hasCost && !holding.totalCostOriginal
             ? "매수 기록 전"
             : included
@@ -224,8 +224,11 @@ const styles = StyleSheet.create({
   priceNote: { flex: 1, flexDirection: "row", alignItems: "center" },
   action: { flexGrow: 1, flexBasis: 140 },
   row: { gap: spacing.xs, paddingVertical: spacing.md },
-  line: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", columnGap: spacing.md },
-  name: { flexShrink: 1, fontWeight: "600" },
-  meta: { flexShrink: 1 },
+  // 이름·설명은 줄어들고(minWidth 0), 금액은 한 줄을 지킨다(flexShrink 0). 줄바꿈(wrap)으로 금액이 밀리지 않게 한다.
+  line: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", columnGap: spacing.md },
+  // 금액은 평소 한 줄(내용 폭), 글꼴 200%·억 단위 같은 극단에서는 최대 65% 상자 안에서 오른쪽 정렬로 줄바꿈한다. 이름·설명은 최소 35% 를 지킨다.
+  name: { flexShrink: 1, minWidth: "35%", fontWeight: "600" },
+  meta: { flexShrink: 1, minWidth: "35%" },
+  amount: { flexShrink: 0, maxWidth: "65%", textAlign: "right" },
   tabular: { fontVariant: ["tabular-nums"] },
 });

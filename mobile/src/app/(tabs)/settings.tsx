@@ -62,7 +62,7 @@ export default function SettingsScreen() {
       {session ? (
         <View style={styles.danger}>
           <Link href="/delete-account" asChild>
-            <Button label="계정 삭제" variant="dangerLink" accessibilityRole="link" />
+            <Button label="계정 삭제" variant="dangerOutline" accessibilityRole="link" />
           </Link>
         </View>
       ) : null}
@@ -95,5 +95,5 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   linkRowPressed: { backgroundColor: colors.surfaceMuted },
-  danger: { alignItems: "center" },
+  danger: { alignItems: "stretch" },
 });

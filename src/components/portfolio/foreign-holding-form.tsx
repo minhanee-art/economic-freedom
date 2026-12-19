@@ -215,7 +215,7 @@ export function ForeignHoldingForm({
 
   return (
     <div className="space-y-3" data-testid="foreign-holding-form">
-      <div className="grid gap-2 border border-hairline bg-surface p-3 text-xs sm:grid-cols-3 dark:border-zinc-800">
+      <div className="grid gap-2 border border-hairline bg-surface p-3 text-xs sm:grid-cols-3">
         <div>
           <p className="font-bold text-ink-mute">티커</p>
           <p className="mt-1 font-semibold tabular-nums text-ink">{instrument.ticker}</p>
@@ -239,7 +239,7 @@ export function ForeignHoldingForm({
         )}
       </div>
       {!forChild && hasShares && (
-        <div className="space-y-2 border-t border-hairline pt-3 dark:border-zinc-800">
+        <div className="space-y-2 border-t border-hairline pt-3">
           <p className="text-xs text-ink-mute">
             아래는 선택 입력입니다. 모르면 비워 두세요 — 비우면 환율 손익·수수료가 &quot;알 수 없음&quot;으로 보입니다.
           </p>

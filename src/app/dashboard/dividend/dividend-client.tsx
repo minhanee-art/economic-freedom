@@ -352,7 +352,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
       {error && <InlineError message={error.message} onRetry={error.retry} onDismiss={() => setError(null)} />}
       {/* 요약 카드 */}
       <div
-        className="border border-hairline bg-surface px-6 py-6 shadow-card dark:border-zinc-800"
+        className="panel px-6 py-6"
       >
         <div className="grid grid-cols-3 gap-4">
           <div>
@@ -376,7 +376,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
       </div>
 
       {/* 입력 폼 */}
-      <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3 shadow-card transition-shadow hover:shadow-float">
+      <div className="panel panel-pad space-y-3 transition-shadow hover:shadow-float">
         <h2 className="text-base font-bold tracking-tight text-ink">배당금 추가</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -389,7 +389,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                 // 종목(통화)이 바뀌면 지급일 환율은 다른 통화 기준이라 지운다
                 setPayFx(EMPTY_FX);
               }}
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="field"
             >
               <option value="">종목 선택</option>
               {holdings
@@ -438,7 +438,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               placeholder="0"
               aria-invalid={amountError ? true : undefined}
               aria-describedby={amountError ? "dividend-form-2-error" : undefined}
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm text-right tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm text-right tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
             />
             <IntegerFieldError id="dividend-form-2-error" error={amountError} />
           </div>
@@ -458,7 +458,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                 // 지급일이 바뀌면 그 전에 불러온 고시 환율은 지운다(직접 입력값은 남긴다)
                 setPayFx((prev) => fxAfterContextChange(prev, { currency: selectedHolding?.currency ?? "", date: e.target.value }, false));
               }}
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="field tabular-nums"
             />
             <IntegerFieldError id="dividend-form-3-error" error={showDateMissing ? DATE_REQUIRED_MESSAGE : null} />
           </div>
@@ -470,7 +470,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               value={memo}
               onChange={(e) => { setMemo(e.target.value); userEdited("memo"); }}
               placeholder="예: 분기배당"
-              className="w-full h-10 border border-hairline bg-white px-3 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="field"
             />
           </div>
         </div>
@@ -487,7 +487,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
         <button
           onClick={handleAdd}
           disabled={isAdding}
-          className="bg-brand hover:bg-brand-deep w-full h-11 text-white text-sm font-semibold shadow-card transition-shadow hover:shadow-float disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
+          className="btn btn-primary w-full"
         >
           {isAdding ? "추가 중..." : "배당금 추가"}
         </button>
@@ -501,7 +501,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
 
       {/* 월별 차트 */}
       {monthlyData.length > 0 && (
-        <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
+        <div className="panel panel-pad transition-shadow hover:shadow-float">
           <h2 className="mb-3 text-base font-bold tracking-tight text-ink">월별 배당금</h2>
           <LazyDividendBarChart data={monthlyData} />
         </div>
@@ -513,22 +513,22 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
           배당 내역 ({dividends.length})
         </h2>
         {dividends.length === 0 ? (
-          <ul className="mx-auto w-fit space-y-2 py-8 text-sm text-zinc-500 dark:text-zinc-400">
+          <ul className="mx-auto w-fit space-y-2 py-8 text-sm text-ink-mute">
             <EmojiLine emoji="💸">아직 배당 기록이 없습니다</EmojiLine>
             <EmojiLine emoji="📅">위에서 직접 추가하거나 분배금을 자동조회하세요</EmojiLine>
           </ul>
         ) : (
-          <div className="space-y-2">
+          <ul className="panel list-rows">
             {dividends.map((d) => (
-              <div
+              <li
                 key={d.id}
-                className="flex items-center border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3 shadow-card transition-shadow hover:shadow-float"
+                className="flex items-center px-4 py-3"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold truncate" title={d.holding_name ?? undefined}>
                     {d.holding_name ?? "알 수 없음"}
                   </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                  <p className="text-xs text-ink-mute tabular-nums">
                     {d.date}
                     {d.memo && ` · ${d.memo}`}
                   </p>
@@ -558,9 +558,9 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                     />
                   </svg>
                 </button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </div>
@@ -632,14 +632,14 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
 
   const statusColor: Record<FetchStatus, string> = {
     idle: "",
-    loading: "text-zinc-500 dark:text-zinc-400",
+    loading: "text-ink-mute",
     done: "text-success",
-    empty: "text-zinc-500 dark:text-zinc-400",
+    empty: "text-ink-mute",
     error: "text-danger",
   };
 
   return (
-    <section className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-3 shadow-card transition-shadow hover:shadow-float">
+    <section className="panel panel-pad space-y-3 transition-shadow hover:shadow-float">
       <h2 className="text-base font-bold tracking-tight text-ink">
         분배금 자동조회
         <InfoTip label="분배금 자동조회 설명" align="start">
@@ -648,7 +648,7 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
       </h2>
 
       {holdings.length === 0 ? (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center py-2">보유 종목이 없습니다.</p>
+        <p className="text-xs text-ink-mute text-center py-2">보유 종목이 없습니다.</p>
       ) : (
         <ul className="space-y-2">
           {holdings.map((h) => {
@@ -657,11 +657,11 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
             return (
               <li
                 key={h.id}
-                className="flex items-center gap-3 border border-hairline dark:border-zinc-800 bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2"
+                className="flex items-center gap-3 border border-hairline bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{h.name}</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums tabular-nums">{h.code} · {(h.shares ?? 0).toLocaleString()}주</p>
+                  <p className="text-xs text-ink-mute tabular-nums tabular-nums">{h.code} · {(h.shares ?? 0).toLocaleString()}주</p>
                 </div>
                 {msg && (
                   <span className={`text-xs tabular-nums ${statusColor[status]}`}>{msg}</span>
@@ -669,7 +669,7 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
                 <button
                   onClick={() => handleFetch(h)}
                   disabled={status === "loading"}
-                  className="shrink-0 min-h-11 px-3.5 text-xs font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+                  className="btn btn-secondary shrink-0"
                 >
                   {status === "loading" ? "조회 중..." : "가져오기"}
                 </button>

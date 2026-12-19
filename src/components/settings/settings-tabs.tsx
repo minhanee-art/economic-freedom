@@ -53,7 +53,7 @@ export function SettingsTabList({ value, onChange }: { value: SettingsTabId; onC
   return (
     // 좁은 화면에서 넘치면 탭 줄만 가로로 밀린다(페이지 전체가 가로로 밀리지 않게)
     <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <div role="tablist" aria-label="설정 구역" className="flex min-w-max border-b border-hairline dark:border-zinc-800">
+      <div role="tablist" aria-label="설정 구역" className="flex min-w-max border-b border-hairline">
         {SETTINGS_TABS.map((tab, index) => {
           const selected = tab.id === value;
           return (
@@ -74,7 +74,7 @@ export function SettingsTabList({ value, onChange }: { value: SettingsTabId; onC
               className={cn(
                 "-mb-px h-11 grow whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:flex-none sm:px-4",
                 selected
-                  ? "border-brand text-brand dark:text-indigo-300"
+                  ? "border-brand text-brand-ink"
                   : "border-transparent text-zinc-600 hover:text-ink dark:text-zinc-400"
               )}
             >

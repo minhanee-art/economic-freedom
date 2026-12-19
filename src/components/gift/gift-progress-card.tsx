@@ -22,12 +22,12 @@ export function GiftProgressCard({ birthDate, gifts, embedded = false }: Props) 
   const over = used > limit;
 
   return (
-    <div className={embedded ? "space-y-2" : "border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-2"}>
-      <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+    <div className={embedded ? "space-y-2" : "border border-hairline bg-surface p-4 space-y-2"}>
+      <div className="flex items-center justify-between text-xs text-ink-mute">
         <span>
           {minor ? "미성년자" : "성년"} · 만 {age}세
         </span>
-        <span className={over ? "text-caution font-semibold" : "text-zinc-500 dark:text-zinc-400"}>
+        <span className={over ? "text-caution font-semibold" : "text-ink-mute"}>
           {over ? "한도 초과" : `잔여 ${formatKRW(remaining)}`}
         </span>
       </div>
@@ -37,7 +37,7 @@ export function GiftProgressCard({ birthDate, gifts, embedded = false }: Props) 
           style={{ "--bar-w": `${pct}%` } as CSSProperties}
         />
       </div>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+      <p className="text-xs text-ink-mute">
         최근 10년 누적 증여액 {formatKRW(used)} / 공제한도 {formatKRW(limit)}
         <InfoTip label="공제한도 계산 설명" align="start">
           직계존속 → 직계비속 10년 합산 한도입니다. 정부지원금·비증여 입금은 계산에서 제외합니다. 참고용 추정치입니다.

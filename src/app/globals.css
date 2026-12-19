@@ -31,6 +31,15 @@
   --color-hairline: var(--hairline);
   --color-canvas-soft: var(--canvas-soft);
   --color-surface: var(--surface);
+  /* 컨트롤 테두리(버튼·입력·칩): 면과 3:1 이상. 구분선 hairline 과 다르다 */
+  --color-line-strong: var(--line-strong);
+  /* 브랜드 글자·선택 표시 — 다크에서는 밝은 인디고로 바뀐다(#18181b 위 4.5:1 이상) */
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-tint: var(--brand-tint);
+  --color-brand-edge: var(--brand-edge);
+  /* 비활성 컨트롤 — 흐리게(opacity) 하지 않고 면·글자 값을 따로 둔다(글자 4.5:1 이상) */
+  --color-disabled: var(--disabled);
+  --color-disabled-ink: var(--disabled-ink);
 
   /* 손익 — 한국 관습: 상승·이익 = 빨강, 하락·손실 = 파랑. 숫자에는 항상 +/− 부호나 ▲▼ 를 함께 쓴다. */
   --color-gain: var(--gain);
@@ -84,6 +93,12 @@
   --hairline: #e3e8ee;
   --canvas-soft: #f6f9fc;
   --surface: #ffffff;
+  --line-strong: #7d8799;
+  --brand-ink: #533afd;
+  --brand-tint: #f1f0ff;
+  --brand-edge: #533afd;
+  --disabled: #e3e8ee;
+  --disabled-ink: #4a5870;
   --gain: #d01f2e;
   --gain-soft: #fdf2f2;
   --loss: #1f5ed6;
@@ -112,6 +127,13 @@
   --hairline: #27272a;
   --canvas-soft: #09090b;
   --surface: #18181b;
+  --line-strong: #71717a;
+  --brand-ink: #a5b4fc;
+  --brand-tint: #25234d;
+  /* 다크 면 위 주 버튼의 경계: 채움(#533afd, 2.9:1)만으로는 3:1 이 안 돼 밝은 테두리를 두른다 */
+  --brand-edge: #7c74ff;
+  --disabled: #27272a;
+  --disabled-ink: #a1a1aa;
   --gain: #ff7b7b;
   --gain-soft: #2a1a1c;
   --loss: #6aa6ff;
@@ -144,10 +166,10 @@ body {
   overflow-wrap: break-word;
 }
 
-/* 고정 헤더(4rem)와 모바일 하단 탭(5rem)이 초점 받은 요소·앵커 이동을 가리지 않게 */
+/* 고정 헤더(4rem)와 모바일 하단 탭(4rem)이 초점 받은 요소·앵커 이동을 가리지 않게 */
 html {
   scroll-padding-top: 5rem;
-  scroll-padding-bottom: 6rem;
+  scroll-padding-bottom: 5rem;
 }
 
 /* 누를 수 있는 것은 손가락 모양, 두 번 탭 확대 지연 없이 */
@@ -214,13 +236,205 @@ input,
   padding-bottom: env(safe-area-inset-bottom);
 }
 @utility pb-bottom-nav {
-  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(4rem + env(safe-area-inset-bottom));
 }
 @utility max-h-below-header {
   max-height: calc(100dvh - 4rem);
 }
 @utility w-popover {
   width: min(20rem, calc(100vw - 1.5rem));
+}
+
+/* ── 공통 컴포넌트 유틸리티(DESIGN.md 'Component Tokens') ─────────────────
+   화면마다 클래스 묶음을 다시 쓰지 않도록 패널·버튼·입력·칩·목록 줄을 한 곳에 둔다.
+   색은 모두 테마 토큰이라 dark: 를 따로 붙이지 않는다. React 쪽 래퍼는 src/components/ui/. */
+
+/* 패널: 흰 면 + 구분선 + 얕은 그림자. 안쪽 여백은 폰 16px · 640px 이상 20px */
+@utility panel {
+  border: 1px solid var(--hairline);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+@utility panel-pad {
+  padding: 1rem;
+  @media (width >= 40rem) {
+    padding: 1.25rem;
+  }
+}
+
+/* 화면 제목(h1)·패널 제목(h2) */
+@utility page-title {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+@utility panel-title {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+/* 버튼: 높이 44px, 글자 14px/600. 종류는 btn-primary · btn-secondary · btn-danger · btn-ghost */
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  text-align: center;
+  transition-property: color, background-color, border-color;
+  transition-duration: 150ms;
+  &:focus-visible {
+    outline: 2px solid var(--brand-ink);
+    outline-offset: 2px;
+  }
+  &:disabled,
+  &[aria-disabled="true"] {
+    border-color: var(--disabled);
+    background-color: var(--disabled);
+    color: var(--disabled-ink);
+    cursor: not-allowed;
+  }
+}
+@utility btn-primary {
+  border-color: var(--brand-edge);
+  background-color: var(--color-brand);
+  color: #ffffff;
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    background-color: var(--color-brand-deep);
+  }
+}
+@utility btn-secondary {
+  border-color: var(--line-strong);
+  background-color: var(--surface);
+  color: var(--ink);
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    background-color: var(--canvas-soft);
+  }
+}
+@utility btn-danger {
+  background-color: var(--color-danger-fill);
+  color: #ffffff;
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    filter: brightness(0.92);
+  }
+}
+/* 위험 작업을 여는 버튼(확인 대화상자 밖): 테두리 + 글자 */
+@utility btn-danger-outline {
+  border-color: var(--danger);
+  background-color: var(--surface);
+  color: var(--danger);
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    background-color: var(--danger-soft);
+  }
+}
+@utility btn-ghost {
+  padding-inline: 0.5rem;
+  color: var(--brand-ink);
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    background-color: var(--brand-tint);
+  }
+}
+/* 줄 안에 여러 개 놓는 작은 버튼(수정·삭제): 높이는 그대로 44px, 좌우만 좁힌다 */
+@utility btn-compact {
+  padding-inline: 0.75rem;
+}
+
+/* 입력칸(input·select·textarea): 16px 글자, 44px 높이, 3:1 테두리 */
+@utility field {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--line-strong);
+  background-color: var(--surface);
+  padding-inline: 0.75rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  color: var(--ink);
+  &:focus {
+    outline: none;
+    border-color: var(--brand-ink);
+    box-shadow: 0 0 0 1px var(--brand-ink);
+  }
+  &:disabled {
+    border-color: var(--disabled);
+    background-color: var(--disabled);
+    color: var(--disabled-ink);
+  }
+  &[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+}
+@utility field-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--ink-mute);
+}
+
+/* 칩(기간·보기 전환·빠른 금액): 선택은 브랜드 1종. aria-pressed / aria-selected / aria-checked 로 켠다 */
+@utility chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--line-strong);
+  background-color: var(--surface);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: var(--ink);
+  transition-property: color, background-color, border-color;
+  transition-duration: 150ms;
+  &:hover {
+    background-color: var(--canvas-soft);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--brand-ink);
+    outline-offset: 2px;
+  }
+  &[aria-pressed="true"],
+  &[aria-selected="true"],
+  &[aria-checked="true"] {
+    border-color: var(--brand-ink);
+    background-color: var(--brand-tint);
+    font-weight: 600;
+    color: var(--brand-ink);
+  }
+}
+
+/* 목록 줄: 항목마다 카드를 만들지 않고 한 패널 안에서 구분선으로 나눈다 */
+@utility list-rows {
+  & > * + * {
+    border-top: 1px solid var(--hairline);
+  }
+}
+
+/* 지표: 작은 라벨 + 숫자. 상자를 두르지 않고 격자로만 놓는다 */
+@utility stat-label {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--ink-mute);
+}
+@utility stat-value {
+  margin-top: 0.125rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 /* 데이터에서 오는 동적 색/폭을 CSS 커스텀 프로퍼티로 주입할 때 쓰는 유틸리티 */

@@ -117,28 +117,28 @@ export function TelegramLinkSection() {
   // 불러오는 동안에도 섹션 자리를 잡아 둔다(설정 화면 CLS)
   if (!status) {
     return (
-      <section aria-busy="true" className="min-h-44 border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card space-y-3">
+      <section aria-busy="true" className="min-h-44 panel panel-pad space-y-3">
         <h2 className="text-base font-bold tracking-tight">텔레그램 연결</h2>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">불러오는 중입니다.</p>
+        <p className="text-xs text-ink-mute">불러오는 중입니다.</p>
       </section>
     );
   }
 
   return (
-    <section className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card space-y-3">
+    <section className="panel panel-pad space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-bold tracking-tight">텔레그램 연결</h2>
-        <span className="text-xs text-zinc-500 dark:text-zinc-400">{status.accountName}</span>
+        <span className="text-xs text-ink-mute">{status.accountName}</span>
       </div>
 
       {status.linked ? (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-xs text-ink-mute">
           연결됨 · chat_id {status.chatIdMasked}
           {status.verifiedAt ? ` · ${formatDateTime(status.verifiedAt)} 확인` : ""}
           <InfoTip label="리포트 전송 대상 설명" align="start">대시보드의 수익률 리포트는 이 채팅으로만 전송됩니다.</InfoTip>
         </p>
       ) : (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-xs text-ink-mute">
           {status.needsRelink ? (
             "예전에 직접 입력한 chat_id는 본인 채팅인지 확인되지 않아 리포트를 보내지 않습니다. 아래에서 다시 연결해 주세요."
           ) : (
@@ -150,13 +150,13 @@ export function TelegramLinkSection() {
         </p>
       )}
 
-      <Link href="/guide/telegram" className="inline-flex min-h-11 items-center text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-300">
+      <Link href="/guide/telegram" className="inline-flex min-h-11 items-center text-xs font-semibold text-brand-ink hover:underline">
         연결 방법 안내
       </Link>
 
       {issued && (
         <div className="border border-hairline dark:border-zinc-700 bg-canvas-soft dark:bg-zinc-800/50 p-3 space-y-2">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="text-xs text-ink-mute">
             {issued.botUsername ? `@${issued.botUsername} 봇` : "봇"}에게 아래 메시지를 보내 주세요.{" "}
             {formatTime(issued.expiresAt)}까지 한 번만 쓸 수 있습니다.
           </p>
@@ -197,7 +197,7 @@ export function TelegramLinkSection() {
           type="button"
           onClick={issue}
           disabled={busy}
-          className="flex-1 h-11 text-sm font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft transition-colors disabled:opacity-60 dark:border-zinc-700"
+          className="btn btn-secondary flex-1"
         >
           {status.linked ? "다른 채팅으로 다시 연결" : issued ? "새 코드 발급" : "연결 코드 발급"}
         </button>

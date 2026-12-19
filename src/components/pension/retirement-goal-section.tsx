@@ -251,8 +251,8 @@ export function RetirementGoalSection({
       </div>
 
       {spouseOpen ? (
-        <fieldset className="space-y-2 border border-zinc-100 p-3 dark:border-zinc-800">
-          <legend className="px-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+        <fieldset className="space-y-2 border border-hairline p-3">
+          <legend className="px-1 text-xs font-semibold text-ink-mute">
             배우자 정보
             {spouseLinkedData.length > 0 && (
               <InfoTip label="배우자 정보 표시 이유" align="start">
@@ -317,7 +317,7 @@ export function RetirementGoalSection({
       ) : (
         <div className="space-y-3">
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex items-center justify-between text-xs text-ink-mute">
               <span>
                 {at.age}세 예상 월 {formatKRW(at.total)} / 목표 {formatKRW(goal.targetMonthly ?? 0)}
               </span>
@@ -336,7 +336,7 @@ export function RetirementGoalSection({
               hint={cashflow.firstCoveredAge === null ? "목표를 채우는 나이 없음" : `${cashflow.firstCoveredAge}세부터 목표 충족`}
             />
           </div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="text-xs text-ink-mute">
             <span aria-hidden="true">🌴 </span>올해 {cashflow.currentAge}세 · 은퇴까지 {cashflow.yearsToRetirement}년
             <InfoTip label="연금 수령 계산 가정 설명" align="start">
               연금계좌 평가액은 연 {goal.expectedReturnPct ?? 0}%로 굴려 명의자별로{" "}
@@ -355,7 +355,7 @@ export function RetirementGoalSection({
             </InfoTip>
           </p>
           {cashflow.excludedAccounts.length > 0 && (
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-ink-mute">
               현금흐름에서 뺀 계좌:{" "}
               {cashflow.excludedAccounts
                 .map((e) => {
@@ -367,14 +367,14 @@ export function RetirementGoalSection({
             </p>
           )}
 
-          <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400 sm:hidden" aria-hidden="true">좁은 화면에서는 만원 단위로 줄여 보여 줍니다. 표가 넓으면 좌우로 밀어 보세요.</p>
+          <p className="mb-1 text-xs text-ink-mute sm:hidden" aria-hidden="true">좁은 화면에서는 만원 단위로 줄여 보여 줍니다. 표가 넓으면 좌우로 밀어 보세요.</p>
 
           <div tabIndex={0} role="region" aria-label="나이별 예상 월 현금흐름 표" className="overflow-x-auto">
             <table className="w-full min-w-120 text-xs tabular-nums sm:min-w-168">
 
             <caption className="sr-only">나이별 예상 월 현금흐름: 국민연금, 퇴직연금, 개인연금, 배당, 합계, 목표 대비 부족액</caption>
-              <thead className="text-zinc-500 dark:text-zinc-400">
-                <tr className="border-b border-zinc-100 dark:border-zinc-800">
+              <thead className="text-ink-mute">
+                <tr className="border-b border-hairline">
                   <th scope="col" className="py-2 pr-2 text-left font-medium whitespace-nowrap">나이</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium whitespace-nowrap">국민연금</th>
                   <th scope="col" className="px-2 py-2 text-right font-medium whitespace-nowrap">퇴직연금</th>
@@ -393,7 +393,7 @@ export function RetirementGoalSection({
                     <td className="px-2 py-2 text-right whitespace-nowrap"><TableAmount value={row.layers.private} /></td>
                     <td className="px-2 py-2 text-right whitespace-nowrap"><TableAmount value={row.layers.dividend} /></td>
                     <td className="px-2 py-2 text-right font-semibold whitespace-nowrap"><TableAmount value={row.total} /></td>
-                    <td className={`py-2 pl-2 text-right whitespace-nowrap ${row.shortfall > 0 ? "text-ink" : "text-zinc-500 dark:text-zinc-400"}`}>
+                    <td className={`py-2 pl-2 text-right whitespace-nowrap ${row.shortfall > 0 ? "text-ink" : "text-ink-mute"}`}>
                       {row.shortfall > 0 ? <TableAmount value={row.shortfall} /> : "-"}
                     </td>
                   </tr>

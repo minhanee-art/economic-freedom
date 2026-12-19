@@ -547,7 +547,7 @@ export function DashboardClient({
           className={`border px-4 py-2.5 text-sm font-medium ${
             refreshResult.includes("실패")
               ? "bg-danger-soft text-danger border-danger-line"
-              : "bg-surface text-success border-hairline dark:border-zinc-800"
+              : "bg-surface text-success border-hairline"
           }`}
         >
           {refreshResult}
@@ -590,11 +590,11 @@ export function DashboardClient({
 
       {totalValue > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <section aria-labelledby="home-pie-title" className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">
+          <section aria-labelledby="home-pie-title" className="panel panel-pad">
             <h2 id="home-pie-title" className="mb-3 text-base font-bold tracking-tight text-ink">자산군별 비중</h2>
             <LazyCategoryPieChart data={pieData} />
           </section>
-          <section aria-labelledby="home-bar-title" className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">
+          <section aria-labelledby="home-bar-title" className="panel panel-pad">
             <h2 id="home-bar-title" className="mb-3 text-base font-bold tracking-tight text-ink">
               현재 vs 목표 비중
               <InfoTip label="현재 vs 목표 비중 설명">자산군별 목표는 그 자산군 종목들의 목표 비중을 더한 값입니다.</InfoTip>
@@ -644,7 +644,7 @@ function ReturnSummaryCard({
   const noData = summary !== null && periods.every((key) => summary.periods[key]?.returnPct == null);
   if (noData) {
     return (
-      <section aria-labelledby="home-returns-title" className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">
+      <section aria-labelledby="home-returns-title" className="panel panel-pad">
         <h2 id="home-returns-title" className="text-base font-bold tracking-tight text-ink">
           기간별 수익률
           <InfoTip label="기간별 수익률 설명">{RETURNS_TIP}</InfoTip>
@@ -656,7 +656,7 @@ function ReturnSummaryCard({
     );
   }
   return (
-    <section aria-labelledby="home-returns-title" className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">
+    <section aria-labelledby="home-returns-title" className="panel panel-pad">
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h2 id="home-returns-title" className="text-base font-bold tracking-tight text-ink">
           기간별 수익률
@@ -664,13 +664,13 @@ function ReturnSummaryCard({
         </h2>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           {summary?.telegramChatIdMasked ? (
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            <span className="text-xs font-semibold text-ink-mute">
               텔레그램 {summary.telegramChatIdMasked}
             </span>
           ) : (
             <Link
               href={settingsTabHref("alerts", "telegram")}
-              className="inline-flex min-h-10 items-center text-xs font-semibold text-brand hover:underline dark:text-indigo-300"
+              className="inline-flex min-h-10 items-center text-xs font-semibold text-brand-ink hover:underline"
             >
               {summary?.telegramNeedsRelink ? "텔레그램 다시 연결 필요 · 설정" : "텔레그램 연결 · 설정"}
             </Link>
@@ -679,20 +679,20 @@ function ReturnSummaryCard({
             type="button"
             onClick={onSend}
             disabled={isSending || !summary?.telegramChatIdMasked}
-            className="h-10 border border-hairline bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft dark:border-zinc-700 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+            className="btn btn-secondary btn-compact"
           >
             {isSending ? "전송 중" : "텔레그램 전송"}
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 divide-y divide-hairline border-y border-hairline dark:divide-zinc-800 dark:border-zinc-800 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-hairline border-y border-hairline sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {periods.map((key) => (
           <ReturnPeriodBox key={key} period={summary?.periods[key] ?? null} />
         ))}
       </div>
 
-      <div className="mt-3 flex flex-col gap-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-3 flex flex-col gap-1 text-xs font-semibold text-ink-mute sm:flex-row sm:items-center sm:justify-between">
         <span>
           {summary
             ? `${summary.accountName} · 기준일 ${summary.asOfDate}`
@@ -714,24 +714,24 @@ function ReturnPeriodBox({ period }: { period: PortfolioReturnPeriod | null }) {
   const tone = pct === null || pct === undefined || pct === 0 ? "neutral" : pct > 0 ? "up" : "down";
   return (
     <div className="py-3 sm:px-4 sm:first:pl-0">
-      <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">{period?.label ??"수익률"}</p>
+      <p className="text-xs font-bold text-ink-mute">{period?.label ??"수익률"}</p>
       <p
         className={cn(
           "mt-1 text-xl font-semibold tabular-nums tracking-tight",
           tone === "up" && "text-gain",
           tone === "down" && "text-loss",
-          tone === "neutral" && "text-zinc-500 dark:text-zinc-400"
+          tone === "neutral" && "text-ink-mute"
         )}
       >
         {pct === null || pct === undefined ? "-" : `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`}
       </p>
-      <p className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">
+      <p className="mt-0.5 text-xs font-semibold tabular-nums text-ink-mute">
         {amount === null || amount === undefined
           ? "기준 기록 없음"
           : formatSignedKRW(amount)}
       </p>
       {period?.snapshotDate && (
-        <p className="mt-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+        <p className="mt-1 text-xs font-semibold text-ink-mute">
           비교 기준 {period.snapshotDate}
         </p>
       )}
@@ -741,13 +741,13 @@ function ReturnPeriodBox({ period }: { period: PortfolioReturnPeriod | null }) {
 
 function UpcomingDividends({ items }: { items: DividendCalendarRow[] }) {
   return (
-    <section aria-labelledby="home-dividend-schedule" className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">
+    <section aria-labelledby="home-dividend-schedule" className="panel panel-pad">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 id="home-dividend-schedule" className="text-base font-bold tracking-tight text-ink">
           다가오는 배당 일정
           <InfoTip label="배당 일정 설명" align="start">설정의 배당 일정에 등록한 지급 예정일 가운데 가까운 3건입니다.</InfoTip>
         </h2>
-        <Link href="/dashboard/dividend" className="inline-flex min-h-10 items-center text-sm font-semibold text-brand hover:underline dark:text-indigo-300">
+        <Link href="/dashboard/dividend" className="inline-flex min-h-10 items-center text-sm font-semibold text-brand-ink hover:underline">
           배당 기록
         </Link>
       </div>
@@ -755,18 +755,18 @@ function UpcomingDividends({ items }: { items: DividendCalendarRow[] }) {
         <EmojiLine as="p" emoji="💸" size="sm" tone="mute">
           <span>
             등록한 배당 일정이 없습니다.{" "}
-            <Link href={settingsTabHref("alerts", "dividend-calendar")} className="font-semibold text-brand underline-offset-2 hover:underline dark:text-indigo-300">
+            <Link href={settingsTabHref("alerts", "dividend-calendar")} className="font-semibold text-brand-ink underline-offset-2 hover:underline">
               설정에서 등록
             </Link>
           </span>
         </EmojiLine>
       ) : (
-        <ul className="divide-y divide-hairline dark:divide-zinc-800">
+        <ul className="divide-y divide-hairline">
           {items.map((item) => (
             <li key={item.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
               <span className="min-w-0">
                 <span className="font-semibold text-ink">{item.stock}</span>
-                <span className="text-zinc-500 dark:text-zinc-400"> · {item.type}{item.note ? ` · ${item.note}` : ""}</span>
+                <span className="text-ink-mute"> · {item.type}{item.note ? ` · ${item.note}` : ""}</span>
               </span>
               <time dateTime={item.date} className="shrink-0 tabular-nums text-ink">{formatScheduleDate(item.date)}</time>
             </li>

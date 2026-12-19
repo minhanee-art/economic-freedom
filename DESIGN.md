@@ -1,5 +1,5 @@
 ---
-version: 1.0
+version: 1.1
 name: 가족연금계획 (Family Pension Plan)
 description: 가족의 연금·배당·매수 기록을 입력받아 세액공제 진행률, 은퇴 시점 현금흐름, 목표 비중과의 차이를 계산해 보여주는 기록·계산 도구. 투자 자문이나 매매 권유를 하지 않는다. 남색 머리띠와 흰 면, 각진 모서리, 한 가지 브랜드 인디고, 표처럼 정렬된 숫자로 '장부' 같은 인상을 만든다. 손익 색은 한국 관습(상승·이익 빨강, 하락·손실 파랑)을 따르고 부호를 항상 함께 쓴다.
 
@@ -14,6 +14,11 @@ colors:
   canvas: "#ffffff"
   canvas-soft: "#f6f9fc"
   hairline: "#e3e8ee"
+  line-strong: "#7d8799"
+  brand-ink: "#533afd"
+  brand-tint: "#f1f0ff"
+  disabled: "#e3e8ee"
+  disabled-ink: "#4a5870"
   gain: "#d01f2e"
   gain-soft: "#fdf2f2"
   loss: "#1f5ed6"
@@ -35,6 +40,11 @@ colors:
   dark-canvas: "#09090b"
   dark-surface: "#18181b"
   dark-hairline: "#27272a"
+  dark-line-strong: "#71717a"
+  dark-brand-ink: "#a5b4fc"
+  dark-brand-tint: "#25234d"
+  dark-disabled: "#27272a"
+  dark-disabled-ink: "#a1a1aa"
   dark-gain: "#ff7b7b"
   dark-loss: "#6aa6ff"
   dark-heat-gain-strong: "#ff8f8f"
@@ -207,9 +217,14 @@ components:
 | `ink-mute` | #5f6f88 | #a1a1aa | 보조 글자(흰 면·canvas-soft 위 4.5:1 이상) |
 | `surface` | #ffffff | #18181b | 패널 면 |
 | `canvas-soft` | #f6f9fc | #09090b | 페이지 바탕 |
-| `hairline` | #e3e8ee | #27272a | 구분선·테두리 |
+| `hairline` | #e3e8ee | #27272a | 구분선·패널 테두리 |
+| `line-strong` | #7d8799 | #71717a | 컨트롤 테두리(버튼·입력·칩). 면과 3:1 이상 — 누를 수 있는 것의 경계가 보여야 한다 |
+| `brand-ink` | #533afd | #a5b4fc | 브랜드 색 **글자·선**(링크, 선택한 칩·탭, 포커스 윤곽선, 진행 막대). 다크에서 밝은 인디고로 바뀐다 |
+| `brand-tint` | #f1f0ff | #25234d | 선택한 칩·메뉴 항목의 옅은 바탕 |
+| `brand-edge` | #533afd | #7c74ff | 주 버튼 테두리. 다크 면 위에서 채움만으로는 경계가 2.9:1 이라 밝은 테두리로 3:1 을 넘긴다 |
+| `disabled` / `disabled-ink` | #e3e8ee / #4a5870 | #27272a / #a1a1aa | 비활성 컨트롤의 면·글자(글자 4.5:1 이상) |
 
-웹에서는 `--color-ink` 등이 `:root`/`.dark`의 변수를 가리키므로 `text-ink`만 쓰면 다크에서도 읽힌다. 데이터·라벨 글자에 `zinc-400`(흰 바탕 2.6:1)을 쓰지 않는다. 회색 보조 글자는 `zinc-500`(라이트, #696972) / `zinc-400`(다크)이 최소다.
+웹에서는 `--color-ink` 등이 `:root`/`.dark`의 변수를 가리키므로 `text-ink`만 쓰면 다크에서도 읽힌다. **`text-zinc-500 dark:text-zinc-400` 처럼 라이트·다크 클래스를 짝으로 쓰지 않는다** — 토큰 하나(`text-ink-mute`, `bg-surface`, `border-hairline`, `text-brand-ink`)로 쓴다. 채운 면의 브랜드 색(주 버튼)은 테마와 무관하게 `bg-brand`, 글자·선은 `brand-ink`. 데이터·라벨 글자에 `zinc-400`(흰 바탕 2.6:1)을 쓰지 않는다. 회색 보조 글자는 `zinc-500`(라이트, #696972) / `zinc-400`(다크)이 최소다.
 
 ### 손익 — 한국 관습
 | 토큰 | 라이트 | 다크 | 뜻 |
@@ -277,7 +292,8 @@ components:
 ## Layout
 
 - 데스크톱 본문 최대 폭 1120px(`max-w-280`), 좌우 여백 16/24px.
-- 모바일 폭(768px 미만)은 하단 탭 5개 + 고정 헤더. 본문 하단에 탭 높이만큼 여백을 둔다.
+- 모바일 폭(1024px 미만)은 하단 탭 5개(높이 4rem + 안전 영역, 누르는 영역 56px) + 고정 헤더(4rem). 본문 하단에 탭 높이만큼 여백을 둔다(`pb-bottom-nav`).
+- 폰에서 지표(라벨 + 숫자)는 한 줄에 하나씩 쌓지 않고 2열 격자로 놓는다. 같은 종류의 항목이 여러 개면 항목마다 패널을 만들지 않고 한 패널 안의 목록 줄(`list-rows`)로 놓는다.
 - 패널은 한 겹: 패널 안에 다시 테두리 상자를 겹치지 않는다(구분선이나 여백으로 묶는다).
 - 간격은 4px 배수. 같은 묶음 안은 8~12px, 묶음 사이는 20~24px.
 
@@ -296,9 +312,9 @@ components:
 
 ## Components
 
-- **버튼**: 주 버튼(브랜드 채움, 흰 글자), 보조 버튼(흰 면 + hairline 테두리 + 잉크 글자), 위험 버튼(`danger` 채움 — 확인 대화상자 안에서만). 높이 40~44px, 터치 영역 44px 이상.
-- **선택 상태**: 색 1종(브랜드). 칩·토글·탭의 선택은 브랜드 채움 또는 브랜드 테두리. 초록·검정 선택색을 섞지 않는다.
-- **입력**: 흰 면, hairline 테두리, 포커스 시 브랜드 링. 라벨은 칸 위에 `<label htmlFor>`로 연결.
+- **버튼**: 주 버튼(브랜드 채움, 흰 글자), 보조 버튼(흰 면 + `line-strong` 테두리 + 잉크 글자), 위험 버튼(`danger` 채움 — 확인 대화상자 안에서만). 높이 44px. 클래스는 `btn` 유틸리티(아래 Component Tokens).
+- **선택 상태**: 색 1종(브랜드). 칩의 선택은 `brand-ink` 테두리·글자 + `brand-tint` 바탕(`chip`), 탭은 브랜드 밑줄 + 글자. 초록·검정 선택색을 섞지 않는다.
+- **입력**: 흰 면, `line-strong` 테두리(3:1), 포커스 시 브랜드 링(`field`). 라벨은 칸 위에 `<label htmlFor>`로 연결.
 - **알림 문구**: 오류는 `danger` 테두리 + 원인과 다시 시도 방법, `role="alert"`. 성공은 `success` 글자 한 줄, `role="status"`.
 - **카테고리 표시**: 카드 왼쪽 색 띠 대신 정사각 색 점 + 글자 라벨.
 - **아이콘**: 내비와 같은 1.5~2px 선 아이콘(SVG, `aria-hidden`). 내비게이션·버튼·아이콘 버튼의 아이콘 자리는 언제나 SVG 선 아이콘이고 이모지로 바꾸지 않는다(이모지는 아래 '이모지 줄'에서만).
@@ -342,6 +358,31 @@ components:
   - 서로 무관한 값은 한 저장 버튼에 묶지 않는다: 표시 이름(계정)과 월 적립금(투자)은 각자 저장하고, `PATCH /api/settings` 에는 바꾼 값만 보낸다.
   - 탭: `role=tablist/tab/tabpanel`, 선택한 탭만 `tabIndex=0`, ←/→·Home/End 로 이동, 높이 44px, 선택 표시는 브랜드 밑줄+글자 1종. 좁은 화면에서 넘치면 탭 줄만 가로로 밀린다.
 
+## Component Tokens
+
+화면마다 클래스 묶음을 다시 쓰지 않는다. 모양은 `src/app/globals.css` 의 유틸리티 한 곳에서 정하고, 화면은 이름만 쓴다. 색은 모두 테마 토큰이라 `dark:` 를 붙이지 않는다.
+
+| 유틸리티 | 치수·모양 | 쓰는 곳 |
+|---|---|---|
+| `panel` | `surface` 면 + 1px `hairline` + `shadow-card` | 화면의 구역 한 장. 패널 안에 패널을 넣지 않는다 |
+| `panel-pad` | 안쪽 여백 16px(폰) · 20px(640px 이상) | 패널 본문. 목록 줄·표가 끝까지 닿아야 하면 빼고 줄에 `px-4 sm:px-5` |
+| `page-title` / `panel-title` | 20px/700 · 16px/700, 자간 -0.02/-0.01em | h1 · h2 |
+| `btn` + `btn-primary` | 높이 44px, 좌우 16px, 14px/600, 브랜드 채움 + 흰 글자 | 화면의 주 행동 하나 |
+| `btn` + `btn-secondary` | 흰 면 + `line-strong` 테두리 + 잉크 글자 | 그 밖의 행동 |
+| `btn` + `btn-danger` / `btn-danger-outline` | `danger-fill` 채움 / `danger` 테두리 + `danger` 글자 | 확인 대화상자 안의 실행 / 위험 작업을 여는 버튼 |
+| `btn` + `btn-ghost` | 테두리 없음, `brand-ink` 글자 | 줄 끝의 보조 행동("열기", "복사") |
+| `btn-compact` | 좌우 12px(높이는 44px 그대로) | 한 줄에 여러 개 놓는 버튼(수정·삭제) |
+| `field` / `field-label` | 높이 44px, 16px 글자, `line-strong` 테두리, 포커스 `brand-ink` 2px / 12px·500 `ink-mute` | input·select·textarea 와 그 라벨 |
+| `chip` | 높이 44px, 좌우 12px, 14px/500, `line-strong` 테두리 | 기간·보기 전환·테마 선택. 선택은 `aria-pressed`/`aria-selected`/`aria-checked="true"` 로 켜며 `brand-ink` 테두리·글자 + `brand-tint` 바탕 |
+| `list-rows` | 자식 사이 1px `hairline` | 기록·종목 목록. 줄 안쪽 여백 `px-4 py-3` |
+| `stat-label` / `stat-value` | 12px/500 `ink-mute` · 16px/600 고정폭 숫자 | 지표 한 칸. 상자를 두르지 않는다 |
+
+- React 래퍼: `Button`·`buttonClass()`(src/components/ui/button.tsx), `PageHeader`·`Panel`·`StatGrid`·`Stat`(src/components/ui/panel.tsx). 링크를 버튼 모양으로 쓸 때는 `buttonClass({ variant })`.
+- **비활성**은 `opacity` 로 흐리게 하지 않는다. `disabled` 면 + `disabled-ink` 글자로 바꿔 글자가 4.5:1 이상 남게 한다(`btn`·`field` 가 처리한다).
+- **선택 상태는 속성으로 켠다.** 선택한 칩에 색 클래스를 조건부로 붙이지 않고 `aria-pressed` 만 바꾼다 — 화면 낭독기와 모양이 항상 같은 값을 본다. 검정·초록 선택색은 쓰지 않는다.
+- 새 화면은 이 표의 이름만으로 조립한다. 표에 없는 모양이 필요하면 화면에 클래스를 늘어놓기 전에 이 표와 `globals.css` 에 먼저 추가한다.
+- 앱(`mobile/`)은 같은 역할의 컴포넌트를 이미 갖고 있다: `Button`(primary·secondary·danger·link), `Card`, `TextField`, `Choice`, `Rows`. 치수는 같고(터치 44, 입력 글자 16) 반경만 다르다(Shapes).
+
 ## Dark Mode
 
 - 테마는 설정의 라이트/다크/시스템. `<html class="dark">`로 전환하고, 토큰(`ink`, `ink-mute`, `surface`, `hairline`, `gain`, `loss`, `danger`, `caution`, `success`)이 자동으로 다크 값으로 바뀐다.
@@ -363,6 +404,8 @@ components:
 | `canvas` | #f6f9fc | `canvas-soft` |
 | `surface` | #ffffff | `surface` |
 | `line` | #e3e8ee | `hairline` |
+| `lineStrong` | #8792a2 (웹은 #7d8799 — 바탕 `canvas-soft` 위에서도 3:1 이 되게 한 단계 어둡다. 앱도 다음 손질 때 맞춘다) | `line-strong` |
+| `disabled` / `disabledInk` | #e3e8ee / #4a5870 | `disabled` / `disabled-ink` |
 | `gain` (기존 `positive`) | #d01f2e | `gain` |
 | `loss` (기존 `negative`) | #1f5ed6 | `loss` |
 | `danger` | #b42318 | `danger` |

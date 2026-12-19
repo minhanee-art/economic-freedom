@@ -119,7 +119,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
   };
 
   const fieldClass =
-    "h-11 border border-hairline bg-white transition-colors text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-800";
+    "h-11 border border-line-strong bg-white transition-colors text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800";
 
   return (
     <div className="space-y-5">
@@ -128,7 +128,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
       </div>
 
       {/* 뉴스 요약 받을 종목 */}
-      <section id="news-watchlist" aria-labelledby="settings-watchlist" className="scroll-mt-24 border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card space-y-3">
+      <section id="news-watchlist" aria-labelledby="settings-watchlist" className="scroll-mt-24 panel panel-pad space-y-3">
         <div className="flex items-center justify-between">
           <h2 id="settings-watchlist" className="text-base font-bold tracking-tight">
             뉴스 요약 받을 종목 ({watchlist.length})
@@ -177,7 +177,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
               type="button"
               onClick={handleAddWatchlist}
               disabled={isAddingWl}
-              className="h-11 px-4 text-sm font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+              className="btn btn-secondary"
             >
               {isAddingWl ? "추가 중…" : "+ 추가"}
             </button>
@@ -190,13 +190,13 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
         ) : (
           <ul className="space-y-1.5">
             {watchlist.map((w) => (
-              <li key={w.id} className="flex items-center gap-2 border border-hairline dark:border-zinc-800 bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2">
-                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 w-7 shrink-0">
+              <li key={w.id} className="flex items-center gap-2 border border-hairline bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2">
+                <span className="text-xs font-semibold text-ink-mute w-7 shrink-0">
                   {w.market === "US" ? "US" : "KR"}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-sm" title={w.name}>{w.name}</span>
                 {w.code && (
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">{w.code}</span>
+                  <span className="text-xs text-ink-mute tabular-nums">{w.code}</span>
                 )}
                 <button
                   type="button"
@@ -213,7 +213,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
       </section>
 
       {/* 배당 일정 */}
-      <section id="dividend-calendar" aria-labelledby="settings-calendar" className="scroll-mt-24 border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card space-y-3">
+      <section id="dividend-calendar" aria-labelledby="settings-calendar" className="scroll-mt-24 panel panel-pad space-y-3">
         <div className="flex items-center justify-between">
           <h2 id="settings-calendar" className="text-base font-bold tracking-tight">
             배당 일정 ({calendar.length})
@@ -273,7 +273,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
             type="button"
             onClick={handleAddCalendar}
             disabled={isAddingCal}
-            className="w-full h-11 text-sm font-semibold border border-hairline bg-surface text-ink hover:bg-canvas-soft disabled:opacity-50 transition-colors dark:border-zinc-700"
+            className="btn btn-secondary w-full"
           >
             {isAddingCal ? "추가 중…" : "+ 추가"}
           </button>
@@ -285,13 +285,13 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
         ) : (
           <ul className="space-y-1.5">
             {calendar.map((c) => (
-              <li key={c.id} className="flex items-center gap-2 border border-hairline dark:border-zinc-800 bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2">
-                <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400 w-20 shrink-0">{c.date}</span>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 w-12 shrink-0">{typeLabel[c.type] ?? c.type}</span>
+              <li key={c.id} className="flex items-center gap-2 border border-hairline bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2">
+                <span className="text-xs tabular-nums text-ink-mute w-20 shrink-0">{c.date}</span>
+                <span className="text-xs text-ink-mute w-12 shrink-0">{typeLabel[c.type] ?? c.type}</span>
                 {/* 종목명 아래에 메모 — 폰 폭에서 한 줄에 다 넣으면 종목명이 한 글자로 줄어든다 */}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm" title={c.stock}>{c.stock}</span>
-                  {c.note && <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400" title={c.note}>{c.note}</span>}
+                  {c.note && <span className="block truncate text-xs text-ink-mute" title={c.note}>{c.note}</span>}
                 </span>
                 <button
                   type="button"

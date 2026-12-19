@@ -148,6 +148,7 @@ test("HoldingCandlePanel: 기간 버튼은 4개이고 현재 기간만 강조된
     assert.ok(screen.getByRole("button", { name: label }), label);
   }
   const active = screen.getByRole("button", { name: "일봉" });
-  assert.match(active.className, /(^| )bg-zinc-900 /);
-  assert.doesNotMatch(screen.getByRole("button", { name: "월봉" }).className, /(^| )bg-zinc-900 /);
+  // 선택 표시는 색 클래스가 아니라 aria-pressed(chip 유틸리티가 브랜드 색으로 그린다)
+  assert.equal(active.getAttribute("aria-pressed"), "true");
+  assert.equal(screen.getByRole("button", { name: "월봉" }).getAttribute("aria-pressed"), "false");
 });

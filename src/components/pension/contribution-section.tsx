@@ -105,18 +105,18 @@ export function ContributionSection({
       )}까지 세액공제 대상입니다.`}
     >
       <fieldset className="space-y-1">
-        <legend className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">본인 총급여 구간</legend>
+        <legend className="text-xs text-ink-mute mb-1">본인 총급여 구간</legend>
         {(["low", "high"] as SalaryBracket[]).map((b) => (
           <label key={b} className="flex min-h-11 items-center gap-3 text-sm">
             <input type="radio" className="h-5 w-5 accent-brand" name="salary-bracket" checked={bracket === b} onChange={() => onSalaryBracketChange(b)} />
             {rateLabel(b)}
           </label>
         ))}
-        {salaryBracket === null && <p className="text-xs text-zinc-500 dark:text-zinc-400">구간을 고르지 않으면 낮은 공제율로 계산합니다.</p>}
+        {salaryBracket === null && <p className="text-xs text-ink-mute">구간을 고르지 않으면 낮은 공제율로 계산합니다.</p>}
       </fieldset>
 
       {targetAccounts.length === 0 ? (
-        <EmojiLine emoji="🏦" as="p" className="text-sm text-zinc-500 dark:text-zinc-400">
+        <EmojiLine emoji="🏦" as="p" className="text-sm text-ink-mute">
           연금저축·IRP·DC·ISA 계좌가 없습니다. 아래 &lsquo;계좌 세제 유형&rsquo;에서 지정하세요.
         </EmojiLine>
       ) : (
@@ -130,7 +130,7 @@ export function ContributionSection({
               <li key={account.id} className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{account.name}</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="text-xs text-ink-mute">
                     {ACCOUNT_OWNER_LABELS[normalizeAccountOwner(account.owner_type)]} · {ACCOUNT_TYPE_LABELS[account.account_type]} · 저장된 {year}년 납입 {formatKRWFull(saved)}
                     {account.account_type === "dc" && " (본인 추가납입분만 입력)"}
                     {excludedIds.has(account.id) && " · 세액공제 계산 제외"}
@@ -165,7 +165,7 @@ export function ContributionSection({
       {error && <p role="alert" className="text-xs leading-relaxed text-danger">{error}</p>}
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
+        <div className="flex items-center justify-between text-xs text-ink-mute">
           <span>
             {family.byOwner.length > 1 ? "가족 합계 " : ""}공제 대상 {formatKRW(progress.creditableTotal)} / {formatKRW(totalLimit)}
           </span>
@@ -182,7 +182,7 @@ export function ContributionSection({
       </div>
 
       {family.byOwner.length > 1 && (
-        <details className="text-xs text-zinc-500 dark:text-zinc-400">
+        <details className="text-xs text-ink-mute">
           <summary className="flex min-h-11 cursor-pointer items-center font-medium text-ink focus-visible:outline-2 focus-visible:outline-brand">명의별 계산 보기</summary>
           <ul className="space-y-1 pb-2">
           {family.byOwner.map((o) => (
@@ -199,19 +199,19 @@ export function ContributionSection({
         </details>
       )}
       {family.byOwner.length === 1 && family.byOwner[0].ownerType === "spouse" && (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-xs text-ink-mute">
           배우자 명의 계좌만 있어 배우자 기준으로 계산했습니다 (공제율 {(family.byOwner[0].progress.rate * 100).toFixed(1)}%).
           {family.byOwner[0].salaryBracketAssumed && " 배우자 소득 구간이 미입력이라 낮은 공제율로 가정했습니다. 위 은퇴 목표에서 입력할 수 있습니다."}
         </p>
       )}
       {family.excluded.length > 0 && (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-xs text-ink-mute">
           자녀·기타 명의 계좌 {family.excluded.length}개는 명의자의 소득 정보가 없어 세액공제 계산에서 뺐습니다.
         </p>
       )}
 
       {progress.nonCreditablePaid > 0 && (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-xs text-ink-mute">
           공제 한도를 넘은 {formatKRW(progress.nonCreditablePaid)}은 올해 세액공제 대상이 아닙니다.
         </p>
       )}

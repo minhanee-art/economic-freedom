@@ -63,8 +63,8 @@ export function AccountDeleteSection() {
   return (
     <section className="space-y-3">
       <h2 className="text-base font-bold tracking-tight text-danger">계정 삭제</h2>
-      <div className="border border-danger-line bg-white p-4 shadow-card dark:bg-zinc-900">
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+      <div className="border border-danger-line bg-surface p-4 shadow-card">
+        <p className="text-sm text-ink-mute">
           계정과 입력한 모든 데이터(보유 종목, 매수·배당 기록, 자녀 증여 기록 등)가 즉시 영구 삭제되며 복구할 수 없습니다.{" "}
           <Link href="/account-deletion" className="underline">
             삭제 안내
@@ -75,7 +75,7 @@ export function AccountDeleteSection() {
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="mt-3 h-11 w-full border border-danger-line text-sm font-medium text-danger transition-colors hover:bg-danger-soft"
+            className="btn btn-danger-outline mt-3 w-full"
           >
             계정 삭제
           </button>
@@ -93,7 +93,7 @@ export function AccountDeleteSection() {
               value={value}
               onChange={(e) => setValue(e.target.value)}
               disabled={busy}
-              className="h-11 w-full border border-hairline bg-canvas-soft px-3 text-sm focus:outline-none focus:ring-1 focus:ring-danger dark:border-zinc-700 dark:bg-zinc-800"
+              className="h-11 w-full border border-line-strong bg-canvas-soft px-3 text-sm focus:outline-none focus:ring-1 focus:ring-danger dark:bg-zinc-800"
             />
             {error && (
               <p role="alert" className="text-sm text-danger">
@@ -105,7 +105,7 @@ export function AccountDeleteSection() {
                 type="button"
                 onClick={close}
                 disabled={busy}
-                className="h-11 flex-1 border border-hairline text-sm font-medium transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                className="h-11 flex-1 border border-line-strong text-sm font-medium transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800"
               >
                 취소
               </button>

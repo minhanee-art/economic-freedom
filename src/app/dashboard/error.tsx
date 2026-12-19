@@ -31,7 +31,7 @@ export default function DashboardError({
         <button
           type="button"
           onClick={reset}
-          className="mt-6 h-11 w-full bg-brand px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-deep"
+          className="btn btn-primary mt-6 w-full"
         >
           다시 시도
         </button>

@@ -141,7 +141,7 @@ export function ConfirmDialog({
       role={tone === "danger" ? "alertdialog" : "dialog"}
       onDismiss={() => onClose(false)}
       initialFocusRef={cancelRef}
-      className={tone === "danger" ? "border-danger-line" : "border-hairline dark:border-zinc-800"}
+      className={tone === "danger" ? "border-danger-line" : "border-hairline"}
     >
         <h2 id={titleId} className={cn("flex items-start gap-2 text-base font-bold", tone === "danger" ? "text-danger" : "text-ink")}>
           {tone === "danger" && (
@@ -161,7 +161,7 @@ export function ConfirmDialog({
             ref={cancelRef}
             type="button"
             onClick={() => onClose(false)}
-            className="h-11 border border-hairline bg-surface px-5 text-sm font-semibold text-ink transition-colors hover:bg-canvas-soft dark:border-zinc-700"
+            className="btn btn-secondary"
           >
             {cancelLabel}
           </button>

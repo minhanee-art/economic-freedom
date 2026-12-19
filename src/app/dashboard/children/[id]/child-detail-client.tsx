@@ -88,7 +88,7 @@ export function ChildDetailClient({ child, initialGifts, initialHoldings, curren
   return (
     <div className="space-y-5">
       <div>
-        <Link href="/dashboard/children" className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-indigo-500">
+        <Link href="/dashboard/children" className="text-xs text-ink-mute hover:text-indigo-500">
           ← 자녀 목록
         </Link>
         <h1 className="text-xl font-bold tracking-tight text-ink">{child.name}</h1>
@@ -109,8 +109,8 @@ export function ChildDetailClient({ child, initialGifts, initialHoldings, curren
             className={cn(
               "flex-1 h-9 text-sm font-medium transition-colors",
               tab === key
-                ? "bg-white dark:bg-zinc-900 text-indigo-500 shadow-sm dark:text-indigo-300"
-                : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300"
+                ? "bg-surface text-brand-ink shadow-sm"
+                : "text-ink-mute hover:text-zinc-700 dark:hover:text-zinc-300"
             )}
           >
             {label}
@@ -230,7 +230,7 @@ function GiftsTab({
   return (
     <div className="space-y-4">
       {dialog}
-      <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+      <div className="border border-hairline bg-surface p-4 space-y-3">
         <h2 className="text-base font-bold tracking-tight">
           입금/증여 기록 추가
           <InfoTip label="입금 유형 설명" align="start">
@@ -243,8 +243,8 @@ function GiftsTab({
             className={cn(
               "flex-1 h-9 text-xs font-medium border transition-colors",
               giftType === "lump"
-                ? "border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300"
-                : "border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400"
+                ? "border-indigo-500 bg-indigo-50 text-brand-ink dark:bg-indigo-900/30"
+                : "border-zinc-200 dark:border-zinc-700 text-ink-mute"
             )}
           >
             일괄 증여
@@ -254,8 +254,8 @@ function GiftsTab({
             className={cn(
               "flex-1 h-9 text-xs font-medium border transition-colors",
               giftType === "installment"
-                ? "border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-300"
-                : "border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400"
+                ? "border-indigo-500 bg-indigo-50 text-brand-ink dark:bg-indigo-900/30"
+                : "border-zinc-200 dark:border-zinc-700 text-ink-mute"
             )}
           >
             분할(정기금) 증여
@@ -266,7 +266,7 @@ function GiftsTab({
               "flex-1 h-9 text-xs font-medium border transition-colors",
               giftType === "government_support"
                 ? "border-brand bg-canvas-soft text-success"
-                : "border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400"
+                : "border-zinc-200 dark:border-zinc-700 text-ink-mute"
             )}
           >
             정부지원금
@@ -275,16 +275,16 @@ function GiftsTab({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label htmlFor="child-detail-1" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">날짜</label>
+            <label htmlFor="child-detail-1" className="block text-xs text-ink-mute mb-1">날짜</label>
             <input id="child-detail-1"
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
             />
           </div>
           <div>
-            <label htmlFor="child-detail-2" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">금액 (원)</label>
+            <label htmlFor="child-detail-2" className="block text-xs text-ink-mute mb-1">금액 (원)</label>
             <input id="child-detail-2"
               type="text"
               inputMode="numeric"
@@ -293,13 +293,13 @@ function GiftsTab({
               placeholder="0"
               aria-invalid={amountError ? true : undefined}
               aria-describedby={amountError ? "child-detail-2-error" : undefined}
-              className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-white px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
             />
             <IntegerFieldError id="child-detail-2-error" error={amountError} />
           </div>
         </div>
         <div>
-          <label htmlFor="child-detail-3" className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">메모 (선택)</label>
+          <label htmlFor="child-detail-3" className="block text-xs text-ink-mute mb-1">메모 (선택)</label>
           <input id="child-detail-3"
             type="text"
             value={memo}
@@ -311,7 +311,7 @@ function GiftsTab({
                   ? "예: 아동수당, 부모급여, 지자체 지원금"
                   : "예: 세뱃돈, 입학축하금"
             }
-            className="w-full h-10 border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-zinc-700 dark:bg-zinc-800"
+            className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
           />
         </div>
 
@@ -336,7 +336,7 @@ function GiftsTab({
                 placeholder="월 납입액(원)"
                 aria-invalid={installMonthlyError ? true : undefined}
                 aria-describedby={installMonthlyError ? "child-install-monthly-error" : undefined}
-                className="h-9 border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                className="h-9 border border-zinc-200 bg-surface px-2 text-xs dark:border-zinc-700"
               />
               <input aria-label="개월 수"
                 type="text"
@@ -346,7 +346,7 @@ function GiftsTab({
                 placeholder="개월 수"
                 aria-invalid={installMonthsError ? true : undefined}
                 aria-describedby={installMonthsError ? "child-install-months-error" : undefined}
-                className="h-9 border border-zinc-200 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                className="h-9 border border-zinc-200 bg-surface px-2 text-xs dark:border-zinc-700"
               />
             </div>
             <IntegerFieldError id="child-install-monthly-error" error={installMonthlyError} />
@@ -355,20 +355,20 @@ function GiftsTab({
             {pv > 0 && (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 p-2">
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">정기금 시작일</p>
+                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                    <p className="text-xs text-ink-mute">정기금 시작일</p>
                     <p className="text-xs font-semibold">{date}</p>
                   </div>
-                  <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 p-2">
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">정기금 마지막일</p>
+                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                    <p className="text-xs text-ink-mute">정기금 마지막일</p>
                     <p className="text-xs font-semibold">{installmentLastDate}</p>
                   </div>
-                  <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 p-2">
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">지급 시기</p>
+                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                    <p className="text-xs text-ink-mute">지급 시기</p>
                     <p className="text-xs font-semibold">매월 {paymentDay}일</p>
                   </div>
-                  <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 p-2">
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">할인율</p>
+                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                    <p className="text-xs text-ink-mute">할인율</p>
                     <p className="text-xs font-semibold">연 3%</p>
                   </div>
                 </div>
@@ -378,13 +378,13 @@ function GiftsTab({
                   원금 합계는 <b>{formatKRWFull(installmentPrincipal)}</b>, 연 3% 할인율 추정 평가액은 <b>{formatKRWFull(pv)}</b>입니다.
                 </div>
 
-                <p className="mb-1 text-xs text-zinc-500 dark:text-zinc-400 sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
+                <p className="mb-1 text-xs text-ink-mute sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
 
-                <div tabIndex={0} role="region" aria-label="정기금 연도별 표" className="overflow-x-auto border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900">
+                <div tabIndex={0} role="region" aria-label="정기금 연도별 표" className="overflow-x-auto border border-zinc-200 dark:border-zinc-700 bg-surface">
                   <table className="w-full text-xs">
 
                   <caption className="sr-only">유기정기금 연도별 원금과 추정 평가액</caption>
-                    <thead className="text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-700">
+                    <thead className="text-ink-mute border-b border-zinc-200 dark:border-zinc-700">
                       <tr>
                         <th scope="col" className="text-left font-medium px-2 py-1.5">년도</th>
                         <th scope="col" className="text-right font-medium px-2 py-1.5">불입년도</th>
@@ -395,7 +395,7 @@ function GiftsTab({
                     </thead>
                     <tbody>
                       {installmentRows.map((row) => (
-                        <tr key={row.year} className="border-b border-zinc-100 dark:border-zinc-800 last:border-0">
+                        <tr key={row.year} className="border-b border-hairline last:border-0">
                           <td className="px-2 py-1.5">{row.year}</td>
                           <td className="px-2 py-1.5 text-right tabular-nums">{row.installmentYear}</td>
                           <td className="px-2 py-1.5 text-right tabular-nums">{row.count}개월</td>
@@ -407,7 +407,7 @@ function GiftsTab({
                   </table>
                 </div>
 
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-ink-mute">
                   <span aria-hidden="true">📝 </span>증여계약서·평가명세서에 옮겨 적을 값입니다. 할인평가액은 참고용 추정치이니 신고 전 홈택스 자동계산과 맞는지 확인하세요.
                 </p>
               </div>
@@ -432,7 +432,7 @@ function GiftsTab({
           {gifts.map((g) => (
             <div
               key={g.id}
-              className="flex items-center border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3"
+              className="flex items-center border border-hairline bg-surface px-4 py-3"
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -459,12 +459,12 @@ function GiftsTab({
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                <p className="text-xs text-ink-mute mt-0.5">
                   {g.date}
                   {g.memo && ` · ${g.memo}`}
                 </p>
               </div>
-              <p className="text-sm font-bold text-indigo-600 dark:text-indigo-300 mx-3">
+              <p className="text-sm font-bold text-brand-ink mx-3">
                 {formatKRWFull(g.amount)}
               </p>
               <div className="flex items-center gap-2 shrink-0">
@@ -478,8 +478,8 @@ function GiftsTab({
                     className={cn(
                       "text-xs px-2 py-1 border transition-colors",
                       g.reported
-                        ? "border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400"
-                        : "border-indigo-200 dark:border-indigo-800 text-indigo-500 dark:text-indigo-300"
+                        ? "border-zinc-200 dark:border-zinc-700 text-ink-mute"
+                        : "border-indigo-200 dark:border-indigo-800 text-brand-ink"
                     )}
                   >
                     {g.reported ? "신고취소" : "신고완료"}
@@ -613,7 +613,7 @@ function HoldingsTab({
   return (
     <div className="space-y-4">
       {dialog}
-      <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+      <div className="border border-hairline bg-surface p-4 space-y-3">
         <h2 className="text-base font-bold tracking-tight">보유 종목 추가</h2>
         <div className="grid grid-cols-2 gap-3">
           <input aria-label="종목코드"
@@ -697,12 +697,12 @@ function HoldingsTab({
             return (
               <div
                 key={h.id}
-                className="flex items-center border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3"
+                className="flex items-center border border-hairline bg-surface px-4 py-3"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold">{h.name}</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">{h.code} · {sharesNum.toLocaleString()}주</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">평균단가 {domesticAvgPriceLabel(h)}</p>
+                  <p className="text-xs text-ink-mute">{h.code} · {sharesNum.toLocaleString()}주</p>
+                  <p className="text-xs text-ink-mute tabular-nums">평균단가 {domesticAvgPriceLabel(h)}</p>
                 </div>
                 <div className="text-right mx-3">
                   <p className="text-sm font-semibold">{formatKRW(currentValue)}</p>
@@ -749,13 +749,13 @@ export function domesticAvgPriceLabel(h: Pick<ChildHoldingRow, "avg_price" | "va
 function ForeignChildHoldingRow({ h, v, onDelete }: { h: ChildHoldingRow; v: HoldingValuationFields; onDelete: () => void }) {
   return (
     <>
-      <div className="flex items-center border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 py-3" data-testid="child-foreign-holding">
+      <div className="flex items-center border border-hairline bg-surface px-4 py-3" data-testid="child-foreign-holding">
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold">{h.name}</p>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+          <p className="text-xs text-ink-mute tabular-nums">
             {h.code} · {formatQuantity(v.shares_dec)}주 × {formatUnitPrice(v.current_price_original, v.currency_code)}
           </p>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+          <p className="text-xs text-ink-mute tabular-nums">
             평균단가 {v.avg_price_original === null ? UNKNOWN_LABEL : formatUnitPrice(v.avg_price_original, v.currency_code)}
           </p>
           {v.valuation_included && <PnlSplit compact parts={{ price: v.price_pnl_krw, fx: v.fx_pnl_krw, feeOther: v.fee_other_krw }} />}
@@ -849,9 +849,9 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
   if (!foreignWritesEnabled) return null;
 
   return (
-    <div className="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3" data-testid="child-foreign-add">
+    <div className="border border-hairline bg-surface p-4 space-y-3" data-testid="child-foreign-add">
       <h2 className="text-base font-bold tracking-tight">해외 종목 추가</h2>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+      <p className="text-xs text-ink-mute">
         해외 종목을 검색해 고르면 원본 통화로 수량·평균단가를 넣습니다. 통화·현재가는 서버가 시세 출처에서 확인합니다.
       </p>
       <input
@@ -869,13 +869,13 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
         className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-800"
       />
       {query.trim() && !selected && (
-        <div className="max-h-56 overflow-y-auto border border-zinc-200 dark:border-zinc-800">
+        <div className="max-h-56 overflow-y-auto border border-hairline">
           {searching ? (
-            <p className="p-3 text-xs text-zinc-500 dark:text-zinc-400">검색 중...</p>
+            <p className="p-3 text-xs text-ink-mute">검색 중...</p>
           ) : searchError ? (
             <p role="alert" className="p-3 text-xs text-danger">{searchError}</p>
           ) : results.length === 0 ? (
-            <p className="p-3 text-xs text-zinc-500 dark:text-zinc-400">해외 종목 검색 결과가 없습니다.</p>
+            <p className="p-3 text-xs text-ink-mute">해외 종목 검색 결과가 없습니다.</p>
           ) : (
             results.map((item) => (
               <button
@@ -886,13 +886,13 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
                   setQuery(`${item.code} ${item.name}`);
                   setResults([]);
                 }}
-                className="flex w-full items-start justify-between gap-3 border-b border-zinc-100 px-3 py-2 text-left hover:bg-indigo-50 dark:border-zinc-800 dark:hover:bg-indigo-500/10"
+                className="flex w-full items-start justify-between gap-3 border-b border-hairline px-3 py-2 text-left hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
               >
                 <span className="min-w-0">
-                  <span className="block text-xs font-semibold tabular-nums text-indigo-600 dark:text-indigo-300">{item.code}</span>
+                  <span className="block text-xs font-semibold tabular-nums text-brand-ink">{item.code}</span>
                   <span className="mt-0.5 block text-sm font-bold">{item.name}</span>
                 </span>
-                <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">해외 · {item.market}</span>
+                <span className="shrink-0 text-xs text-ink-mute">해외 · {item.market}</span>
               </button>
             ))
           )}

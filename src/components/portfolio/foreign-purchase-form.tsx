@@ -118,7 +118,7 @@ export function ForeignPurchaseForm({
   if (currencyCodes.length === 0) return null;
 
   return (
-    <section className="space-y-3 border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800" data-testid="foreign-purchase-form">
+    <section className="space-y-3 panel panel-pad" data-testid="foreign-purchase-form">
       <h2 className="text-base font-bold tracking-tight text-ink">해외 종목 매수 기록</h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
@@ -151,7 +151,7 @@ export function ForeignPurchaseForm({
       <FxRateField idPrefix="fp" currency={currency} date={date} value={fx} onChange={setFx} />
 
       {rows.map((r, index) => (
-        <div key={r.key} className="space-y-2 border-t border-hairline pt-3 dark:border-zinc-800">
+        <div key={r.key} className="space-y-2 border-t border-hairline pt-3">
           <div className="flex items-end gap-2">
             <div className="min-w-0 flex-1">
               <label htmlFor={`fp-holding-${r.key}`} className="mb-1 block text-xs font-semibold text-ink-mute">종목 {index + 1}</label>
@@ -184,7 +184,7 @@ export function ForeignPurchaseForm({
       </button>
       <p className="text-xs text-ink-mute">환율·결제액·수수료를 모르면 비워 두세요. 비운 값은 &quot;알 수 없음&quot;으로 남고 지어내 채우지 않습니다.</p>
       <button type="button" onClick={submit} disabled={saving}
-        className="h-11 w-full bg-brand text-sm font-semibold text-white hover:bg-brand-deep disabled:opacity-50">
+        className="btn btn-primary w-full">
         {saving ? "저장 중…" : "매수 기록 저장"}
       </button>
       {status && <StatusLine ok={status.ok} message={status.message} />}

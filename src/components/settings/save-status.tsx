@@ -21,7 +21,7 @@ export function SaveButton({ state, label, testId }: { state: SaveState; label: 
       type="submit"
       disabled={saving}
       data-testid={testId}
-      className="inline-flex h-11 items-center justify-center gap-2 bg-brand px-4 text-sm font-semibold text-white shadow-card transition-colors hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60"
+      className="btn btn-primary"
     >
       {saving && <Spinner />}
       {saving ? "저장 중…" : label}

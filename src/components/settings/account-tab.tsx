@@ -71,7 +71,7 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
         <h2 id="settings-current-account" className="text-base font-bold tracking-tight text-ink">로그인한 계정</h2>
         <dl className="space-y-3">
           <div className="sm:flex sm:items-center sm:gap-6">
-          <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400 sm:w-24 sm:shrink-0">이메일</dt>
+          <dt className="text-xs font-medium text-ink-mute sm:w-24 sm:shrink-0">이메일</dt>
           <dd className="flex min-w-0 flex-wrap items-center gap-x-3">
             <span id="settings-email" translate="no" className="min-w-0 break-all text-base font-semibold text-ink select-all">
               {email || "이메일을 불러오지 못했습니다"}
@@ -81,7 +81,7 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
                 type="button"
                 onClick={copyEmail}
                 aria-label="이메일 복사"
-                className="inline-flex h-11 items-center px-2 text-xs font-semibold text-brand transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-brand dark:text-indigo-300"
+                className="inline-flex h-11 items-center px-2 text-xs font-semibold text-brand-ink transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-brand"
               >
                 복사
               </button>
@@ -89,10 +89,10 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
           </dd>
           </div>
           <div className="sm:flex sm:gap-6">
-          <dt className="text-xs font-medium text-zinc-500 dark:text-zinc-400 sm:w-24 sm:shrink-0 sm:pt-0.5">로그인 방식</dt>
+          <dt className="text-xs font-medium text-ink-mute sm:w-24 sm:shrink-0 sm:pt-0.5">로그인 방식</dt>
           <dd className="mt-1 min-w-0 text-sm text-ink sm:mt-0" data-testid="settings-login-method">
             {loginMethodLabel(hasGoogle, hasPassword)}
-            <span className="block text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+            <span className="block text-xs leading-relaxed text-ink-mute">
               {hasGoogle ? "이메일은 Google 계정에서 가져온 값이라 여기서 바꿀 수 없습니다." : "로그인 아이디로 쓰는 이메일이라 여기서 바꿀 수 없습니다."}
             </span>
           </dd>
@@ -100,8 +100,8 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
         </dl>
         {/* 알림 자리는 항상 두되(aria-live) 비어 있을 때는 자리를 차지하지 않는다 */}
         <p aria-live="polite" className={copied ? "text-xs text-success" : "sr-only"}>{copied}</p>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3 dark:border-zinc-800">
-          <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">이 기기에서 로그아웃합니다. 기록은 그대로 남습니다.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3">
+          <p className="text-xs leading-relaxed text-ink-mute">이 기기에서 로그아웃합니다. 기록은 그대로 남습니다.</p>
           <button type="button" onClick={handleLogout} className={secondaryButtonClass}>
             로그아웃
           </button>
@@ -115,7 +115,7 @@ export function AccountTab({ email, initialDisplayName, hasGoogle, hasPassword, 
           <label htmlFor="settings-field-1">표시 이름</label>
         </h2>
         <form onSubmit={saveDisplayName} className="space-y-2">
-          <p id="settings-display-name-help" className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p id="settings-display-name-help" className="text-xs leading-relaxed text-ink-mute">
             메뉴를 열면 맨 위에, 넓은 화면에서는 헤더에 이메일 대신 보이는 이름입니다. 비워 두면 이메일이 보입니다.
           </p>
           <div className="flex flex-wrap gap-2">

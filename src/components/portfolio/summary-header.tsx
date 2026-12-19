@@ -39,9 +39,9 @@ export function SummaryHeader({
   const pnlPct = hasCost ? (pnl / totalCost) * 100 : 0;
 
   return (
-    <div className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800">
-      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+    <div className="panel panel-pad">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-ink-mute mb-1.5">
             총 평가금액
           </p>
@@ -77,13 +77,13 @@ export function SummaryHeader({
         <button
           onClick={onRefresh}
           disabled={isRefreshing}
-          className="inline-flex min-h-11 w-full items-center justify-center border border-hairline bg-surface px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft disabled:opacity-50 dark:border-zinc-700 sm:w-auto"
+          className="btn btn-secondary btn-compact shrink-0"
         >
           {isRefreshing ? "갱신 중..." : "시세 새로고침"}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-hairline pt-4 sm:grid-cols-3">
         <div>
           <p className="text-xs text-ink-mute mb-0.5">총 손익</p>
           <p
@@ -130,7 +130,7 @@ function DividendYieldRow({ yields }: { yields: DividendYields }) {
 
   return (
     <div className="mt-4 border-t border-hairline pt-4" data-testid="dividend-yields">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3">
         {items.map((i) => (
           <div key={i.label}>
             <p className="text-xs text-ink-mute mb-0.5">

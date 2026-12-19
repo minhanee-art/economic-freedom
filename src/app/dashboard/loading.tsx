@@ -3,7 +3,7 @@ export default function DashboardLoading() {
     <div className="space-y-5">
       {/* 요약 헤더 스켈레톤 */}
       <div
-        className="border border-hairline bg-surface px-6 py-6 shadow-card dark:border-zinc-800"
+        className="panel px-6 py-6"
       >
         <div className="mb-5 flex items-start justify-between animate-pulse">
           <div className="space-y-2.5">
@@ -27,7 +27,7 @@ export default function DashboardLoading() {
         {[0, 1].map((i) => (
           <div
             key={i}
-            className="border border-hairline bg-white p-5 shadow-card dark:border-zinc-800 dark:bg-zinc-900"
+            className="panel panel-pad"
           >
             <div className="h-4 w-28 bg-zinc-100 animate-pulse dark:bg-zinc-800" />
             <div className="mt-4 h-40 bg-zinc-100 animate-pulse dark:bg-zinc-800" />
@@ -40,7 +40,7 @@ export default function DashboardLoading() {
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="flex overflow-hidden border border-hairline bg-white shadow-card dark:border-zinc-800 dark:bg-zinc-900"
+            className="flex overflow-hidden panel"
           >
             <div className="flex-1 space-y-2 px-4 py-3 animate-pulse">
               <div className="flex items-center justify-between">

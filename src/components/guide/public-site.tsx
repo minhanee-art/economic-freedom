@@ -33,7 +33,7 @@ export function SiteHeader({ showAuth = true }: { showAuth?: boolean }) {
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-hairline bg-white dark:border-zinc-800 dark:bg-zinc-900">
+    <footer className="border-t border-hairline bg-surface">
       <div className="mx-auto flex max-w-280 flex-col gap-4 px-4 py-8 text-sm sm:px-6 md:flex-row md:items-start md:justify-between">
         <p className="max-w-prose leading-6 text-zinc-600 break-keep dark:text-zinc-400">
           가족연금계획은 사용자가 입력한 기록을 계산해 보여주는 도구이며 투자 자문이나 매매 권유를 하지 않습니다. 세금·수익 계산은 참고용입니다.
@@ -89,5 +89,5 @@ export const doc = {
   ul: "mt-4 list-disc space-y-2 pl-5 text-base leading-7 text-ink marker:text-zinc-500 break-keep dark:text-zinc-300",
   ol: "mt-4 list-decimal space-y-3 pl-5 text-base leading-7 text-ink marker:font-semibold marker:text-zinc-600 break-keep dark:text-zinc-300",
   strong: "font-semibold text-dark-header dark:text-white",
-  link: "font-semibold text-indigo-600 underline underline-offset-4 hover:text-indigo-700 dark:text-indigo-300 dark:hover:text-indigo-200",
+  link: "font-semibold text-brand-ink underline underline-offset-4 hover:text-indigo-700 dark:hover:text-indigo-200",
 };

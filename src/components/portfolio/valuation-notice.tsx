@@ -21,7 +21,7 @@ export function ValuationNotice({ notice }: { notice?: ValuationNoticeData }) {
   if (notice.excludedHoldingCount > 0) parts.push(`외화 종목 ${notice.excludedHoldingCount}개는 평가 합계에서 뺐습니다`);
   if (notice.dividendIncomplete) parts.push("일부 외화 배당은 배당 합계에서 뺐습니다");
   return (
-    <p role="status" className="border border-hairline bg-surface px-4 py-2.5 text-sm text-ink-mute dark:border-zinc-800">
+    <p role="status" className="border border-hairline bg-surface px-4 py-2.5 text-sm text-ink-mute">
       일부 자산 환율 없음 — {parts.join(", ")}. 비중 조정·적립 배분 권고는 보류됩니다.
     </p>
   );

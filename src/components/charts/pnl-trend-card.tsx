@@ -30,7 +30,7 @@ export function PnlTrendCard({
   const [changed, setChanged] = useState(false);
 
   return (
-    <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
+    <div className="panel panel-pad transition-shadow hover:shadow-float">
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-base font-bold tracking-tight text-ink">
           투입 vs 평가 추이
@@ -62,11 +62,7 @@ export function PnlTrendCard({
                 setRange(option.value);
                 setChanged(true);
               }}
-              className={`border px-2 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-                range === option.value
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950"
-                  : "border-zinc-200 bg-white text-zinc-500 hover:border-indigo-200 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
-              }`}
+              className="chip"
             >
               {option.label}
             </button>

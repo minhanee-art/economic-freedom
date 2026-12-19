@@ -158,8 +158,8 @@ function PnLView({
         </div>
       )}
       {/* 총 수익 현황 */}
-      <div className="border border-hairline bg-surface px-6 py-6 shadow-card dark:border-zinc-800">
-        <div className="grid grid-cols-2 gap-5">
+      <div className="panel panel-pad">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-4">
           <div>
             <p className="text-xs font-medium text-ink-mute mb-1">총 투입금액</p>
             <p className="text-lg font-semibold tabular-nums tracking-tight">{formatKRW(totalCost)}</p>
@@ -213,8 +213,8 @@ function PnLView({
       </div>
 
       {isEmpty ? (
-        <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 px-6 py-12 text-center shadow-card">
-          <ul className="mx-auto inline-block space-y-2 text-left text-sm text-ink-mute dark:text-zinc-400">
+        <div className="panel px-6 py-12 text-center">
+          <ul className="mx-auto inline-block space-y-2 text-left text-sm text-ink-mute">
             <EmojiLine emoji="🏦">보유 종목이 없습니다</EmojiLine>
             <EmojiLine emoji="💰">매수를 기록하면 손익이 표시됩니다</EmojiLine>
           </ul>
@@ -233,23 +233,23 @@ function PnLView({
           )}
 
           {/* 자산군별 손익 요약 */}
-          <div className="border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-card transition-shadow hover:shadow-float">
-            <h2 className="mb-3 text-base font-bold tracking-tight text-ink">자산군별 손익</h2>
-            <div className="grid grid-cols-2 gap-3">
+          <div className="panel">
+            <h2 className="panel-title panel-pad pb-2 sm:pb-2">자산군별 손익</h2>
+            <div className="list-rows border-t border-hairline">
               {Array.from(categoryMap.entries()).map(([cat, data]) => {
                 const pct =
                   data.cost > 0 ? (data.pnl / data.cost) * 100 : 0;
                 return (
                   <div
                     key={cat}
-                    className="flex items-start gap-2 border border-hairline dark:border-zinc-700 bg-canvas-soft dark:bg-zinc-800 px-3 py-2.5"
+                    className="flex items-start gap-2 px-4 py-3 sm:px-5"
                   >
                     <span
                       className="dot-bg w-2.5 h-2.5 mt-1 shrink-0"
                       style={{ "--dot-bg": getCategoryColor(cat) } as CSSProperties}
                     />
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-ink-mute">{cat}</p>
+                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+                      <p className="text-sm font-semibold text-ink">{cat}</p>
                       <p
                         className={cn(
                           "text-sm font-semibold tabular-nums",
@@ -261,7 +261,7 @@ function PnLView({
                           ({formatPercent(pct)}{data.fxMissing ? " · 일부 환율 없음" : ""})
                         </span>
                       </p>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                      <p className="w-full text-xs text-ink-mute tabular-nums">
                         {formatKRW(data.cost)} → {formatKRW(data.value)}
                       </p>
                     </div>
@@ -276,23 +276,23 @@ function PnLView({
             <h2 className="mb-3 text-base font-bold tracking-tight text-ink">
               종목별 손익 ({pnlList.length})
             </h2>
-            <div className="space-y-2">
+            <div className="panel list-rows">
               {pnlList.map((h) => (
                 <div
                   key={h.id}
-                  className="flex border border-hairline dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-card transition-shadow hover:shadow-float"
+                  className="flex"
                 >
                   <div className="flex-1 px-4 py-3">
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
                         <p className="text-sm font-semibold text-ink">{h.name}</p>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                        <p className="text-xs text-ink-mute tabular-nums">
                           {h.code} · {h.foreign ? formatQuantity(h.foreign.shares_dec) : Number(h.shares).toLocaleString()}주
                           {h.foreign && <> · {h.foreign.currency_code}</>}
                         </p>
                         {h.foreign && <FxStatusNote status={h.foreign.fx_status} asOf={h.foreign.fx_as_of} isStale={h.foreign.fx_is_stale} />}
                       </div>
-                      <div className="text-right">
+                      <div className="shrink-0 text-right">
                         <p
                           className={cn(
                             "text-sm font-semibold tabular-nums",
@@ -312,7 +312,7 @@ function PnLView({
                       </div>
                     </div>
                     {h.foreign && (mode === "original" || !h.foreign.valuation_included) ? (
-                      <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums" data-testid="pnl-original">
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-xs text-ink-mute tabular-nums" data-testid="pnl-original">
                         <span>
                           평균단가 {h.foreign.avg_price_original === null ? "-" : formatUnitPrice(h.foreign.avg_price_original, h.foreign.currency_code, currencies)}
                         </span>
@@ -321,7 +321,7 @@ function PnLView({
                         <span>· 평가 {formatMoney(h.foreign.market_value_original, h.foreign.currency_code, currencies)}</span>
                       </div>
                     ) : (
-                    <div className="mt-1.5 flex gap-3 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                    <div className="mt-1.5 flex gap-3 text-xs text-ink-mute tabular-nums">
                       <span>
                         평균단가 {formatKRWFull(h.avgPrice)}
                       </span>

@@ -45,7 +45,7 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
   return (
     <section
       aria-labelledby="first-run-guide-title"
-      className="border border-hairline bg-surface p-5 shadow-card dark:border-zinc-800"
+      className="panel panel-pad"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -70,7 +70,7 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
         </button>
       </div>
 
-      <ol className="mt-4 divide-y divide-hairline border-t border-hairline dark:divide-zinc-800 dark:border-zinc-800">
+      <ol className="mt-4 divide-y divide-hairline border-t border-hairline">
         {steps.map((step, index) => (
           <li key={step.key} className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
             <div className="flex min-w-0 gap-3">
@@ -79,7 +79,7 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
                 className={cn(
                   "flex h-7 w-7 shrink-0 items-center justify-center border text-xs font-bold tabular-nums",
                   step.done
-                    ? "border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300"
+                    ? "border-indigo-200 bg-indigo-50 text-brand-ink dark:border-indigo-500/40 dark:bg-indigo-500/15"
                     : "border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
                 )}
               >
@@ -92,7 +92,7 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
                 )}
               </span>
               <div className="min-w-0">
-                <p className={cn("text-sm font-bold", step.done ? "text-zinc-500 dark:text-zinc-400" : "text-ink")}>
+                <p className={cn("text-sm font-bold", step.done ? "text-ink-mute" : "text-ink")}>
                   {step.title}
                   {step.done && <span className="sr-only"> (완료)</span>}
                   <InfoTip label={`${step.title} 설명`} align="start">{step.description}</InfoTip>
@@ -103,7 +103,7 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
               </div>
             </div>
             {step.done ? (
-              <span className="pl-10 text-xs font-semibold text-zinc-500 sm:pl-0 sm:pr-1 dark:text-zinc-400">완료</span>
+              <span className="pl-10 text-xs font-semibold text-ink-mute sm:pl-0 sm:pr-1">완료</span>
             ) : (
               <Link
                 href={step.href}
@@ -134,7 +134,7 @@ export function FirstRunComplete() {
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border border-hairline bg-surface px-4 py-2 text-sm text-ink shadow-card dark:border-zinc-800"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 panel px-4 py-2 text-sm text-ink"
     >
       <p>
         <span className="font-semibold text-success">첫 사용 세 단계를 마쳤습니다.</span>{" "}

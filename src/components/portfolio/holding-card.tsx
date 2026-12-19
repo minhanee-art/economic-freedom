@@ -278,7 +278,7 @@ export function HoldingCard({
   }
 
   return (
-    <div className="flex overflow-hidden border border-hairline bg-white shadow-card transition-shadow hover:shadow-float dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="flex overflow-hidden panel transition-shadow hover:shadow-float">
 
       <div className="flex-1 space-y-3 px-4 py-3">
         {/* 상단: 종목명 + 코드 */}
@@ -304,23 +304,23 @@ export function HoldingCard({
             <p className="mt-2 break-keep text-base font-semibold leading-6 text-zinc-950 dark:text-white">
               {displayName}
             </p>
-            <p className="mt-1 text-xs font-semibold leading-4 text-zinc-500 dark:text-zinc-400">
+            <p className="mt-1 text-xs font-semibold leading-4 text-ink-mute">
               원문: {h.name}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-              <span className="flex items-center gap-1.5 text-xs font-bold text-zinc-500 dark:text-zinc-400"><span aria-hidden="true" className="dot-bg inline-block h-2 w-2" style={{"--dot-bg": getCategoryColor(h.category) } as CSSProperties} />테마</span>
+              <span className="flex items-center gap-1.5 text-xs font-bold text-ink-mute"><span aria-hidden="true" className="dot-bg inline-block h-2 w-2" style={{"--dot-bg": getCategoryColor(h.category) } as CSSProperties} />테마</span>
               <select
                 value={h.category}
                 onChange={(e) => saveCategory(e.target.value)}
                 disabled={!onHoldingDetailsChange || isSavingCategory}
-                className="h-8 border border-zinc-200 bg-white px-2 text-xs font-semibold text-zinc-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="h-8 border border-line-strong bg-surface px-2 text-xs font-semibold text-zinc-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
                 aria-label={`${h.name} 테마 변경`}
               >
                 {CATEGORIES.map((category) => (
                   <option key={category} value={category}>{category}</option>
                 ))}
               </select>
-              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              <span className="text-xs font-semibold text-ink-mute">
                 {isSavingCategory ? "저장 중" : h.sub_category}
               </span>
             </div>
@@ -335,7 +335,7 @@ export function HoldingCard({
                       ? "환율 없음"
                       : formatKRW(h.current_value)}
                 </p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <p className="text-xs text-ink-mute tabular-nums">
                   {formatQuantity(fv.shares_dec)}주 × {formatUnitPrice(fv.current_price_original, fv.currency_code, currencies)}
                 </p>
                 <FxStatusNote status={fv.fx_status} asOf={fv.fx_as_of} isStale={fv.fx_is_stale} />
@@ -343,7 +343,7 @@ export function HoldingCard({
             ) : (
               <>
                 <p className="text-sm font-semibold tabular-nums">{formatKRW(h.current_value)}</p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                <p className="text-xs text-ink-mute tabular-nums">
                   {Number(h.shares).toLocaleString()}주 × {formatKRWFull(h.current_price)}
                 </p>
               </>
@@ -352,8 +352,8 @@ export function HoldingCard({
         </div>
 
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">평균단가</p>
+          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
+            <p className="text-xs font-bold text-ink-mute">평균단가</p>
             <p className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
               {fv
                 ? fv.avg_price_original === null
@@ -362,28 +362,28 @@ export function HoldingCard({
                 : avgPrice > 0 ? formatKRWFull(avgPrice) : "-"}
             </p>
           </div>
-          <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">수익률</p>
+          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
+            <p className="text-xs font-bold text-ink-mute">수익률</p>
             <p className={`mt-0.5 text-xs font-semibold tabular-nums ${
               !hasPnL
-                ? "text-zinc-500 dark:text-zinc-400"
+                ? "text-ink-mute"
                 : pnlTextClass(h.profit_loss_pct)
             }`}>
               {profitLossPctLabel}
             </p>
           </div>
-          <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">평가손익</p>
+          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
+            <p className="text-xs font-bold text-ink-mute">평가손익</p>
             <p className={`mt-0.5 text-xs font-semibold tabular-nums ${
               !hasPnL
-                ? "text-zinc-500 dark:text-zinc-400"
+                ? "text-ink-mute"
                 : pnlTextClass(h.profit_loss)
             }`}>
               {fxMissing ? "환율 없음" : hasPnL ? formatPnlKRW(h.profit_loss) : "-"}
             </p>
           </div>
-          <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-zinc-500 dark:text-zinc-400">현재가</p>
+          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
+            <p className="text-xs font-bold text-ink-mute">현재가</p>
             <p className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
               {fv
                 ? showOriginal || fxMissing
@@ -394,8 +394,8 @@ export function HoldingCard({
           </div>
         </div>
         {fv && hasPnL && !fxMissing && (
-          <div className="border border-zinc-100 bg-zinc-50 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-950/50">
-            <p className="mb-0.5 text-xs font-bold text-zinc-500 dark:text-zinc-400">손익 나누어 보기 (원)</p>
+          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
+            <p className="mb-0.5 text-xs font-bold text-ink-mute">손익 나누어 보기 (원)</p>
             <PnlSplit parts={{ price: fv.price_pnl_krw, fx: fv.fx_pnl_krw, feeOther: fv.fee_other_krw }} />
             {showOriginal && (
               <p className="mt-0.5 text-xs text-ink-mute tabular-nums">
@@ -406,9 +406,9 @@ export function HoldingCard({
         )}
 
         {/* 목표 비중 vs 현재 보유 비중 */}
-        <div className="border border-zinc-100 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
+        <div className="border border-hairline bg-zinc-50 p-3 dark:bg-zinc-950/50">
           <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">내 목표 비중</span>
+            <span className="text-xs font-semibold text-ink-mute">내 목표 비중</span>
             <div className="flex items-center gap-2">
               <input
                 type="number"
@@ -439,15 +439,15 @@ export function HoldingCard({
                 }}
                 disabled={!onTargetPctChange || isSavingTargetPct}
                 aria-label={`${h.name} 목표 비중`}
-                className="h-8 w-20 border border-zinc-200 bg-white px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
               />
-              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">%</span>
+              <span className="text-xs font-semibold text-ink-mute">%</span>
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={saveTargetPct}
                 disabled={!onTargetPctChange || !hasTargetChange || isSavingTargetPct}
-                className="h-8 border border-indigo-100 bg-indigo-50 px-2.5 text-xs font-bold text-indigo-600 transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                className="h-8 border border-indigo-100 bg-indigo-50 px-2.5 text-xs font-bold text-brand-ink transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
               >
                 {isSavingTargetPct ? "저장중" : "저장"}
               </button>
@@ -458,8 +458,8 @@ export function HoldingCard({
           </div>
 
           <div className="mb-2 mt-3 flex items-center justify-between gap-3 text-xs font-semibold">
-            <span className="text-indigo-600 dark:text-indigo-300">현재 보유 비중</span>
-            <span className="tabular-nums text-indigo-600 dark:text-indigo-300">{h.actual_pct.toFixed(1)}%</span>
+            <span className="text-brand-ink">현재 보유 비중</span>
+            <span className="tabular-nums text-brand-ink">{h.actual_pct.toFixed(1)}%</span>
           </div>
           <div className="h-2 overflow-hidden bg-indigo-100 dark:bg-indigo-950">
             <div className="bar-w h-full bg-indigo-500 dark:bg-indigo-400" style={{"--bar-w": `${actualPct}%` } as CSSProperties} />
@@ -491,7 +491,7 @@ export function HoldingCard({
         </div>
 
         {fv && foreignWritesEnabled && fvMinorUnit !== null ? (
-          <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800" data-testid="foreign-trade-actions">
+          <div className="border-t border-hairline pt-3" data-testid="foreign-trade-actions">
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -513,7 +513,7 @@ export function HoldingCard({
                   setForeignTradeAction(foreignTradeAction === "sell" ? null : "sell");
                 }}
                 disabled={!fvHasShares || foreignTradeSaving}
-                className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                className="h-9 border border-line-strong bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
               >
                 매도 기록
               </button>
@@ -549,11 +549,11 @@ export function HoldingCard({
             </p>
           </div>
         ) : fv ? (
-          <p className="border-t border-zinc-100 pt-3 text-xs text-ink-mute dark:border-zinc-800" data-testid="foreign-trade-note">
+          <p className="border-t border-hairline pt-3 text-xs text-ink-mute" data-testid="foreign-trade-note">
             해외 종목의 매수는 <Link href="/dashboard/history" className="font-semibold text-brand underline">매수 기록</Link> 화면에서 원본 통화·환율과 함께 기록합니다.
           </p>
         ) : (
-        <div className="border-t border-zinc-100 pt-3 dark:border-zinc-800">
+        <div className="border-t border-hairline pt-3">
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -566,7 +566,7 @@ export function HoldingCard({
               type="button"
               onClick={() => setTradeAction(tradeAction === "sell" ? null : "sell")}
               disabled={h.shares <= 0}
-              className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+              className="h-9 border border-line-strong bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
             >
               매도 기록
             </button>
@@ -581,7 +581,7 @@ export function HoldingCard({
                   setDetailsStatus("");
                   setShowDetailsEditor((value) => !value);
                 }}
-                className="h-9 border border-zinc-200 bg-zinc-50 px-3 text-xs font-bold text-zinc-600 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                className="h-9 border border-line-strong bg-zinc-50 px-3 text-xs font-bold text-zinc-600 transition-colors hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
               >
                 종목 정보 정정
               </button>
@@ -605,7 +605,7 @@ export function HoldingCard({
                     onChange={(e) => setCodeDraft(e.target.value)}
                     placeholder="예: 360750"
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-white px-2 text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
                   />
                 </label>
                 <label className="col-span-2 block lg:col-span-1">
@@ -616,7 +616,7 @@ export function HoldingCard({
                     onChange={(e) => setNameDraft(e.target.value)}
                     placeholder="예: TIGER 미국나스닥100"
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-white px-2 text-sm font-bold focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-sm font-bold focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
                   />
                 </label>
                 <label className="block">
@@ -632,7 +632,7 @@ export function HoldingCard({
                     }}
                     onChange={(e) => setSharesDraft(e.target.value)}
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
                   />
                 </label>
                 <label className="block">
@@ -648,7 +648,7 @@ export function HoldingCard({
                     }}
                     onChange={(e) => setAvgPriceDraft(e.target.value)}
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:bg-zinc-900 dark:text-zinc-100"
+                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
                   />
                 </label>
                 <button
@@ -667,7 +667,7 @@ export function HoldingCard({
           )}
 
           {tradeAction && (
-            <div className="mt-3 border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
+            <div className="mt-3 border border-hairline bg-zinc-50 p-3 dark:bg-zinc-950/50">
               <p className="mb-2 text-xs font-bold text-zinc-600 dark:text-zinc-300">
                 {tradeAction === "buy" ? "매수" : "매도"} 수량과 단가 입력
               </p>
@@ -682,7 +682,7 @@ export function HoldingCard({
                   onChange={(e) => setTradeQuantity(e.target.value)}
                   disabled={isTrading}
                   aria-label={`${h.name} 거래 수량`}
-                  className="h-9 border border-zinc-200 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  className="h-9 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
                 />
                 <input
                   type="number"
@@ -693,7 +693,7 @@ export function HoldingCard({
                   onChange={(e) => setTradePrice(e.target.value)}
                   disabled={isTrading}
                   aria-label={`${h.name} 거래 단가`}
-                  className="h-9 border border-zinc-200 bg-white px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  className="h-9 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
                 />
                 <button
                   type="button"
@@ -704,7 +704,7 @@ export function HoldingCard({
                   {isTrading ? "저장 중" : `${tradeAction === "buy" ? "매수" : "매도"} 기록 저장`}
                 </button>
               </div>
-              <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+              <p className="mt-2 text-xs text-ink-mute tabular-nums">
                 입력 합계: {enteredQuantity}주 × {formatKRWFull(Math.round(Number(tradePrice) || 0))} = {formatKRWFull(enteredTradeAmount)}
               </p>
 
@@ -733,7 +733,7 @@ export function HoldingCard({
                       <button
                         type="button"
                         onClick={() => setTradeQuantity(String(targetBuyQuantity))}
-                        className="mt-2 border border-hairline bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
+                        className="mt-2 border border-line-strong bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
                       >
                         계산 {targetBuyQuantity.toLocaleString()}주 적용
                       </button>
@@ -759,7 +759,7 @@ export function HoldingCard({
                     <button
                       type="button"
                       onClick={() => setTradeQuantity(String(targetSellQuantity))}
-                      className="mt-2 border border-hairline bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
+                      className="mt-2 border border-line-strong bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
                     >
                       계산 {targetSellQuantity.toLocaleString()}주 적용
                     </button>
@@ -794,7 +794,7 @@ function Badge({
       className={cn(
         "inline-flex items-center border px-2 py-0.5 text-xs font-medium tabular-nums",
         variant === "default" && "border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400",
-        variant === "indigo" && "border-indigo-100 bg-indigo-50 text-indigo-600 dark:border-indigo-500/20 dark:bg-indigo-900/30 dark:text-indigo-300",
+        variant === "indigo" && "border-indigo-100 bg-indigo-50 text-brand-ink dark:border-indigo-500/20 dark:bg-indigo-900/30",
         variant === "gain" && "border-hairline bg-gain-soft text-gain",
         variant === "loss" && "border-hairline bg-loss-soft text-loss",
         variant === "amber" && "border-caution/30 bg-caution-soft text-caution"

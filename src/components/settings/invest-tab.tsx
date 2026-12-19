@@ -235,7 +235,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                 aria-invalid={budgetError ? true : undefined}
                 aria-describedby={budgetError ? "settings-monthly-budget-help settings-monthly-budget-error" : "settings-monthly-budget-help"}
                 placeholder="예: 500,000…"
-                className="w-full h-11 border border-line-strong bg-white pl-3 pr-9 text-sm text-right tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus:border-brand dark:bg-zinc-800"
+                className="w-full h-11 border border-line-strong bg-surface pl-3 pr-9 text-sm text-right tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus:border-brand"
               />
               <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-mute">원</span>
             </div>
@@ -266,7 +266,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
             종목 관리 ({holdings.length})
           </h2>
           <div className="flex items-center gap-2">
-            <div className="flex items-center panel dark:border-zinc-700 overflow-hidden text-xs">
+            <div className="flex items-center panel overflow-hidden text-xs">
               {(
                 [
                   { value: "none", label: "전체" },
@@ -283,7 +283,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                     "px-3 py-1.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand",
                     holdingGroupBy === opt.value
                       ? "bg-brand text-white"
-                      : "text-ink-mute hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      : "text-ink-mute hover:bg-canvas-soft"
                   )}
                 >
                   {opt.label}
@@ -294,7 +294,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
               type="button"
               aria-expanded={showAdd}
               onClick={() => setShowAdd(!showAdd)}
-              className="panel dark:border-zinc-700 px-3 py-1.5 text-xs font-semibold text-brand-ink hover:bg-indigo-50 dark:hover:bg-zinc-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="panel px-3 py-1.5 text-xs font-semibold text-brand-ink hover:bg-brand-tint transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
               {showAdd ? "닫기" : "+ 새 종목"}
             </button>
@@ -303,7 +303,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
 
         {/* 새 종목 추가 폼 */}
         {showAdd && (
-          <div className="border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-900/10 p-5 space-y-3 shadow-card">
+          <div className="border border-brand-ink/30 bg-brand-tint p-5 space-y-3 shadow-card">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="settings-field-3" className="block text-xs text-ink-mute mb-1">종목코드</label>
@@ -315,7 +315,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   value={newCode}
                   onChange={(e) => setNewCode(e.target.value)}
                   placeholder="예: 069500…"
-                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-surface transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-brand-ink"
                 />
               </div>
               <div>
@@ -327,7 +327,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="예: KODEX 200…"
-                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-surface transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-brand-ink"
                 />
               </div>
               <div>
@@ -336,7 +336,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   name="category"
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-surface transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-brand-ink"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -354,7 +354,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   value={newSubCategory}
                   onChange={(e) => setNewSubCategory(e.target.value)}
                   placeholder="예: 국장, 배당…"
-                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-surface transition-colors px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-brand-ink"
                 />
               </div>
               <div className="col-span-2">
@@ -369,7 +369,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   placeholder="0"
                   aria-invalid={newPriceError ? true : undefined}
                   aria-describedby={newPriceError ? "settings-field-7-error" : undefined}
-                  className="w-full h-9 border border-line-strong bg-white transition-colors px-3 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+                  className="w-full h-9 border border-line-strong bg-surface transition-colors px-3 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-brand-ink"
                 />
                 <IntegerFieldError id="settings-field-7-error" error={newPriceError} />
               </div>
@@ -398,7 +398,7 @@ export function InvestTab({ initialMonthlyBudget, holdings: initialHoldings, too
                   <span className="text-xs font-semibold text-ink-mute">
                     {group.label}
                   </span>
-                  <div className="flex-1 h-px bg-zinc-100 dark:bg-zinc-800" />
+                  <div className="flex-1 h-px bg-hairline" />
                   <span className="text-xs font-semibold text-ink-mute tabular-nums">
                     {group.totalPct.toFixed(1)}%
                   </span>
@@ -453,7 +453,7 @@ function HoldingSettingCard({
               type="button"
               onClick={() => onDelete(h.id)}
               aria-label={`${h.name} 종목 삭제`}
-              className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+              className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink transition-colors hover:text-danger"
             >
               <svg aria-hidden="true"
                 className="w-4 h-4"
@@ -480,7 +480,7 @@ function HoldingSettingCard({
                 <p className="block text-xs text-ink-mute mb-0.5">현재가 ({foreignCurrency(h)})</p>
                 <p
                   data-testid={`holding-${h.id}-foreign-price`}
-                  className="flex h-8 items-center justify-end border border-hairline bg-canvas-soft px-2 text-sm tabular-nums text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                  className="flex h-8 items-center justify-end border border-hairline bg-canvas-soft px-2 text-sm tabular-nums text-ink"
                 >
                   {h.current_price_dec ? formatUnitPrice(h.current_price_dec, foreignCurrency(h)!) : "알 수 없음"}
                 </p>
@@ -505,7 +505,7 @@ function HoldingSettingCard({
                   }}
                   aria-invalid={priceError ? true : undefined}
                   aria-describedby={priceError ? `holding-${h.id}-price-error` : undefined}
-                  className="w-full h-8 border border-line-strong bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+                  className="w-full h-8 border border-line-strong bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-brand-ink focus:border-brand-ink"
                 />
                 <IntegerFieldError id={`holding-${h.id}-price-error`} error={priceError} />
               </>
@@ -533,7 +533,7 @@ function HoldingSettingCard({
               }}
               aria-invalid={targetError ? true : undefined}
               aria-describedby={targetError ? `holding-${h.id}-target-error` : undefined}
-              className="w-full h-8 border border-line-strong bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+              className="w-full h-8 border border-line-strong bg-canvas-soft px-2 text-sm text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-brand-ink focus:border-brand-ink"
             />
             <IntegerFieldError id={`holding-${h.id}-target-error`} error={targetError} />
           </div>

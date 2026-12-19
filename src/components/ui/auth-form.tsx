@@ -16,8 +16,8 @@ interface AuthFormProps {
 }
 
 const inputClass =
-  "h-12 w-full border border-line-strong bg-white px-3.5 text-base text-ink placeholder:text-zinc-500 transition-colors focus:border-indigo-500 focus:outline-2 focus:outline-offset-0 focus:outline-indigo-500 aria-invalid:border-danger dark:bg-zinc-950 dark:text-white dark:placeholder:text-zinc-400";
-const labelClass = "block text-sm font-semibold text-ink dark:text-zinc-200";
+  "h-12 w-full border border-line-strong bg-surface px-3.5 text-base text-ink placeholder:text-ink-mute transition-colors focus:border-brand-ink focus:outline-2 focus:outline-offset-0 focus:outline-brand-ink aria-invalid:border-danger";
+const labelClass = "block text-sm font-semibold text-ink";
 
 function PasswordField({
   id,
@@ -66,7 +66,7 @@ function PasswordField({
           aria-pressed={visible}
           aria-controls={id}
           aria-label={`${label} ${visible ? "숨기기" : "표시"}`}
-          className="absolute inset-y-0 right-0 flex min-w-14 items-center justify-center px-3 text-sm font-semibold text-zinc-600 hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-white"
+          className="absolute inset-y-0 right-0 flex min-w-14 items-center justify-center px-3 text-sm font-semibold text-ink-mute hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-ink"
         >
           {visible ? "숨기기" : "표시"}
         </button>
@@ -77,7 +77,7 @@ function PasswordField({
           className={
             hint.tone === "error"
               ? "text-sm font-medium text-danger"
-              : "text-sm text-zinc-600 dark:text-zinc-400"
+              : "text-sm text-ink-mute"
           }
         >
           {hint.text}
@@ -163,7 +163,7 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
 
   return (
     <AuthShell>
-      <h1 className="text-2xl font-bold tracking-tight text-dark-header dark:text-white">{isLogin ? "로그인" : "회원가입"}</h1>
+      <h1 className="text-2xl font-bold tracking-tight text-ink">{isLogin ? "로그인" : "회원가입"}</h1>
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5">
         <div className="space-y-1.5">
@@ -217,9 +217,9 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
               type="checkbox"
               checked={rememberEmail}
               onChange={(e) => setRememberEmail(e.target.checked)}
-              className="h-5 w-5 accent-indigo-500"
+              className="h-5 w-5 accent-brand"
             />
-            <span className="text-base text-ink dark:text-zinc-300">아이디 저장</span>
+            <span className="text-base text-ink">아이디 저장</span>
           </label>
         )}
 
@@ -239,7 +239,7 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
         )}
 
         {!isLogin && (
-          <p className="text-sm leading-6 text-zinc-600 break-keep dark:text-zinc-400">
+          <p className="text-sm leading-6 text-ink-mute break-keep">
             가입하면{" "}
             <Link href="/privacy" className="font-semibold text-brand-ink underline underline-offset-4">
               개인정보처리방침
@@ -251,21 +251,21 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
         <button
           type="submit"
           disabled={loading}
-          className="h-12 w-full bg-indigo-500 text-base font-bold text-white transition-colors hover:bg-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:bg-indigo-400"
+          className="h-12 w-full bg-brand text-base font-bold text-white transition-colors hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:cursor-not-allowed disabled:bg-brand-soft"
         >
           {loading ? (isLogin ? "로그인 중..." : "가입 중...") : isLogin ? "로그인" : "회원가입"}
         </button>
       </form>
 
-      <div className="my-6 flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
-        <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-700" />
+      <div className="my-6 flex items-center gap-3 text-sm text-ink-mute">
+        <span className="h-px flex-1 bg-hairline" />
         또는
-        <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-700" />
+        <span className="h-px flex-1 bg-hairline" />
       </div>
 
       <a
         href="/api/auth/google"
-        className="flex h-12 w-full items-center justify-center gap-3 border border-line-strong bg-white text-base font-semibold text-ink transition-colors hover:bg-zinc-50 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
+        className="flex h-12 w-full items-center justify-center gap-3 border border-line-strong bg-surface text-base font-semibold text-ink transition-colors hover:bg-canvas-soft"
       >
         <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
@@ -276,11 +276,11 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
         Google로 {isLogin ? "로그인" : "회원가입"}
       </a>
 
-      <p className="mt-6 text-center text-base text-zinc-600 dark:text-zinc-400">
+      <p className="mt-6 text-center text-base text-ink-mute">
         {isLogin ? "계정이 없으신가요?" : "이미 계정이 있으신가요?"}{" "}
         <Link
           href={isLogin ? "/signup" : "/login"}
-          className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline underline-offset-4 hover:text-indigo-700"
+          className="inline-flex min-h-11 items-center font-semibold text-brand-ink underline underline-offset-4 hover:text-ink"
         >
           {isLogin ? "회원가입" : "로그인"}
         </Link>
@@ -291,7 +291,7 @@ export function AuthForm({ mode, initialError }: AuthFormProps) {
 
 function AuthShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-1 flex-col bg-background dark:bg-zinc-950">
+    <div className="flex min-h-dvh flex-1 flex-col bg-background">
       <header className="bg-dark-header text-white">
         <div className="mx-auto flex h-16 max-w-280 items-center px-4 sm:px-6">
           <Link href="/" className="inline-flex min-h-11 items-center text-lg font-bold tracking-tight">

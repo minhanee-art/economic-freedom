@@ -200,7 +200,7 @@ export function InfoTip({
           if (e.currentTarget.matches(":focus-visible")) setMode((m) => m ?? "focus");
         }}
         onBlur={() => setMode((m) => (m === "focus" ? null : m))}
-        className="-m-3.5 inline-flex size-11 min-h-11 min-w-11 shrink-0 items-center justify-center text-ink-mute transition-colors hover:text-brand focus-visible:text-brand focus-visible:outline-2 focus-visible:-outline-offset-12 focus-visible:outline-brand aria-expanded:text-brand"
+        className="-m-3.5 inline-flex size-11 min-h-11 min-w-11 shrink-0 items-center justify-center text-ink-mute transition-colors hover:text-brand-ink focus-visible:text-brand-ink focus-visible:outline-2 focus-visible:-outline-offset-12 focus-visible:outline-brand-ink aria-expanded:text-brand-ink"
       >
         <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5">
           <circle cx="8" cy="8" r="6.75" />

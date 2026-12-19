@@ -438,7 +438,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
               placeholder="0"
               aria-invalid={amountError ? true : undefined}
               aria-describedby={amountError ? "dividend-form-2-error" : undefined}
-              className="w-full h-10 border border-line-strong bg-white px-3 text-sm text-right tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800"
+              className="field text-right tabular-nums"
             />
             <IntegerFieldError id="dividend-form-2-error" error={amountError} />
           </div>
@@ -541,7 +541,7 @@ export function DividendClient({ holdings, initialDividends, foreignWritesEnable
                   type="button"
                   onClick={() => handleDelete(d.id)}
                   aria-label={`${d.date} ${d.holding_name ?? ""} 배당 기록 삭제`}
-                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink-mute transition-colors hover:text-danger"
                 >
                   <svg
                     aria-hidden="true"
@@ -639,8 +639,8 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
   };
 
   return (
-    <section className="panel panel-pad space-y-3 transition-shadow hover:shadow-float">
-      <h2 className="text-base font-bold tracking-tight text-ink">
+    <section className="panel transition-shadow hover:shadow-float">
+      <h2 className="panel-title px-4 pt-4 pb-3 sm:px-5 sm:pt-5">
         분배금 자동조회
         <InfoTip label="분배금 자동조회 설명" align="start">
           종목별 주당분배금 이력에 기록한 보유 수량을 곱해 배당으로 저장합니다. 같은 날짜는 갱신되며, 실제 입금액과 다를 수 있는 참고용 값입니다.
@@ -648,16 +648,16 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
       </h2>
 
       {holdings.length === 0 ? (
-        <p className="text-xs text-ink-mute text-center py-2">보유 종목이 없습니다.</p>
+        <p className="px-4 pb-4 text-xs text-ink-mute text-center sm:px-5">보유 종목이 없습니다.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="list-rows border-t border-hairline">
           {holdings.map((h) => {
             const status = statusMap.get(h.id) ?? "idle";
             const msg = messageMap.get(h.id) ?? "";
             return (
               <li
                 key={h.id}
-                className="flex items-center gap-3 border border-hairline bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2"
+                className="flex items-center gap-3 px-4 py-3 sm:px-5"
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{h.name}</p>
@@ -669,7 +669,7 @@ function DividendAutoFetch({ holdings, onDone }: AutoFetchProps) {
                 <button
                   onClick={() => handleFetch(h)}
                   disabled={status === "loading"}
-                  className="btn btn-secondary shrink-0"
+                  className="btn btn-secondary btn-compact shrink-0"
                 >
                   {status === "loading" ? "조회 중..." : "가져오기"}
                 </button>

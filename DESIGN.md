@@ -63,6 +63,12 @@ typography:
     fontWeight: 700
     lineHeight: 1.3
     letterSpacing: -0.02em
+  title-page:
+    fontFamily: "Pretendard, system-ui, -apple-system, sans-serif"
+    fontSize: 20px
+    fontWeight: 700
+    lineHeight: 1.4
+    letterSpacing: -0.02em
   title-md:
     fontFamily: "Pretendard, system-ui, -apple-system, sans-serif"
     fontSize: 18px
@@ -266,6 +272,7 @@ components:
 
 - 글꼴은 **Pretendard 하나**. 제목·라벨·본문·숫자를 모두 Pretendard로 쓴다. 종목코드·날짜도 고정폭 글꼴 대신 Pretendard + `tabular-nums`.
 - 굵기 규칙: 본문 400, 라벨 500, 소제목·숫자 600, 화면 제목 700. 800/900(`font-black`)은 새로 쓰지 않는다.
+- 글자 단계(큰 것부터): 숫자 강조 `number-lg` 28px · 제목 `title-lg` 24px · 화면 제목 `title-page` 20px(`page-title`, 줄높이 28px) · `title-md` 18px · 패널 제목 16px(`panel-title`) · 본문·`title-sm`·`number-md` 14px · `body-sm`·라벨 12px. 화면 제목(h1)은 20px 단계만 쓴다.
 - 최소 글자 크기 12px. 10·11px 토큰(`text-2xs`·`text-3xs`)은 없앴다.
 - 입력칸(input·select·textarea) 글자는 16px(`input` 토큰). iOS 가 포커스 때 화면을 확대하지 않는 크기다. 대시보드는 `globals.css`의 `#main-content` 규칙이 개별 유틸리티보다 우선해 16px·높이 44px을 보장한다.
 - 홈 한 줄 상태의 핵심 숫자(남은 세액공제 한도, 은퇴 시점 예상 월 현금흐름)는 `number-lg` 28px(`text-number-lg`)로 화면에서 가장 큰 숫자다. 총 평가금액은 그 아래 위계(24px).

@@ -4,18 +4,44 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const require = createRequire(`${process.env.PLAYWRIGHT_DIR ?? "/tmp/pension-mobile-e2e-playwright"}/noop.js`);
 const { chromium } = require("playwright");
 const BASE = "http://127.0.0.1:3461";
+// 공개 화면 이름 → 경로. 이 화면들은 로그인 상태(state.json) 없이 연다.
+const PUBLIC = { home: "/", login: "/login", signup: "/signup", privacy: "/privacy", "guide-telegram": "/guide/telegram", "account-deletion": "/account-deletion" };
 const OUT = process.argv[2] ?? "before";
 const widths = (process.argv[3] ?? "320,390,768,1440").split(",").map(Number);
-const pages = (process.argv[4] ?? "dashboard,buy,pnl,dividend,retirement,settings,history,market,compare,children").split(",");
+let pages = (process.argv[4] ?? "dashboard,buy,pnl,dividend,retirement,settings,history,market,compare,children,child,home,login,signup,privacy,guide-telegram,account-deletion").split(",");
 const scheme = process.argv[5] ?? "light";
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
+
+// 자녀 목록 화면에서 첫 자녀 링크(/dashboard/children/<id>)를 찾아 상세 경로(/children/<id>)를 돌려준다. 자녀가 없으면 null.
+async function firstChildPath(b) {
+  const ctx = await b.newContext({ storageState: "state.json" });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/dashboard/children`, { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});
+  const links = page.locator('a[href^="/dashboard/children/"]');
+  await links.first().waitFor({ timeout: 5000 }).catch(() => {});
+  const href = (await links.count()) > 0 ? await links.first().getAttribute("href") : null;
+  await ctx.close();
+  return href ? href.replace("/dashboard", "") : null;
+}
+// 자녀 상세는 id 를 고정하지 않고 자녀 목록에서 따라간다. 자녀가 없으면 건너뛴다.
+const childPath = pages.includes("child") ? await firstChildPath(browser) : null;
+if (pages.includes("child") && !childPath) {
+  pages = pages.filter((p) => p !== "child");
+  console.log("자녀 상세: 자녀가 없어 건너뜀");
+}
 const report = [];
 for (const w of widths) {
   const ctx = await browser.newContext({ storageState: "state.json", viewport: { width: w, height: w < 768 ? 844 : 900 }, deviceScaleFactor: w < 768 ? 2 : 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: scheme });
-  const page = await ctx.newPage();
+  const dashPage = await ctx.newPage();
+  // 공개 화면은 로그인 상태 없는 별도 컨텍스트에서 연다
+  const pubCtx = await browser.newContext({ viewport: { width: w, height: w < 768 ? 844 : 900 }, deviceScaleFactor: w < 768 ? 2 : 1, hasTouch: w < 768, isMobile: w < 768, colorScheme: scheme });
+  const pubPage = await pubCtx.newPage();
   for (const p of pages) {
-    const url = p === "dashboard" ? `${BASE}/dashboard` : p === "login" ? `${BASE}/login` : `${BASE}/dashboard/${p}`;
+    const isPublic = Object.hasOwn(PUBLIC, p);
+    const page = isPublic ? pubPage : dashPage;
+    const url = p === "dashboard" ? `${BASE}/dashboard` : p === "child" ? `${BASE}/dashboard${childPath}` : isPublic ? `${BASE}${PUBLIC[p]}` : `${BASE}/dashboard/${p}`;
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 120000 });
     await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});
     if (scheme === "dark") await page.evaluate(() => document.documentElement.classList.add("dark"));
@@ -45,6 +71,7 @@ for (const w of widths) {
     report.push({ w, p, ...m });
     await page.screenshot({ path: `${OUT}/${p}-${w}.png`, fullPage: true });
   }
+  await pubCtx.close();
   await ctx.close();
 }
 await browser.close();

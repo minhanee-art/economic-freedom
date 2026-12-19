@@ -366,18 +366,18 @@ export function CompareClient({ holdings }: Props) {
             공개 시세를 나란히 놓고 보는 참고 정보이며 투자 권유가 아닙니다. 주문은 실행되지 않습니다.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {selected.length > 0 && (
             <button
               onClick={resetCompare}
-              className="border border-line-strong bg-surface px-4 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-canvas-soft"
+              className="btn btn-secondary btn-compact"
             >
               비교 초기화
             </button>
           )}
           <button
             onClick={() => setShowSearch(!showSearch)}
-            className="panel px-4 py-1.5 text-xs font-medium text-brand-ink transition-colors hover:shadow-float hover:border-indigo-200 dark:border-zinc-700"
+            className="btn btn-secondary btn-compact"
           >
             {showSearch ? "검색 닫기" : "종목 검색"}
           </button>
@@ -437,7 +437,7 @@ export function CompareClient({ holdings }: Props) {
               value={searchQuery}
               onChange={(e) => handleSearch(e.target.value)}
               placeholder="ETF 이름 또는 종목코드 검색"
-              className="w-full h-11 border border-line-strong bg-canvas-soft pl-10 pr-4 text-sm text-ink placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-400 dark:bg-zinc-800"
+              className="w-full h-11 border border-line-strong bg-canvas-soft pl-10 pr-4 text-sm text-ink placeholder:text-ink-mute focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-brand-ink"
             />
           </div>
 
@@ -446,12 +446,8 @@ export function CompareClient({ holdings }: Props) {
               <button
                 key={t}
                 onClick={() => handleTheme(t)}
-                className={cn(
-                  "inline-flex min-h-10 items-center px-3 text-xs font-medium whitespace-nowrap transition-colors",
-                  activeTheme === t
-                    ? "border border-brand bg-brand text-white"
-                    : "border border-line-strong bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800"
-                )}
+                aria-pressed={activeTheme === t}
+                className="chip whitespace-nowrap"
               >
                 {t}
               </button>
@@ -464,7 +460,7 @@ export function CompareClient({ holdings }: Props) {
               <select
                 value={sortBy}
                 onChange={(e) => handleSort(e.target.value)}
-                className="h-10 border border-line-strong bg-surface px-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                className="field w-auto text-sm"
               >
                 {SORT_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
@@ -476,7 +472,7 @@ export function CompareClient({ holdings }: Props) {
             </EmojiLine>
           </div>
 
-          <div tabIndex={0} role="region" aria-label="ETF 검색 결과" className="max-h-112 overflow-y-auto space-y-1">
+          <div tabIndex={0} role="region" aria-label="ETF 검색 결과" className="list-rows max-h-112 overflow-y-auto border-y border-hairline">
             {isSearching ? (
               <p className="py-4 text-center text-sm text-ink-mute">검색 중...</p>
             ) : searchResults.length === 0 ? (
@@ -490,7 +486,7 @@ export function CompareClient({ holdings }: Props) {
                     key={etf.code}
                     className={cn(
                       "w-full flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2.5 text-left transition-colors sm:flex-nowrap",
-                      isSel ? "bg-indigo-50 dark:bg-indigo-900/20 opacity-60" : "hover:bg-canvas-soft dark:hover:bg-zinc-800"
+                      isSel ? "bg-brand-tint opacity-60" : "hover:bg-canvas-soft"
                     )}
                   >
                     <button
@@ -502,13 +498,13 @@ export function CompareClient({ holdings }: Props) {
                       <div className="flex items-center gap-1.5">
                         <p className="text-sm font-medium truncate" title={etf.name}>{etf.name}</p>
                         {isMy && (
-                          <span className="shrink-0 px-2 py-0.5 text-xs font-medium bg-indigo-50 text-brand-ink dark:bg-indigo-900/30">
+                          <span className="shrink-0 px-2 py-0.5 text-xs font-medium bg-brand-tint text-brand-ink">
                             내 종목
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-ink-mute tabular-nums">
-                        <strong className="font-semibold text-zinc-700 dark:text-zinc-200">{etf.code}</strong> · {etf.category} · 거래량 {fmtVol(etf.volume)}주 · 거래대금 {etf.tradingValue > 0 ? formatKRW(etf.tradingValue) : "-"}
+                        <strong className="font-semibold text-ink">{etf.code}</strong> · {etf.category} · 거래량 {fmtVol(etf.volume)}주 · 거래대금 {etf.tradingValue > 0 ? formatKRW(etf.tradingValue) : "-"}
                       </p>
                     </button>
                     <div className="text-right shrink-0">
@@ -523,7 +519,7 @@ export function CompareClient({ holdings }: Props) {
                       disabled={isMy || addingCode === etf.code || Boolean(addingCode)}
                       aria-label={isMy ? `${etf.name} 이미 내 종목 목록에 있음` : `${etf.name} 종목을 내 종목 목록에 0주로 추가(주문 아님)`}
                       title="지금 선택한 계좌의 종목 목록에 0주로 추가합니다. 주문은 실행되지 않습니다."
-                      className="inline-flex min-h-11 basis-full shrink-0 items-center justify-center border border-indigo-100 sm:basis-auto bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                      className="btn btn-secondary btn-compact basis-full shrink-0 sm:basis-auto"
                     >
                       {isMy ? "내 종목에 있음" : addingCode === etf.code ? "추가 중" : "내 종목에 추가"}
                     </button>
@@ -539,18 +535,14 @@ export function CompareClient({ holdings }: Props) {
       {selected.length >= 2 && (
         <>
           {/* 기간 선택 */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-ink-mute font-medium">수익률 기간:</span>
             {PERIOD_OPTIONS.map((p) => (
               <button
                 key={p.value}
                 onClick={() => setPeriod(p.value)}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-medium transition-colors",
-                  period === p.value
-                    ? "border border-brand bg-brand text-white"
-                    : "border border-line-strong bg-white text-ink-mute hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800"
-                )}
+                aria-pressed={period === p.value}
+                className="chip"
               >
                 {p.label}
               </button>
@@ -640,13 +632,13 @@ export function CompareClient({ holdings }: Props) {
               {selected.map((s, i) => {
                 const components = s.detail?.components ?? [];
                 return (
-                  <div key={s.code} className="border border-hairline bg-canvas-soft p-3 dark:bg-zinc-950/40">
+                  <div key={s.code} className="border-t border-hairline pt-3">
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="series-fg text-sm font-bold tabular-nums" style={{"--series-fg": SERIES_COLORS[i] } as CSSProperties}>{s.code}</p>
-                        <p className="text-xs font-semibold text-zinc-600 dark:text-zinc-300 truncate">{s.name}</p>
+                        <p className="text-xs font-semibold text-ink-mute truncate">{s.name}</p>
                       </div>
-                      <span className="shrink-0 bg-surface px-2 py-1 text-xs font-bold text-zinc-600 shadow-sm dark:text-zinc-300">
+                      <span className="shrink-0 bg-canvas-soft px-2 py-1 text-xs font-bold text-ink-mute">
                         표시합계 {(s.detail?.componentTotalWeight ?? 0).toFixed(2)}%
                       </span>
                     </div>
@@ -655,15 +647,15 @@ export function CompareClient({ holdings }: Props) {
                         {components.slice(0, 10).map((component) => (
                           <div key={`${s.code}-${component.code || component.name}`} className="space-y-1">
                             <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="min-w-0 truncate text-zinc-700 dark:text-zinc-300">
-                                <strong className="font-bold text-zinc-950 dark:text-white">{component.code || "코드없음"}</strong>
+                              <span className="min-w-0 truncate text-ink-mute">
+                                <strong className="font-bold text-ink">{component.code || "코드없음"}</strong>
                                 <span className="ml-1">{component.name}</span>
                               </span>
                               <span className="shrink-0 font-bold tabular-nums text-ink">
                                 {component.weight.toFixed(2)}%
                               </span>
                             </div>
-                            <div className="h-1.5 overflow-hidden bg-zinc-200 dark:bg-zinc-800">
+                            <div className="h-1.5 overflow-hidden bg-hairline">
                               <div
                                 className="bar-w dot-bg h-full"
                                 style={{ "--bar-w": `${Math.min(component.weight * 5, 100)}%`, "--dot-bg": SERIES_COLORS[i] } as CSSProperties}
@@ -862,9 +854,9 @@ function ChartLegend({ items }: { items: CompareItem[] }) {
   return (
     <div className="mt-2 flex flex-wrap gap-2 border-t border-hairline pt-3">
       {items.map((item, i) => (
-        <div key={item.code} className="flex min-w-0 items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+        <div key={item.code} className="flex min-w-0 items-center gap-1.5 text-xs text-ink-mute">
           <span className="dot-bg h-2.5 w-2.5 shrink-0" style={{ "--dot-bg": SERIES_COLORS[i] } as CSSProperties} />
-          <strong className="shrink-0 font-bold tabular-nums text-zinc-950 dark:text-white">{item.code}</strong>
+          <strong className="shrink-0 font-bold tabular-nums text-ink">{item.code}</strong>
           <span className="max-w-60 whitespace-normal break-keep leading-snug">{item.name}</span>
         </div>
       ))}

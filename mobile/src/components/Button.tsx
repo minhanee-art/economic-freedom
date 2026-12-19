@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, type PressableProps, type StyleProp, type ViewSt
 import { Text } from "@/components/AppText";
 import { colors, radius, spacing, touchTarget } from "@/styles/theme";
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "link" | "dangerLink";
+export type ButtonVariant = "primary" | "secondary" | "danger" | "dangerOutline" | "link" | "dangerLink";
 
 type ButtonProps = Omit<PressableProps, "style" | "children"> & {
   label: string;
@@ -19,7 +19,7 @@ type ButtonProps = Omit<PressableProps, "style" | "children"> & {
 /**
  * 공통 버튼. 눌림 피드백: 안드로이드는 물결(ripple), iOS·웹은 눌린 동안 배경을 바꾼다.
  * 높이는 터치 대상 최소 44 이상. 텍스트 버튼(link·dangerLink)도 같은 최소 크기를 갖는다.
- * 빨강(danger·dangerLink)은 계정 삭제와 확인 단계에만 쓴다. 목록의 기록 삭제는 secondary(잉크 글자 + 테두리).
+ * 빨강(danger·dangerOutline·dangerLink)은 계정 삭제와 확인 단계에만 쓴다. dangerOutline 은 누를 수 있어 보이는 위험 테두리형(테두리 danger 6.1:1). 목록의 기록 삭제는 secondary(잉크 글자 + 테두리).
  */
 export function Button({ label, variant = "primary", busy = false, busyLabel, compact, disabled, style, ...rest }: ButtonProps) {
   const inactive = busy || !!disabled;
@@ -88,6 +88,11 @@ const VARIANTS: Record<ButtonVariant, { box: ViewStyle; pressed: ViewStyle; text
     box: { backgroundColor: colors.danger },
     pressed: { opacity: 0.85 },
     text: { color: colors.onPrimary },
+  },
+  dangerOutline: {
+    box: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.danger },
+    pressed: { backgroundColor: colors.dangerSoft },
+    text: { color: colors.danger },
   },
   link: {
     box: { backgroundColor: "transparent", paddingHorizontal: spacing.sm },

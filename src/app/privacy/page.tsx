@@ -110,7 +110,7 @@ function SectionBody({ body }: { body: (string | Item)[] }) {
         {group.map((item) => (
           <div key={item.label}>
             <dt className={doc.strong}>{item.label}</dt>
-            <dd className="mt-1 text-base leading-7 text-ink break-keep dark:text-zinc-300">{item.text}</dd>
+            <dd className="mt-1 text-base leading-7 text-ink break-keep">{item.text}</dd>
           </div>
         ))}
       </dl>

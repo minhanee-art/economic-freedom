@@ -20,7 +20,7 @@ export function SiteHeader({ showAuth = true }: { showAuth?: boolean }) {
             </Link>
             <Link
               href="/signup"
-              className="inline-flex h-11 items-center bg-white px-4 text-sm font-bold text-dark-header transition-colors hover:bg-indigo-50"
+              className="inline-flex h-11 items-center bg-white px-4 text-sm font-bold text-brand-dark transition-colors hover:bg-brand-tint"
             >
               회원가입
             </Link>
@@ -35,17 +35,17 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-hairline bg-surface">
       <div className="mx-auto flex max-w-280 flex-col gap-4 px-4 py-8 text-sm sm:px-6 md:flex-row md:items-start md:justify-between">
-        <p className="max-w-prose leading-6 text-zinc-600 break-keep dark:text-zinc-400">
+        <p className="max-w-prose leading-6 text-ink-mute break-keep">
           가족연금계획은 사용자가 입력한 기록을 계산해 보여주는 도구이며 투자 자문이나 매매 권유를 하지 않습니다. 세금·수익 계산은 참고용입니다.
         </p>
         <nav aria-label="안내 문서" className="flex flex-wrap gap-x-5">
-          <Link href="/privacy" className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:underline dark:text-zinc-200">
+          <Link href="/privacy" className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:underline">
             개인정보처리방침
           </Link>
-          <Link href="/account-deletion" className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:underline dark:text-zinc-200">
+          <Link href="/account-deletion" className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:underline">
             계정 및 데이터 삭제
           </Link>
-          <Link href="/guide/telegram" className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:underline dark:text-zinc-200">
+          <Link href="/guide/telegram" className="inline-flex min-h-11 items-center font-semibold text-ink underline-offset-4 hover:underline">
             텔레그램 연결 방법
           </Link>
         </nav>
@@ -65,14 +65,14 @@ export function DocPage({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground dark:bg-zinc-950">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <SiteHeader showAuth={false} />
       <main className="flex-1 px-4 py-12 sm:px-6 sm:py-16">
         <article className="mx-auto max-w-prose">
-          <h1 className="text-3xl font-bold tracking-tight text-dark-header text-balance break-keep dark:text-white sm:text-4xl">
+          <h1 className="text-3xl font-bold tracking-tight text-ink text-balance break-keep sm:text-4xl">
             {title}
           </h1>
-          <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">{updated}</p>
+          <p className="mt-3 text-sm text-ink-mute">{updated}</p>
           {children}
         </article>
       </main>
@@ -83,11 +83,11 @@ export function DocPage({
 
 // 문서 본문용 클래스. 제목 위 여백 > 아래 여백, 16px 본문, 줄높이 1.75.
 export const doc = {
-  h2: "mt-12 text-xl font-bold text-dark-header text-balance break-keep dark:text-white",
-  h3: "mt-8 text-base font-bold text-dark-header break-keep dark:text-white",
-  p: "mt-4 text-base leading-7 text-ink break-keep dark:text-zinc-300",
-  ul: "mt-4 list-disc space-y-2 pl-5 text-base leading-7 text-ink marker:text-zinc-500 break-keep dark:text-zinc-300",
-  ol: "mt-4 list-decimal space-y-3 pl-5 text-base leading-7 text-ink marker:font-semibold marker:text-zinc-600 break-keep dark:text-zinc-300",
-  strong: "font-semibold text-dark-header dark:text-white",
-  link: "font-semibold text-brand-ink underline underline-offset-4 hover:text-indigo-700 dark:hover:text-indigo-200",
+  h2: "mt-12 text-xl font-bold text-ink text-balance break-keep",
+  h3: "mt-8 text-base font-bold text-ink break-keep",
+  p: "mt-4 text-base leading-7 text-ink break-keep",
+  ul: "mt-4 list-disc space-y-2 pl-5 text-base leading-7 text-ink marker:text-ink-mute break-keep",
+  ol: "mt-4 list-decimal space-y-3 pl-5 text-base leading-7 text-ink marker:font-semibold marker:text-ink-mute break-keep",
+  strong: "font-semibold text-ink",
+  link: "font-semibold text-brand-ink underline underline-offset-4 hover:text-ink",
 };

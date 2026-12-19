@@ -119,7 +119,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
   };
 
   const fieldClass =
-    "h-11 border border-line-strong bg-white transition-colors text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-zinc-800";
+    "h-11 border border-line-strong bg-surface transition-colors text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-brand-ink";
 
   return (
     <div className="space-y-5">
@@ -190,7 +190,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
         ) : (
           <ul className="space-y-1.5">
             {watchlist.map((w) => (
-              <li key={w.id} className="flex items-center gap-2 border border-hairline bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2">
+              <li key={w.id} className="flex items-center gap-2 border border-hairline bg-canvas-soft px-3 py-2">
                 <span className="text-xs font-semibold text-ink-mute w-7 shrink-0">
                   {w.market === "US" ? "US" : "KR"}
                 </span>
@@ -202,7 +202,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
                   type="button"
                   onClick={() => handleDeleteWatchlist(w.id)}
                   aria-label={`${w.name} 뉴스 요약 종목 삭제`}
-                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink transition-colors hover:text-danger"
                 >
                   <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" /></svg>
                 </button>
@@ -285,7 +285,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
         ) : (
           <ul className="space-y-1.5">
             {calendar.map((c) => (
-              <li key={c.id} className="flex items-center gap-2 border border-hairline bg-canvas-soft dark:bg-zinc-800/50 px-3 py-2">
+              <li key={c.id} className="flex items-center gap-2 border border-hairline bg-canvas-soft px-3 py-2">
                 <span className="text-xs tabular-nums text-ink-mute w-20 shrink-0">{c.date}</span>
                 <span className="text-xs text-ink-mute w-12 shrink-0">{typeLabel[c.type] ?? c.type}</span>
                 {/* 종목명 아래에 메모 — 폰 폭에서 한 줄에 다 넣으면 종목명이 한 글자로 줄어든다 */}
@@ -297,7 +297,7 @@ export function AlertsTab({ watchlist: initialWatchlist, dividendCalendar: initi
                   type="button"
                   onClick={() => handleDeleteCalendar(c.id)}
                   aria-label={`${c.date} ${c.stock} 일정 삭제`}
-                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink transition-colors hover:text-danger"
                 >
                   <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" /></svg>
                 </button>

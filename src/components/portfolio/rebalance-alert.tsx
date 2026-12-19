@@ -635,7 +635,7 @@ export function RebalanceAlert({
       <div className="flex flex-col gap-3 border-y border-hairline py-3 lg:flex-row lg:items-end">
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-ink-mute">
           보유종목 검색
-          <span className="field flex items-center gap-2 focus-within:border-brand-ink focus-within:shadow-[0_0_0_1px_var(--brand-ink)]">
+          <span className="field flex items-center gap-2 focus-within:border-brand-ink focus-within:ring-1 focus-within:ring-brand-ink">
             <svg aria-hidden="true" className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-4.35-4.35M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z" />
             </svg>

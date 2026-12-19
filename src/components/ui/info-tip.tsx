@@ -213,18 +213,18 @@ export function InfoTip({
           ref={bubbleRef}
           id={bubbleId}
           popover="manual"
-          className="fixed inset-auto z-60 m-0 block w-max overflow-visible border border-hairline bg-surface px-3 py-2 text-left text-xs font-normal leading-relaxed text-ink normal-case shadow-float transition duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none dark:border-zinc-700"
+          className="fixed inset-auto z-60 m-0 block w-max overflow-visible border border-hairline bg-surface px-3 py-2 text-left text-xs font-normal leading-relaxed text-ink normal-case shadow-float transition duration-150 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none"
         >
           <span
             ref={arrowTopRef}
             aria-hidden="true"
-            className="absolute -top-1.5 block size-2.5 rotate-45 border-l border-t border-hairline bg-surface dark:border-zinc-700"
+            className="absolute -top-1.5 block size-2.5 rotate-45 border-l border-t border-hairline bg-surface"
           />
           <span
             ref={arrowBottomRef}
             aria-hidden="true"
             hidden
-            className="absolute -bottom-1.5 block size-2.5 rotate-45 border-b border-r border-hairline bg-surface dark:border-zinc-700"
+            className="absolute -bottom-1.5 block size-2.5 rotate-45 border-b border-r border-hairline bg-surface"
           />
           <span className="relative block">{children}</span>
         </span>
@@ -242,7 +242,7 @@ const EMOJI_LINE_TONE = {
 } as const;
 
 // 호출부 className 이 글자 크기·색을 직접 주면 그쪽이 이기게, 겹치는 기본 클래스를 뺀다(cn 은 단순 결합이라 순서로 이기지 못한다).
-// 접두사 없는 클래스만 본다 — sm:·dark: 같은 변형 클래스는 Tailwind 순서상 이미 기본 클래스를 이긴다.
+// 접두사 없는 클래스만 본다 — sm:·hover: 같은 변형 클래스는 Tailwind 순서상 이미 기본 클래스를 이긴다.
 const SIZE_CLASS = /(^|\s)text-(xs|sm|base|lg|xl|[2-9]xl)(\/\S+)?(?=\s|$)/;
 const COLOR_CLASS = /(^|\s)text-(?!xs\b|sm\b|base\b|lg\b|xl\b|[2-9]xl\b|left\b|center\b|right\b|justify\b|start\b|end\b|wrap\b|nowrap\b|balance\b|pretty\b|ellipsis\b|clip\b)[a-z]/;
 function typeClasses(size: string, tone: string, className: string) {

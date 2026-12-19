@@ -76,18 +76,18 @@ test("EmojiLine: 이모지는 aria-hidden, 뜻은 글자가 전한다", () => {
 
 test("EmojiList·EmojiLine: 호출부 className 의 글자 크기·색·간격이 기본값을 이긴다", () => {
   render(
-    <mod.EmojiList className="mt-5 text-base leading-7 text-zinc-600 space-y-5 dark:text-zinc-400">
+    <mod.EmojiList className="mt-5 text-base leading-7 text-ink-mute space-y-5">
       <mod.EmojiLine emoji="🌴">은퇴</mod.EmojiLine>
     </mod.EmojiList>
   );
   const list = screen.getByRole("list");
   const cls = list.className.split(/\s+/);
   for (const gone of ["text-sm", "text-ink", "leading-relaxed", "space-y-2"]) assert.ok(!cls.includes(gone), gone);
-  for (const kept of ["text-base", "leading-7", "text-zinc-600", "space-y-5"]) assert.ok(cls.includes(kept), kept);
+  for (const kept of ["text-base", "leading-7", "text-ink-mute", "space-y-5"]) assert.ok(cls.includes(kept), kept);
 
   cleanup();
-  // 변형 클래스(dark:)만 주면 라이트 기본 색은 남는다
-  render(<mod.EmojiList className="dark:text-zinc-300"><mod.EmojiLine emoji="🌴">은퇴</mod.EmojiLine></mod.EmojiList>);
+  // 변형 클래스(hover:)만 주면 라이트 기본 색은 남는다
+  render(<mod.EmojiList className="hover:text-ink-mute"><mod.EmojiLine emoji="🌴">은퇴</mod.EmojiLine></mod.EmojiList>);
   assert.ok(screen.getByRole("list").className.split(/\s+/).includes("text-ink"));
 });
 

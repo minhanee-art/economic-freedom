@@ -449,7 +449,7 @@ components:
 ## Motion
 
 - 상태 변화(열림·선택·저장 완료)에만 150~250ms 전환. `transition-all` 대신 `transition-colors` 등 필요한 속성만.
-- `prefers-reduced-motion: reduce`면 전역에서 전환·애니메이션을 끄고, 차트 진입 애니메이션도 끈다.
+- `prefers-reduced-motion: reduce`면 전역에서 전환·장식 애니메이션을 끄고, 차트 진입 애니메이션도 끈다. 진행 표시(`animate-spin` 스피너, `animate-pulse` 스켈레톤)는 상태를 알리므로 계속 움직인다.
 
 ## Responsive Behavior
 

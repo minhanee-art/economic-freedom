@@ -366,7 +366,7 @@ export function CompareClient({ holdings }: Props) {
             공개 시세를 나란히 놓고 보는 참고 정보이며 투자 권유가 아닙니다. 주문은 실행되지 않습니다.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {selected.length > 0 && (
             <button
               onClick={resetCompare}
@@ -535,7 +535,7 @@ export function CompareClient({ holdings }: Props) {
       {selected.length >= 2 && (
         <>
           {/* 기간 선택 */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-ink-mute font-medium">수익률 기간:</span>
             {PERIOD_OPTIONS.map((p) => (
               <button

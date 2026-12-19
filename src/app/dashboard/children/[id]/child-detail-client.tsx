@@ -110,7 +110,7 @@ export function ChildDetailClient({ child, initialGifts, initialHoldings, curren
               "flex-1 h-9 text-sm font-medium transition-colors",
               tab === key
                 ? "bg-surface text-brand-ink shadow-sm"
-                : "text-ink-mute hover:text-ink"
+                : "text-ink hover:text-brand-ink"
             )}
           >
             {label}
@@ -443,7 +443,7 @@ function GiftsTab({
                         ? "bg-canvas-soft text-success"
                         : g.gift_type === "installment"
                         ? "bg-caution-soft text-caution"
-                        : "bg-hairline text-ink-mute"
+                        : "bg-hairline text-ink"
                     )}
                   >
                     {GIFT_TYPE_LABEL[g.gift_type] ?? g.gift_type}

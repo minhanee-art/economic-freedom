@@ -386,7 +386,7 @@ export function RetirementGoalSection({
               </thead>
               <tbody>
                 {pickRows(cashflow.rows).map((row) => (
-                  <tr key={row.age} className="border-b border-zinc-50 dark:border-zinc-800/60">
+                  <tr key={row.age} className="border-b border-hairline">
                     <th scope="row" className="py-2 pr-2 text-left font-normal whitespace-nowrap">{row.age}세</th>
                     <td className="px-2 py-2 text-right whitespace-nowrap"><TableAmount value={row.layers.public} /></td>
                     <td className="px-2 py-2 text-right whitespace-nowrap"><TableAmount value={row.layers.retirement} /></td>

@@ -20,7 +20,7 @@ export function SiteHeader({ showAuth = true }: { showAuth?: boolean }) {
             </Link>
             <Link
               href="/signup"
-              className="inline-flex h-11 items-center bg-white px-4 text-sm font-bold text-brand-dark transition-colors hover:bg-brand-tint"
+              className="inline-flex h-11 items-center bg-white px-4 text-sm font-bold text-brand-dark transition-colors hover:bg-white/90"
             >
               회원가입
             </Link>

@@ -16,7 +16,7 @@ const inlineLink = doc.link;
 /** 이모지 한 개 + 한 줄 목록 — 문서 본문 글자 크기(16px)에 맞춘다. */
 function Lines({ emoji, items }: { emoji: string; items: string[] }) {
   return (
-    <ul className="mt-4 space-y-2 text-base leading-7 text-ink break-keep dark:text-zinc-300">
+    <ul className="mt-4 space-y-2 text-base leading-7 text-ink break-keep">
       {items.map((item) => (
         <EmojiLine key={item} emoji={emoji}>
           {item}
@@ -76,7 +76,7 @@ const troubleshooting = [
 export function TelegramGuide({ botUsername }: { botUsername: string | null }) {
   return (
     <>
-      <ul className="mt-6 space-y-2 text-base leading-7 text-ink break-keep dark:text-zinc-300">
+      <ul className="mt-6 space-y-2 text-base leading-7 text-ink break-keep">
         <EmojiLine emoji="🤖">웹 설정에서 받은 연결 코드를 텔레그램 봇에 보내면, 그 채팅이 선택한 계좌에 연결됩니다.</EmojiLine>
         <EmojiLine emoji="💻">연결은 웹에서만 할 수 있고, 모바일 앱에는 이 기능이 없습니다.</EmojiLine>
       </ul>
@@ -101,10 +101,10 @@ export function TelegramGuide({ botUsername }: { botUsername: string | null }) {
             )}
           </li>
           <li>
-            <strong className={doc.strong}>웹에서 연결 코드 발급.</strong> 로그인한 뒤 설정 화면의 &lsquo;텔레그램 연결&rsquo; 카드에서 연결할 계좌 이름을 확인하고 &lsquo;연결 코드 발급&rsquo;을 누릅니다. 화면에 <code className="bg-zinc-100 px-1 font-mono text-sm dark:bg-zinc-800">/start 코드</code> 형태의 메시지가 나타납니다. 코드는 {LINK_CODE_TTL_MINUTES}분 동안, 한 번만 쓸 수 있습니다.
+            <strong className={doc.strong}>웹에서 연결 코드 발급.</strong> 로그인한 뒤 설정 화면의 &lsquo;텔레그램 연결&rsquo; 카드에서 연결할 계좌 이름을 확인하고 &lsquo;연결 코드 발급&rsquo;을 누릅니다. 화면에 <code className="bg-hairline px-1 font-mono text-sm">/start 코드</code> 형태의 메시지가 나타납니다. 코드는 {LINK_CODE_TTL_MINUTES}분 동안, 한 번만 쓸 수 있습니다.
           </li>
           <li>
-            <strong className={doc.strong}>코드를 봇에 보내기.</strong> 화면에 나온 <code className="bg-zinc-100 px-1 font-mono text-sm dark:bg-zinc-800">/start 코드</code>를 그대로 복사해 봇 채팅창에 보냅니다. 화면에 &lsquo;텔레그램에서 열기&rsquo; 버튼이 함께 보이면, 누르면 코드가 채워진 채로 봇이 열립니다.
+            <strong className={doc.strong}>코드를 봇에 보내기.</strong> 화면에 나온 <code className="bg-hairline px-1 font-mono text-sm">/start 코드</code>를 그대로 복사해 봇 채팅창에 보냅니다. 화면에 &lsquo;텔레그램에서 열기&rsquo; 버튼이 함께 보이면, 누르면 코드가 채워진 채로 봇이 열립니다.
           </li>
           <li>
             <strong className={doc.strong}>연결 확인.</strong> 봇이 &lsquo;이 채팅을 가족연금계획 계좌에 연결했습니다&rsquo;라고 답하면 성공입니다. 웹에서는 &lsquo;연결 상태 새로고침&rsquo;을 누르면 &lsquo;연결됨&rsquo;과 확인 시각이 표시됩니다.
@@ -114,7 +114,7 @@ export function TelegramGuide({ botUsername }: { botUsername: string | null }) {
 
       <section>
         <h2 className={heading}>연결 해제</h2>
-        <ul className="mt-4 space-y-2 text-base leading-7 text-ink break-keep dark:text-zinc-300">
+        <ul className="mt-4 space-y-2 text-base leading-7 text-ink break-keep">
           <EmojiLine emoji="🔌">
             설정의 &lsquo;텔레그램 연결&rsquo; 카드에서 &lsquo;연결 해제&rsquo;를 누르고 확인하면 해당 계좌의 채팅 연결과 아직 쓰지 않은 코드가 지워집니다.
           </EmojiLine>
@@ -154,7 +154,7 @@ export function TelegramGuide({ botUsername }: { botUsername: string | null }) {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
               </summary>
-              <p className="pb-4 text-base leading-7 text-ink break-keep dark:text-zinc-300">{item.a}</p>
+              <p className="pb-4 text-base leading-7 text-ink break-keep">{item.a}</p>
             </details>
           ))}
         </div>

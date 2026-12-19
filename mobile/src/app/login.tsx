@@ -9,7 +9,7 @@ import { TextField } from "@/components/Field";
 import { EmojiLine, InfoTip } from "@/components/InfoTip";
 import { AppleLoginButton } from "@/components/AppleLoginButton";
 import { GoogleLoginButton } from "@/components/GoogleLoginButton";
-import { FormError } from "@/components/Parts";
+import { FormError, ScreenTitle } from "@/components/Parts";
 import { appleLoginAvailable } from "@/auth/apple";
 import { googleLoginAvailable } from "@/auth/google";
 import { saveSession } from "@/storage/session";
@@ -50,6 +50,7 @@ export default function LoginScreen() {
 
   return (
     <AppShell>
+      <ScreenTitle>가족연금계획</ScreenTitle>
       <EmojiLine emoji="🏦" size="sm">로그인하면 내 포트폴리오와 배당 현금흐름을 봅니다.</EmojiLine>
 
       <Card>

@@ -19,8 +19,8 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        {/* 본문 제목 '가족연금계획'이 화면의 제목이다. 헤더 글자 '로그인'은 숨겨(주 버튼이 이미 '로그인') 낭독기가 제목을 하나만 읽게 한다. title 은 문서 제목·뒤로 가기 라벨용으로 남긴다. */}
-        <Stack.Screen name="login" options={{ title: "로그인", headerTitle: () => null }} />
+        {/* 본문 제목 '가족연금계획'이 화면의 제목이다. 헤더 글자 '로그인'은 빈 문자열로 비운다(주 버튼이 이미 '로그인'). 함수형 headerTitle 은 쓰지 않는다 — 안드로이드에서 뒤로 가기 보존 조건이 꺼진다. title 은 남긴다. */}
+        <Stack.Screen name="login" options={{ title: "로그인", headerTitle: "" }} />
         <Stack.Screen name="signup" options={{ title: "회원가입" }} />
         <Stack.Screen name="add-holding" options={{ title: "종목 추가" }} />
         <Stack.Screen name="record-purchase" options={{ title: "매수 기록 추가" }} />

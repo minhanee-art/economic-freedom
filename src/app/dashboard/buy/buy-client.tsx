@@ -478,7 +478,7 @@ export function BuyClient({
 
   return (
     <div className="space-y-5">
-      <div className="border border-hairline bg-canvas-soft px-4 py-3 shadow-card dark:bg-zinc-900">
+      <div className="border border-hairline bg-canvas-soft px-4 py-3 shadow-card">
         <h1 className="text-xl font-bold tracking-tight text-ink">적립 배분 계산</h1>
         <p className="mt-1 text-xs leading-5 text-ink-mute">
           사용자가 설정한 목표 비중에 따른 계산 결과이며 투자 권유가 아닙니다.
@@ -514,7 +514,7 @@ export function BuyClient({
             aria-label="이번 달 적립금(원)"
             aria-invalid={budgetError ? true : undefined}
             aria-describedby={budgetError ? "buy-budget-error" : undefined}
-            className="w-full h-14 border border-line-strong bg-canvas-soft pl-4 pr-12 text-2xl font-bold text-right tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent dark:bg-zinc-800"
+            className="w-full h-14 border border-line-strong bg-canvas-soft pl-4 pr-12 text-2xl font-bold text-right tabular-nums text-ink focus:outline-none focus:ring-2 focus:ring-brand-ink focus:border-transparent"
           />
           <span aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-lg text-ink-mute">원</span>
         </div>
@@ -527,8 +527,8 @@ export function BuyClient({
               className={cn(
                 "px-4 py-2 text-sm font-medium tabular-nums transition-colors",
                 budget === amount
-                  ? "bg-indigo-500 text-white shadow-card"
-                  : "bg-canvas-soft text-zinc-600 border border-line-strong hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
+                  ? "bg-brand text-white shadow-card"
+                  : "bg-canvas-soft text-ink border border-line-strong hover:bg-brand-tint hover:text-brand-ink hover:border-brand-ink"
               )}
             >
               {formatKRW(amount)}
@@ -547,7 +547,7 @@ export function BuyClient({
             step="0.001"
             min="0"
             max="5"
-            className="w-20 text-right text-sm tabular-nums px-2 py-1 border border-line-strong bg-canvas-soft dark:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-20 text-right text-sm tabular-nums px-2 py-1 border border-line-strong bg-canvas-soft focus:outline-none focus:ring-2 focus:ring-brand-ink"
           />
           <span className="text-xs text-ink-mute">%</span>
           <span className="text-xs text-ink-mute ml-1 tabular-nums">
@@ -605,14 +605,14 @@ export function BuyClient({
                       onChange={(e) => handleThemeDraftChange(category, e.target.value)}
                       disabled={savingTheme !== null}
                       aria-label={`${category} 테마 목표 비중`}
-                      className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
+                      className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-brand-ink focus:outline-none focus:ring-1 focus:ring-brand-ink disabled:opacity-60"
                     />
                     <span className="text-xs font-medium text-ink-mute">%</span>
                     <button
                       type="button"
                       onClick={() => handleThemeSave(category)}
                       disabled={!hasChange || savingTheme !== null}
-                      className="h-8 border border-indigo-100 bg-indigo-50 px-3 text-xs font-bold text-brand-ink transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                      className="h-8 border border-brand-tint bg-brand-tint px-3 text-xs font-bold text-brand-ink transition-colors hover:border-brand-ink disabled:border-disabled disabled:bg-disabled disabled:text-disabled-ink"
                     >
                       {savingTheme === category ? "저장중" : "저장"}
                     </button>
@@ -648,7 +648,7 @@ export function BuyClient({
                 <button
                   type="button"
                   onClick={() => setShowAnnualPlan((v) => !v)}
-                  className="shrink-0 border border-line-strong bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-mute transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:bg-zinc-800 dark:hover:bg-zinc-700"
+                  className="shrink-0 border border-line-strong bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-mute transition-colors hover:border-brand-ink hover:bg-brand-tint hover:text-brand-ink"
                 >
                   {showAnnualPlan ? "닫기" : "열기"}
                 </button>
@@ -676,7 +676,7 @@ export function BuyClient({
                             key={item.holding.id}
                             className="border-t border-hairline"
                           >
-                            <td className="max-w-60 py-1.5 pr-2 text-ink dark:text-zinc-200">
+                            <td className="max-w-60 py-1.5 pr-2 text-ink">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <span
                                   className="dot-bg inline-block h-1.5 w-1.5 shrink-0"
@@ -710,7 +710,7 @@ export function BuyClient({
                             <td className="py-1.5 text-right text-ink-mute">
                               {annualCadenceLabel(item)}
                             </td>
-                            <td className="py-1.5 text-right text-zinc-600 dark:text-zinc-300">
+                            <td className="py-1.5 text-right text-ink">
                               {formatKRWFull(item.cost)}
                             </td>
                           </tr>
@@ -750,8 +750,8 @@ export function BuyClient({
                   className={cn(
                     "px-3 py-1.5 text-xs font-medium transition-colors",
                     sortMode === option.value
-                      ? "bg-indigo-500 text-white shadow-card"
-                      : "border border-line-strong bg-surface text-ink-mute hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-zinc-800"
+                      ? "bg-brand text-white shadow-card"
+                      : "border border-line-strong bg-surface text-ink-mute hover:border-brand-ink hover:bg-brand-tint hover:text-brand-ink"
                   )}
                 >
                   {option.label}
@@ -776,7 +776,7 @@ export function BuyClient({
                 {cycleItems.map((item) => (
                   <li
                     key={item.holding.id}
-                    className="flex items-center justify-between gap-2 text-xs tabular-nums text-zinc-600 dark:text-zinc-400"
+                    className="flex items-center justify-between gap-2 text-xs tabular-nums text-ink"
                   >
                     <span className="truncate">
                       {item.holding.name}
@@ -865,7 +865,7 @@ export function BuyClient({
               {actualBuyItems.map(({ item, executionPrice, actualCost }) => (
                 <div
                   key={item.holding.id}
-                  className="flex items-center justify-between gap-3 border border-hairline bg-canvas-soft p-3 dark:bg-zinc-800/60"
+                  className="flex items-center justify-between gap-3 border border-hairline bg-canvas-soft p-3"
                 >
                   <div className="min-w-0">
                     <p className="truncate font-medium text-ink">{item.holding.name}</p>
@@ -876,7 +876,7 @@ export function BuyClient({
                   <span className="shrink-0 font-semibold tabular-nums text-ink">{formatKRWFull(actualCost)}</span>
                 </div>
               ))}
-              <div className="border-t border-hairline dark:border-zinc-700 pt-3 space-y-1">
+              <div className="border-t border-hairline pt-3 space-y-1">
                 {feeRatePct > 0 && (
                   <div className="flex justify-between text-xs text-ink-mute tabular-nums">
                     <span>수수료 ({feeRatePct}%)</span>
@@ -904,7 +904,7 @@ export function BuyClient({
                 type="button"
                 onClick={() => setShowConfirm(false)}
                 disabled={isExecuting}
-                className="flex-1 h-11 border border-line-strong text-sm font-medium transition-colors hover:bg-canvas-soft dark:hover:bg-zinc-800"
+                className="flex-1 h-11 border border-line-strong text-sm font-medium transition-colors hover:bg-canvas-soft"
               >
                 취소
               </button>
@@ -980,7 +980,7 @@ function BuyPlanCard({
                 type="button"
                 onClick={() => onQuantityChange(item.quantity - 1)}
                 aria-label={`${h.name} 수량 1주 줄이기`}
-                className="h-11 w-11 bg-canvas-soft border border-line-strong dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:hover:bg-zinc-700 flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
+                className="h-11 w-11 bg-canvas-soft border border-line-strong text-ink hover:bg-brand-tint hover:text-brand-ink hover:border-brand-ink flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
               >
                 −
               </button>
@@ -992,7 +992,7 @@ function BuyPlanCard({
                 type="button"
                 onClick={() => onQuantityChange(item.quantity + 1)}
                 aria-label={`${h.name} 수량 1주 늘리기`}
-                className="h-11 w-11 bg-canvas-soft border border-line-strong dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 dark:hover:bg-zinc-700 flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
+                className="h-11 w-11 bg-canvas-soft border border-line-strong text-ink hover:bg-brand-tint hover:text-brand-ink hover:border-brand-ink flex items-center justify-center text-lg font-bold leading-none transition-colors select-none"
               >
                 +
               </button>
@@ -1001,7 +1001,7 @@ function BuyPlanCard({
             {isOverridden && (
               <button
                 onClick={() => onQuantityChange(algorithmQty)}
-                className="text-xs text-brand-ink hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors tabular-nums"
+                className="text-xs text-brand-ink hover:underline transition-colors tabular-nums"
               >
                 계산 {algorithmQty.toLocaleString()}주로 복원
               </button>
@@ -1010,14 +1010,14 @@ function BuyPlanCard({
         </div>
 
         {item.quantity > 0 && (
-          <div className="mt-3 border border-hairline bg-canvas-soft p-3 dark:bg-zinc-800/60">
+          <div className="mt-3 border border-hairline bg-canvas-soft p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-mute">기록 단가</span>
               {isExecutionPriceOverridden && (
                 <button
                   type="button"
                   onClick={onResetExecutionPrice}
-                  className="text-xs font-medium text-brand-ink hover:text-indigo-700 dark:hover:text-indigo-300"
+                  className="text-xs font-medium text-brand-ink hover:underline"
                 >
                   현재가로 복원
                 </button>
@@ -1033,7 +1033,7 @@ function BuyPlanCard({
                   onChange={(e) => onExecutionPriceChange(e.target.value)}
                   aria-invalid={executionPriceError ? true : undefined}
                   aria-describedby={executionPriceError ? executionPriceErrorId : undefined}
-                  className="h-10 w-full border border-line-strong bg-surface pl-3 pr-9 text-right font-semibold tabular-nums text-ink focus:border-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="h-10 w-full border border-line-strong bg-surface pl-3 pr-9 text-right font-semibold tabular-nums text-ink focus:border-transparent focus:outline-none focus:ring-2 focus:ring-brand-ink"
                 />
                 <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-mute">원</span>
               </div>
@@ -1069,7 +1069,7 @@ function BuyPlanCard({
                 "inline-flex items-center px-2 py-0.5 text-xs font-medium tabular-nums",
                 item.isCycleDue || item.isCycleBuy
                   ? "bg-caution-soft text-caution"
-                  : "bg-zinc-100 text-ink-mute dark:bg-zinc-800"
+                  : "bg-canvas-soft text-ink-mute"
               )}
             >
               {item.isCycleBuy
@@ -1090,7 +1090,7 @@ function BuyPlanCard({
           isZero &&
           item.idealRatio > 0 && (
             <div className="mt-2">
-              <span className="inline-flex items-center bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-xs font-medium text-ink-mute tabular-nums">
+              <span className="inline-flex items-center bg-canvas-soft px-2 py-0.5 text-xs font-medium text-ink-mute tabular-nums">
                 이 비중({(item.idealRatio * 100).toFixed(1)}%)으로 1주를 배분하려면 최소 {formatKRWFull(Math.ceil(h.current_price / item.idealRatio))} 필요
               </span>
             </div>

@@ -71,7 +71,7 @@ export function UsDividendSuggest({
   const fmt = (v: string) => formatMoney(v, holding.currency, currencies);
 
   return (
-    <div className="sm:col-span-2 space-y-2 border border-hairline bg-canvas-soft px-3 py-3 dark:bg-zinc-800/50" data-testid="us-dividend-suggest">
+    <div className="sm:col-span-2 space-y-2 border border-hairline bg-canvas-soft px-3 py-3" data-testid="us-dividend-suggest">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-ink-mute">
           최근 배당 이력으로 칸을 미리 채울 수 있습니다. 채운 뒤 확인하고 &apos;배당금 추가&apos;를 눌러야 저장됩니다.

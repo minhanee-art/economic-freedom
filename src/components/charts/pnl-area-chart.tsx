@@ -20,11 +20,11 @@ import { pnlTrendSummary } from "./chart-summary";
 import { dateToTime, formatTick, moveIndex, nearestIndex, pointDifference, recordDotRadius, timeTicks, type PnlPoint } from "./pnl-range";
 import { usePrefersReducedMotion } from "./use-reduced-motion";
 
-const TICK = { fontSize: 12, fill: "#5f6f88" };
+const TICK = { fontSize: 12, fill: "var(--ink-mute)" };
 // 평가금액 선 색은 currentColor — 감싼 요소의 글자색(VALUE_COLOR_CLASS)을 따른다.
-// 다크 모드는 카드 배경(zinc-900) 대비 3:1 을 넘는 밝은 브랜드 색(brand-soft #665efd, 3.87:1; brand 는 2.86:1)을 쓴다
+// 테마 토큰 brand-ink 는 라이트에서 brand 색, 다크에서 밝은 인디고라 카드 면 대비 3:1 을 넘는다
 const VALUE_COLOR = "currentColor";
-const VALUE_COLOR_CLASS = "text-brand dark:text-brand-soft";
+const VALUE_COLOR_CLASS = "text-brand-ink";
 const NO_RECORD = "기록 없음";
 
 const amount = (v: number | null) => (v === null ? NO_RECORD : formatKRW(v));

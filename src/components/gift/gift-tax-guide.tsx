@@ -65,7 +65,7 @@ function Section({ title, defaultOpen = false, children }: { title: string; defa
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
       </summary>
-      <div className="space-y-4 px-4 pb-4 pt-3 text-sm text-zinc-600 dark:text-zinc-300">{children}</div>
+      <div className="space-y-4 px-4 pb-4 pt-3 text-sm text-ink-mute">{children}</div>
     </details>
   );
 }
@@ -81,11 +81,11 @@ function Tail({ word, label, tip, align }: { word: string; label: string; tip: R
 }
 
 function Bullets({ children }: { children: ReactNode }) {
-  return <ul className="list-disc space-y-1.5 pl-5 leading-relaxed marker:text-zinc-500">{children}</ul>;
+  return <ul className="list-disc space-y-1.5 pl-5 leading-relaxed marker:text-ink-mute">{children}</ul>;
 }
 
 function SubTitle({ children }: { children: ReactNode }) {
-  return <p className="mb-1.5 font-medium text-zinc-800 dark:text-zinc-100">{children}</p>;
+  return <p className="mb-1.5 font-medium text-ink">{children}</p>;
 }
 
 function Steps({ items }: { items: ReactNode[] }) {
@@ -93,7 +93,7 @@ function Steps({ items }: { items: ReactNode[] }) {
     <ol className="space-y-2">
       {items.map((s, i) => (
         <li key={i} className="flex gap-2.5">
-          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center bg-indigo-100 text-xs font-bold text-brand-ink dark:bg-indigo-900/40">
+          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center bg-brand-tint text-xs font-bold text-brand-ink">
             {i + 1}
           </span>
           <span className="min-w-0 flex-1 leading-relaxed">{s}</span>
@@ -122,7 +122,7 @@ export function GiftTaxGuide() {
       </div>
 
       <Section title="기본 정보 — 공제한도 · 신고기한 · 세율" defaultOpen>
-        <EmojiList className="text-zinc-600 dark:text-zinc-300">
+        <EmojiList className="text-ink-mute">
           <EmojiLine emoji="🎁">
             증여재산공제(직계존속 → 직계비속): 미성년(만 19세 미만) <b>2,000만원</b> · 성년(만 19세 이상) <b>5,000만원</b>,{" "}
             <Tail word="10년 합산" label="10년 합산 설명" align="start" tip="증여일 기준 최근 10년 내 같은 사람(부모)에게 받은 증여를 모두 합산합니다. 10년이 지나면 한도가 다시 채워집니다." />
@@ -136,7 +136,7 @@ export function GiftTaxGuide() {
           <EmojiLine emoji="⚠️">무신고·과소신고 시 가산세(무신고 20%, 부정 40% 등) + 납부지연가산세</EmojiLine>
         </EmojiList>
         <p className="leading-relaxed">
-          <b className="font-medium text-zinc-800 dark:text-zinc-100">구비서류:</b> 증여세과세표준신고 및 자진납부계산서 · 증여재산 및 평가명세서 · 가족관계증명서(증여자·수증자 관계 입증) · 계좌이체 내역(통장사본, 증여재산 입증)
+          <b className="font-medium text-ink">구비서류:</b> 증여세과세표준신고 및 자진납부계산서 · 증여재산 및 평가명세서 · 가족관계증명서(증여자·수증자 관계 입증) · 계좌이체 내역(통장사본, 증여재산 입증)
         </p>
 
         <div>
@@ -146,7 +146,7 @@ export function GiftTaxGuide() {
             <table className="w-full border-collapse text-xs">
               <caption className="sr-only">증여세 과세표준별 세율과 누진공제액</caption>
               <thead>
-                <tr className="border-b border-zinc-200 text-ink-mute dark:border-zinc-700">
+                <tr className="border-b border-hairline text-ink-mute">
                   <th scope="col" className="px-1 py-1.5 text-left font-medium">과세표준</th>
                   <th scope="col" className="px-1 py-1.5 text-right font-medium">세율</th>
                   <th scope="col" className="px-1 py-1.5 text-right font-medium">누진공제액</th>
@@ -308,7 +308,7 @@ export function GiftTaxGuide() {
           <Bullets>
             {CHILD_INVESTMENT_RECORDS.map((r) => (
               <li key={r.title}>
-                <b className="font-medium text-zinc-800 dark:text-zinc-100">{r.title}</b> — {r.desc}
+                <b className="font-medium text-ink">{r.title}</b> — {r.desc}
               </li>
             ))}
           </Bullets>

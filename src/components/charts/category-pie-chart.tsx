@@ -87,13 +87,13 @@ export function CategoryPieChart({ data }: CategoryPieChartProps) {
               className="dot-bg w-3 h-3 shrink-0"
               style={{ "--dot-bg": getCategoryColor(d.name) } as CSSProperties}
             />
-            <span className="text-zinc-600 dark:text-zinc-400 w-10">{d.name}</span>
+            <span className="text-ink-mute w-10">{d.name}</span>
             <span className="font-medium">{d.pct.toFixed(1)}%</span>
             <span className="text-ink-mute text-xs">{formatKRW(d.value)}</span>
           </div>
         ))}
         {total > 0 && (
-          <div className="pt-1 border-t border-zinc-200 dark:border-zinc-700 text-xs text-ink-mute">
+          <div className="pt-1 border-t border-hairline text-xs text-ink-mute">
             합계 {formatKRW(total)}
           </div>
         )}

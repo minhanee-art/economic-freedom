@@ -143,7 +143,7 @@ export function ImportClient({ holdings, onClose }: Props) {
             type="button"
             onClick={onClose}
             aria-label="거래내역 가져오기 닫기"
-            className="-mr-2 flex items-center justify-center w-11 h-11 text-ink-mute hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+            className="-mr-2 flex items-center justify-center w-11 h-11 text-ink-mute hover:text-brand-ink hover:bg-brand-tint transition-colors"
           >
             <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -152,7 +152,7 @@ export function ImportClient({ holdings, onClose }: Props) {
         </div>
 
         {/* 안내 — 기본 접힘. 파일을 받는 방법과 CSV 형식은 필요할 때만 연다 */}
-        <details className="group border border-hairline dark:border-zinc-700 bg-canvas-soft dark:bg-zinc-800 text-sm">
+        <details className="group border border-hairline bg-canvas-soft text-sm">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand">
             <span>
               거래내역 파일 받는 법 · CSV 형식
@@ -161,7 +161,7 @@ export function ImportClient({ holdings, onClose }: Props) {
               <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
             </svg>
           </summary>
-          <div className="space-y-3 border-t border-hairline px-4 py-3 dark:border-zinc-700">
+          <div className="space-y-3 border-t border-hairline px-4 py-3">
             <div className="space-y-1">
               <p className="text-xs font-semibold text-ink">미래에셋증권 거래내역 다운로드</p>
               <ol className="list-decimal list-inside text-ink-mute space-y-1 text-xs">
@@ -175,7 +175,7 @@ export function ImportClient({ holdings, onClose }: Props) {
             </div>
             <div className="space-y-1 text-xs text-ink-mute">
               <p className="font-semibold text-ink">직접 CSV 만들기 (엑셀에서 저장)</p>
-              <pre className="bg-surface border border-hairline dark:border-transparent p-2 overflow-x-auto tabular-nums">
+              <pre className="bg-surface border border-hairline p-2 overflow-x-auto tabular-nums">
 {`거래일자,종목코드,종목명,구분,수량,단가,거래금액,수수료,세금
 2025-03-15,305050,ACE 코스피,매수,3,55000,165000,0,0
 2025-03-15,354500,ACE 코스닥150,매수,5,17500,87500,0,0`}
@@ -195,7 +195,7 @@ export function ImportClient({ holdings, onClose }: Props) {
           />
           <button
             onClick={() => fileRef.current?.click()}
-            className="w-full h-11 border-2 border-dashed border-hairline dark:border-zinc-700 text-sm font-semibold text-ink-mute hover:border-indigo-500 hover:text-indigo-600 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/10 transition-colors"
+            className="w-full h-11 border-2 border-dashed border-hairline text-sm font-semibold text-ink-mute hover:border-brand-ink hover:text-brand-ink hover:bg-brand-tint transition-colors"
           >
             파일 선택 (CSV / XLSX)
           </button>
@@ -206,7 +206,7 @@ export function ImportClient({ holdings, onClose }: Props) {
               type="checkbox"
               checked={skipDuplicates}
               onChange={(e) => setSkipDuplicates(e.target.checked)}
-              className="w-4 h-4 accent-indigo-500"
+              className="w-4 h-4 accent-brand"
             />
             <span className="text-xs text-ink-mute">
               기존 기록과 중복되는 항목 자동 건너뛰기
@@ -238,7 +238,7 @@ export function ImportClient({ holdings, onClose }: Props) {
 
             {/* 미등록 종목 안내 */}
             {actionableRows.some((r) => !holdingMap.has(r.code)) && (
-              <div className="bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 px-3 py-2 text-xs text-brand-ink">
+              <div className="bg-brand-tint border border-brand-ink px-3 py-2 text-xs text-brand-ink">
                 미등록 종목이 자동으로 추가됩니다:{" "}
                 {actionableRows
                   .filter((r) => !holdingMap.has(r.code))
@@ -248,11 +248,11 @@ export function ImportClient({ holdings, onClose }: Props) {
               </div>
             )}
 
-            <div tabIndex={0} role="region" aria-label="가져올 거래내역 미리보기 표" className="max-h-48 overflow-y-auto border border-hairline dark:border-zinc-700">
+            <div tabIndex={0} role="region" aria-label="가져올 거래내역 미리보기 표" className="max-h-48 overflow-y-auto border border-hairline">
               <table className="w-full text-xs">
 
               <caption className="sr-only">가져올 거래내역 미리보기</caption>
-                <thead className="bg-canvas-soft dark:bg-zinc-800 sticky top-0">
+                <thead className="bg-canvas-soft sticky top-0">
                   <tr className="text-ink-mute">
                     <th scope="col" className="px-2 py-2 text-left font-semibold">날짜</th>
                     <th scope="col" className="px-2 py-2 text-left font-semibold">종목</th>
@@ -287,7 +287,7 @@ export function ImportClient({ holdings, onClose }: Props) {
             <button
               onClick={handleImport}
               disabled={isImporting || actionableRows.length === 0}
-              className="w-full h-11 bg-indigo-600 text-white text-sm font-semibold shadow-card hover:bg-indigo-700 hover:shadow-float disabled:opacity-50 transition-colors"
+              className="w-full h-11 bg-brand text-white text-sm font-semibold shadow-card hover:bg-brand-deep hover:shadow-float disabled:opacity-50 transition-colors"
             >
               {isImporting
                 ? "가져오는 중..."

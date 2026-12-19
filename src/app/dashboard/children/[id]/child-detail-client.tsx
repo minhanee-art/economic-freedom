@@ -88,7 +88,7 @@ export function ChildDetailClient({ child, initialGifts, initialHoldings, curren
   return (
     <div className="space-y-5">
       <div>
-        <Link href="/dashboard/children" className="text-xs text-ink-mute hover:text-indigo-500">
+        <Link href="/dashboard/children" className="text-xs text-ink-mute hover:text-brand-ink">
           ← 자녀 목록
         </Link>
         <h1 className="text-xl font-bold tracking-tight text-ink">{child.name}</h1>
@@ -97,7 +97,7 @@ export function ChildDetailClient({ child, initialGifts, initialHoldings, curren
       <GiftProgressCard birthDate={child.birth_date} gifts={gifts} />
 
       {/* 탭 */}
-      <div className="flex gap-1 bg-zinc-100 dark:bg-zinc-800 p-1">
+      <div className="flex gap-1 bg-hairline p-1">
         {([
           ["gifts", "입금/증여 기록"],
           ["holdings", "보유 종목"],
@@ -110,7 +110,7 @@ export function ChildDetailClient({ child, initialGifts, initialHoldings, curren
               "flex-1 h-9 text-sm font-medium transition-colors",
               tab === key
                 ? "bg-surface text-brand-ink shadow-sm"
-                : "text-ink-mute hover:text-zinc-700 dark:hover:text-zinc-300"
+                : "text-ink hover:text-brand-ink"
             )}
           >
             {label}
@@ -243,8 +243,8 @@ function GiftsTab({
             className={cn(
               "flex-1 h-9 text-xs font-medium border transition-colors",
               giftType === "lump"
-                ? "border-indigo-500 bg-indigo-50 text-brand-ink dark:bg-indigo-900/30"
-                : "border-zinc-200 dark:border-zinc-700 text-ink-mute"
+                ? "border-brand-ink bg-brand-tint text-brand-ink"
+                : "border-line-strong text-ink-mute"
             )}
           >
             일괄 증여
@@ -254,8 +254,8 @@ function GiftsTab({
             className={cn(
               "flex-1 h-9 text-xs font-medium border transition-colors",
               giftType === "installment"
-                ? "border-indigo-500 bg-indigo-50 text-brand-ink dark:bg-indigo-900/30"
-                : "border-zinc-200 dark:border-zinc-700 text-ink-mute"
+                ? "border-brand-ink bg-brand-tint text-brand-ink"
+                : "border-line-strong text-ink-mute"
             )}
           >
             분할(정기금) 증여
@@ -266,7 +266,7 @@ function GiftsTab({
               "flex-1 h-9 text-xs font-medium border transition-colors",
               giftType === "government_support"
                 ? "border-brand bg-canvas-soft text-success"
-                : "border-zinc-200 dark:border-zinc-700 text-ink-mute"
+                : "border-line-strong text-ink-mute"
             )}
           >
             정부지원금
@@ -280,7 +280,7 @@ function GiftsTab({
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-surface px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink"
             />
           </div>
           <div>
@@ -293,7 +293,7 @@ function GiftsTab({
               placeholder="0"
               aria-invalid={amountError ? true : undefined}
               aria-describedby={amountError ? "child-detail-2-error" : undefined}
-              className="w-full h-10 border border-line-strong bg-white px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-surface px-3 text-sm text-right focus:outline-none focus:ring-2 focus:ring-brand-ink"
             />
             <IntegerFieldError id="child-detail-2-error" error={amountError} />
           </div>
@@ -311,7 +311,7 @@ function GiftsTab({
                   ? "예: 아동수당, 부모급여, 지자체 지원금"
                   : "예: 세뱃돈, 입학축하금"
             }
-            className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+            className="w-full h-10 border border-line-strong bg-surface px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink"
           />
         </div>
 
@@ -323,8 +323,8 @@ function GiftsTab({
         )}
 
         {giftType === "installment" && (
-          <div className="bg-zinc-50 dark:bg-zinc-800/50 p-3 space-y-3">
-            <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">
+          <div className="bg-canvas-soft p-3 space-y-3">
+            <p className="text-xs font-medium text-ink-mute">
               유기정기금 계약서·평가명세서 미리보기 (참고용 — 실제 신고는 홈택스 자동계산으로 확인)
             </p>
             <div className="grid grid-cols-2 gap-2">
@@ -336,7 +336,7 @@ function GiftsTab({
                 placeholder="월 납입액(원)"
                 aria-invalid={installMonthlyError ? true : undefined}
                 aria-describedby={installMonthlyError ? "child-install-monthly-error" : undefined}
-                className="h-9 border border-zinc-200 bg-surface px-2 text-xs dark:border-zinc-700"
+                className="h-9 border border-line-strong bg-surface px-2 text-xs"
               />
               <input aria-label="개월 수"
                 type="text"
@@ -346,7 +346,7 @@ function GiftsTab({
                 placeholder="개월 수"
                 aria-invalid={installMonthsError ? true : undefined}
                 aria-describedby={installMonthsError ? "child-install-months-error" : undefined}
-                className="h-9 border border-zinc-200 bg-surface px-2 text-xs dark:border-zinc-700"
+                className="h-9 border border-line-strong bg-surface px-2 text-xs"
               />
             </div>
             <IntegerFieldError id="child-install-monthly-error" error={installMonthlyError} />
@@ -355,36 +355,36 @@ function GiftsTab({
             {pv > 0 && (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                  <div className="bg-surface border border-hairline p-2">
                     <p className="text-xs text-ink-mute">정기금 시작일</p>
                     <p className="text-xs font-semibold">{date}</p>
                   </div>
-                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                  <div className="bg-surface border border-hairline p-2">
                     <p className="text-xs text-ink-mute">정기금 마지막일</p>
                     <p className="text-xs font-semibold">{installmentLastDate}</p>
                   </div>
-                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                  <div className="bg-surface border border-hairline p-2">
                     <p className="text-xs text-ink-mute">지급 시기</p>
                     <p className="text-xs font-semibold">매월 {paymentDay}일</p>
                   </div>
-                  <div className="bg-surface border border-zinc-200 dark:border-zinc-700 p-2">
+                  <div className="bg-surface border border-hairline p-2">
                     <p className="text-xs text-ink-mute">할인율</p>
                     <p className="text-xs font-semibold">연 3%</p>
                   </div>
                 </div>
 
-                <div className="border border-indigo-100 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/30 p-3 text-xs text-indigo-700 dark:text-indigo-300 leading-relaxed">
+                <div className="border border-hairline bg-brand-tint p-3 text-xs text-ink leading-relaxed">
                   <b>{childName}</b>에게 매월 <b>{formatKRWFull(monthlyInstallmentAmount)}</b>씩 {installmentMonthCount}개월 지급하는 계약입니다.
                   원금 합계는 <b>{formatKRWFull(installmentPrincipal)}</b>, 연 3% 할인율 추정 평가액은 <b>{formatKRWFull(pv)}</b>입니다.
                 </div>
 
                 <p className="mb-1 text-xs text-ink-mute sm:hidden" aria-hidden="true">표가 넓으면 좌우로 밀어 보세요</p>
 
-                <div tabIndex={0} role="region" aria-label="정기금 연도별 표" className="overflow-x-auto border border-zinc-200 dark:border-zinc-700 bg-surface">
+                <div tabIndex={0} role="region" aria-label="정기금 연도별 표" className="overflow-x-auto border border-hairline bg-surface">
                   <table className="w-full text-xs">
 
                   <caption className="sr-only">유기정기금 연도별 원금과 추정 평가액</caption>
-                    <thead className="text-ink-mute border-b border-zinc-200 dark:border-zinc-700">
+                    <thead className="text-ink-mute border-b border-hairline">
                       <tr>
                         <th scope="col" className="text-left font-medium px-2 py-1.5">년도</th>
                         <th scope="col" className="text-right font-medium px-2 py-1.5">불입년도</th>
@@ -419,7 +419,7 @@ function GiftsTab({
         <button
           onClick={handleAdd}
           disabled={isAdding}
-          className="w-full h-10 bg-indigo-500 text-white text-sm font-medium transition-colors hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full h-10 bg-brand text-white text-sm font-medium transition-colors hover:bg-brand-deep disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isAdding ? "추가 중..." : "입금 기록 추가"}
         </button>
@@ -443,7 +443,7 @@ function GiftsTab({
                         ? "bg-canvas-soft text-success"
                         : g.gift_type === "installment"
                         ? "bg-caution-soft text-caution"
-                        : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                        : "bg-hairline text-ink"
                     )}
                   >
                     {GIFT_TYPE_LABEL[g.gift_type] ?? g.gift_type}
@@ -478,8 +478,8 @@ function GiftsTab({
                     className={cn(
                       "text-xs px-2 py-1 border transition-colors",
                       g.reported
-                        ? "border-zinc-200 dark:border-zinc-700 text-ink-mute"
-                        : "border-indigo-200 dark:border-indigo-800 text-brand-ink"
+                        ? "border-line-strong text-ink-mute"
+                        : "border-brand-ink text-brand-ink"
                     )}
                   >
                     {g.reported ? "신고취소" : "신고완료"}
@@ -489,7 +489,7 @@ function GiftsTab({
                   type="button"
                   onClick={() => handleDelete(g.id)}
                   aria-label={`${g.date} 입금·증여 기록 삭제`}
-                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink-mute transition-colors hover:text-danger"
                 >
                   <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -621,14 +621,14 @@ function HoldingsTab({
             value={code}
             onChange={(e) => setCode(e.target.value)}
             placeholder="종목코드"
-            className="h-10 border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+            className="h-10 border border-line-strong bg-surface px-3 text-sm"
           />
           <input aria-label="종목명"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="종목명"
-            className="h-10 border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+            className="h-10 border border-line-strong bg-surface px-3 text-sm"
           />
           <div className="min-w-0">
             <input aria-label="보유 수량"
@@ -639,7 +639,7 @@ function HoldingsTab({
               placeholder="보유 수량"
               aria-invalid={sharesError ? true : undefined}
               aria-describedby={sharesError ? "child-holding-shares-error" : undefined}
-              className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
+              className="h-10 w-full border border-line-strong bg-surface px-3 text-sm text-right"
             />
             <IntegerFieldError id="child-holding-shares-error" error={sharesError} />
           </div>
@@ -652,7 +652,7 @@ function HoldingsTab({
               placeholder="평균 매수가"
               aria-invalid={avgPriceError ? true : undefined}
               aria-describedby={avgPriceError ? "child-holding-avg-error" : undefined}
-              className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
+              className="h-10 w-full border border-line-strong bg-surface px-3 text-sm text-right"
             />
             <IntegerFieldError id="child-holding-avg-error" error={avgPriceError} />
           </div>
@@ -665,7 +665,7 @@ function HoldingsTab({
               placeholder="현재가"
               aria-invalid={currentPriceError ? true : undefined}
               aria-describedby={currentPriceError ? "child-holding-current-error" : undefined}
-              className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm text-right dark:border-zinc-700 dark:bg-zinc-800"
+              className="h-10 w-full border border-line-strong bg-surface px-3 text-sm text-right"
             />
             <IntegerFieldError id="child-holding-current-error" error={currentPriceError} />
           </div>
@@ -674,7 +674,7 @@ function HoldingsTab({
         <button
           onClick={handleAdd}
           disabled={isAdding}
-          className="w-full h-10 bg-indigo-500 text-white text-sm font-medium transition-colors hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full h-10 bg-brand text-white text-sm font-medium transition-colors hover:bg-brand-deep disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isAdding ? "추가 중..." : "종목 추가"}
         </button>
@@ -716,7 +716,7 @@ function HoldingsTab({
                   type="button"
                   onClick={() => handleDelete(h.id)}
                   aria-label={`${h.name} 종목 삭제`}
-                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+                  className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink-mute transition-colors hover:text-danger"
                 >
                   <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -771,7 +771,7 @@ function ForeignChildHoldingRow({ h, v, onDelete }: { h: ChildHoldingRow; v: Hol
           type="button"
           onClick={onDelete}
           aria-label={`${h.name} 종목 삭제`}
-          className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+          className="-my-2 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink-mute transition-colors hover:text-danger"
         >
           <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -866,7 +866,7 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
           setNotice("");
         }}
         placeholder="예: AAPL, 애플"
-        className="h-10 w-full border border-zinc-200 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+        className="h-10 w-full border border-line-strong bg-surface px-3 text-sm"
       />
       {query.trim() && !selected && (
         <div className="max-h-56 overflow-y-auto border border-hairline">
@@ -886,7 +886,7 @@ function ChildForeignAdd({ childId, onAdded }: { childId: string; onAdded: () =>
                   setQuery(`${item.code} ${item.name}`);
                   setResults([]);
                 }}
-                className="flex w-full items-start justify-between gap-3 border-b border-hairline px-3 py-2 text-left hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                className="flex w-full items-start justify-between gap-3 border-b border-hairline px-3 py-2 text-left hover:bg-brand-tint"
               >
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold tabular-nums text-brand-ink">{item.code}</span>

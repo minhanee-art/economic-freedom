@@ -87,7 +87,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="예: 김민준"
-              className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-surface px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink"
             />
           </div>
           <div>
@@ -96,7 +96,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
               type="date"
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
-              className="w-full h-10 border border-line-strong bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:bg-zinc-800"
+              className="w-full h-10 border border-line-strong bg-surface px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-ink"
             />
           </div>
         </div>
@@ -104,7 +104,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
         <button
           onClick={handleAdd}
           disabled={isAdding}
-          className="w-full h-10 bg-indigo-500 text-white text-sm font-medium transition-colors hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full h-10 bg-brand text-white text-sm font-medium transition-colors hover:bg-brand-deep disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isAdding ? "추가 중..." : "자녀 추가"}
         </button>
@@ -125,7 +125,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
                 <button
                   type="button"
                   onClick={() => handleDelete(c.id)}
-                  className="ml-1 inline-flex h-11 w-11 shrink-0 items-center justify-center text-zinc-600 transition-colors hover:text-danger dark:text-zinc-400"
+                  className="ml-1 inline-flex h-11 w-11 shrink-0 items-center justify-center text-ink-mute transition-colors hover:text-danger"
                   aria-label={`${c.name} 프로필 삭제`}
                 >
                   <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -138,7 +138,7 @@ export function ChildrenClient({ initialChildren, gifts }: Props) {
               </div>
               <Link
                 href={`/dashboard/children/${c.id}`}
-                className="flex min-h-11 items-center justify-center px-4 text-center text-xs font-medium text-brand-ink border-t border-hairline hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+                className="flex min-h-11 items-center justify-center px-4 text-center text-xs font-medium text-brand-ink border-t border-hairline hover:bg-brand-tint transition-colors"
               >
                 입금/증여 기록 · 보유 종목 · 신고 가이드 보기 →
               </Link>

@@ -127,7 +127,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
         {loadingIndices ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 animate-pulse">
             {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="bg-zinc-200/70 dark:bg-zinc-800 h-16" />
+              <div key={i} className="bg-hairline h-16" />
             ))}
           </div>
         ) : (
@@ -236,7 +236,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
                   "inline-flex min-h-10 items-center px-3.5 text-xs font-medium whitespace-nowrap transition-colors",
                   newsQuery === keyword
                     ? "border border-brand bg-brand text-white"
-                    : "bg-surface border border-line-strong text-zinc-600 hover:border-indigo-200 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    : "bg-surface border border-line-strong text-ink-mute hover:border-brand-ink hover:text-brand-ink"
                 )}
               >
                 {keyword}
@@ -248,7 +248,7 @@ export function MarketClient({ holdings }: { holdings: MarketHolding[] }) {
         {loadingNews ? (
           <div className="space-y-2 animate-pulse">
             {[1, 2, 3].map((i) => (
-              <div key={i} className="bg-zinc-200/70 dark:bg-zinc-800 h-16" />
+              <div key={i} className="bg-hairline h-16" />
             ))}
           </div>
         ) : news.length === 0 ? (

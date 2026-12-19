@@ -398,8 +398,8 @@ test("PnLAreaChart: 평가금액 색을 쓰는 곳(선·면·점·크로스헤�
   await rtl.waitFor(() => assert.ok(curve("currentColor")));
   rtl.fireEvent.keyDown(chart, { key: "End" });
 
-  // 라이트 text-brand(#533afd, 예전 값 그대로), 다크 text-brand-soft(#665efd)
-  const colorOwner = (el: Element) => el.closest(".text-brand");
+  // 테마 토큰 text-brand-ink 하나가 라이트·다크 색을 모두 맡는다
+  const colorOwner = (el: Element) => el.closest(".text-brand-ink");
   const area = document.querySelector('path.recharts-area-area');
   const elements = {
     선: curve("currentColor"),
@@ -414,7 +414,7 @@ test("PnLAreaChart: 평가금액 색을 쓰는 곳(선·면·점·크로스헤�
     assert.ok(el, `${name} 가 그려져야 한다`);
     assert.ok(el.getAttribute("stroke") === "currentColor" || el.getAttribute("fill") === "currentColor", `${name}: currentColor`);
     const owner = colorOwner(el);
-    assert.ok(owner?.classList.contains("dark:text-brand-soft"), `${name}: 라이트·다크 색 클래스 아래`);
+    assert.ok(owner, `${name}: 테마 색 클래스 아래`);
   }
   // 차트 안 어디에도 브랜드 색 hex 를 직접 쓰지 않는다(다크에서 혼자 어두운 색이 남지 않게)
   assert.equal(document.querySelectorAll('[stroke="#533afd"], [fill="#533afd"]').length, 0);

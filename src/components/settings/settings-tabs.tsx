@@ -75,7 +75,7 @@ export function SettingsTabList({ value, onChange }: { value: SettingsTabId; onC
                 "-mb-px h-11 grow whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand sm:flex-none sm:px-4",
                 selected
                   ? "border-brand text-brand-ink"
-                  : "border-transparent text-zinc-600 hover:text-ink dark:text-zinc-400"
+                  : "border-transparent text-ink hover:text-brand-ink"
               )}
             >
               {tab.label}

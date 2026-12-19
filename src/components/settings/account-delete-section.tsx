@@ -93,7 +93,7 @@ export function AccountDeleteSection() {
               value={value}
               onChange={(e) => setValue(e.target.value)}
               disabled={busy}
-              className="h-11 w-full border border-line-strong bg-canvas-soft px-3 text-sm focus:outline-none focus:ring-1 focus:ring-danger dark:bg-zinc-800"
+              className="h-11 w-full border border-line-strong bg-canvas-soft px-3 text-sm focus:outline-none focus:ring-1 focus:ring-danger"
             />
             {error && (
               <p role="alert" className="text-sm text-danger">
@@ -105,7 +105,7 @@ export function AccountDeleteSection() {
                 type="button"
                 onClick={close}
                 disabled={busy}
-                className="h-11 flex-1 border border-line-strong text-sm font-medium transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                className="h-11 flex-1 border border-line-strong text-sm font-medium transition-colors hover:bg-canvas-soft"
               >
                 취소
               </button>

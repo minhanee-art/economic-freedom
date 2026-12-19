@@ -155,7 +155,7 @@ export function TelegramLinkSection() {
       </Link>
 
       {issued && (
-        <div className="border border-hairline dark:border-zinc-700 bg-canvas-soft dark:bg-zinc-800/50 p-3 space-y-2">
+        <div className="border border-hairline bg-canvas-soft p-3 space-y-2">
           <p className="text-xs text-ink-mute">
             {issued.botUsername ? `@${issued.botUsername} 봇` : "봇"}에게 아래 메시지를 보내 주세요.{" "}
             {formatTime(issued.expiresAt)}까지 한 번만 쓸 수 있습니다.
@@ -167,7 +167,7 @@ export function TelegramLinkSection() {
                 href={issued.deepLink}
                 target="_blank"
                 rel="noreferrer"
-                className="h-9 px-3 inline-flex items-center bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 transition-colors"
+                className="h-9 px-3 inline-flex items-center bg-brand text-white text-xs font-semibold hover:bg-brand-deep transition-colors"
               >
                 텔레그램에서 열기
               </a>
@@ -175,7 +175,7 @@ export function TelegramLinkSection() {
             <button
               type="button"
               onClick={load}
-              className="h-9 px-3 border border-hairline dark:border-zinc-700 text-xs font-semibold transition-colors"
+              className="h-9 px-3 border border-hairline text-xs font-semibold transition-colors"
             >
               연결 상태 새로고침
             </button>
@@ -206,7 +206,7 @@ export function TelegramLinkSection() {
             type="button"
             onClick={unlink}
             disabled={busy}
-            className="h-10 px-4 border border-hairline dark:border-zinc-700 text-sm font-semibold text-danger transition-colors disabled:opacity-60"
+            className="h-10 px-4 border border-hairline text-sm font-semibold text-danger transition-colors disabled:opacity-60"
           >
             연결 해제
           </button>

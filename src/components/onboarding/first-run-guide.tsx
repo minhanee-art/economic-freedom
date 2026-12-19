@@ -64,7 +64,7 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
         <button
           type="button"
           onClick={hide}
-          className="min-h-11 shrink-0 px-2 text-xs font-semibold text-zinc-600 underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-zinc-400 dark:hover:text-white"
+          className="min-h-11 shrink-0 px-2 text-xs font-semibold text-ink underline-offset-4 transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink"
         >
           안내 숨기기
         </button>
@@ -79,8 +79,8 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
                 className={cn(
                   "flex h-7 w-7 shrink-0 items-center justify-center border text-xs font-bold tabular-nums",
                   step.done
-                    ? "border-indigo-200 bg-indigo-50 text-brand-ink dark:border-indigo-500/40 dark:bg-indigo-500/15"
-                    : "border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
+                    ? "border-brand-ink bg-brand-tint text-brand-ink"
+                    : "border-line-strong text-ink"
                 )}
               >
                 {step.done ? (
@@ -108,10 +108,10 @@ export function FirstRunGuide({ steps }: { steps: OnboardingStep[] }) {
               <Link
                 href={step.href}
                 className={cn(
-                  "ml-10 inline-flex h-11 shrink-0 items-center justify-center self-start border px-4 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 sm:ml-0 sm:self-auto",
+                  "ml-10 inline-flex h-11 shrink-0 items-center justify-center self-start border px-4 text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink sm:ml-0 sm:self-auto",
                   step.key === nextKey
                     ? "border-brand bg-brand text-white hover:bg-brand-deep"
-                    : "border-hairline bg-surface text-zinc-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300"
+                    : "border-hairline bg-surface text-ink hover:border-brand-ink hover:text-brand-ink"
                 )}
               >
                 {step.actionLabel}
@@ -143,7 +143,7 @@ export function FirstRunComplete() {
       <button
         type="button"
         onClick={() => setHidden(true)}
-        className="min-h-11 px-2 text-xs font-semibold text-zinc-600 underline-offset-4 hover:text-ink hover:underline dark:text-zinc-400 dark:hover:text-white"
+        className="min-h-11 px-2 text-xs font-semibold text-ink underline-offset-4 hover:underline"
       >
         닫기
       </button>

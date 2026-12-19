@@ -167,7 +167,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
         })}
       </div>
 
-      <p aria-live="polite" className="mt-2 min-h-8 text-xs text-zinc-600 dark:text-zinc-300">
+      <p aria-live="polite" className="mt-2 min-h-8 text-xs text-ink">
         {selected ? tileSummary(selected) : "칸을 누르면 종목 이름·비중·수익률이 여기에 나와요."}
         {selected?.groupedCount ? (
           <span className="block">
@@ -189,7 +189,7 @@ export function HoldingsHeatmap({ holdings }: { holdings: HoldingWithPnL[] }) {
           <span>{listOpen ? "종목별 목록 접기" : `종목별 목록 펼치기 · ${items.length}종목`}</span>
           <svg
             aria-hidden="true"
-            className={`h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400 ${listOpen ? "rotate-180" : ""}`}
+            className={`h-4 w-4 shrink-0 text-ink-mute ${listOpen ? "rotate-180" : ""}`}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"

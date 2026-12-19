@@ -5,7 +5,7 @@ import { useConfirmDialog } from "@/components/dashboard/confirm-dialog";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CSSProperties } from "react";
 import type { CostBasis, Holding, HoldingWithPnL } from "@/types";
-import { formatKRW, formatKRWFull, formatPnlKRW, pnlTextClass, formatTargetGap } from "@/lib/utils";
+import { formatKRW, formatKRWFull, formatPnlKRW, pnlTextClass, formatTargetGap, cn } from "@/lib/utils";
 import { HoldingCard } from "@/components/portfolio/holding-card";
 import { CATEGORIES } from "@/lib/constants";
 import { inferHoldingClassification } from "@/lib/holding-classification";
@@ -396,7 +396,7 @@ export function RebalanceAlert({
 
   function renderHoldingVisibilityControl(holding: HoldingWithPnL, isHidden = false) {
     return (
-      <label className="flex min-h-11 items-center justify-between gap-3 border border-hairline bg-surface px-3 py-2 text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+      <label className="flex min-h-11 items-center justify-between gap-3 border-t border-hairline py-2 text-xs font-semibold text-ink-mute">
         <span>{isHidden ? "숨김 목록에 있음" : "목록에서 숨기기"}</span>
         <span className="inline-flex items-center gap-2">
           <input
@@ -514,7 +514,7 @@ export function RebalanceAlert({
                 onClick={() => setShowAddHolding((value) => !value)}
                 disabled={!onAddHolding}
                 aria-haspopup="dialog"
-                className={`inline-flex min-h-10 items-center justify-center gap-1.5 border px-3 py-2 text-sm font-semibold transition-colors border-brand bg-surface text-brand-ink hover:bg-indigo-50 disabled:opacity-50 dark:hover:bg-indigo-500/10`}
+                className="btn btn-secondary"
               >
                 + 신규 추가
               </button>
@@ -522,11 +522,7 @@ export function RebalanceAlert({
                 type="button"
                 onClick={() => setShowHiddenHoldings((value) => !value)}
                 aria-pressed={showHiddenHoldings}
-                className={`inline-flex min-h-10 items-center justify-center gap-1.5 border px-3 py-2 text-sm font-semibold transition-colors ${
-                  showHiddenHoldings
-                    ? "border-brand bg-brand text-white"
-                    : "border-hairline bg-surface text-ink hover:bg-canvas-soft dark:border-zinc-700"
-                }`}
+                className="chip"
               >
                 숨긴 종목 {manualHiddenHoldings.length}
               </button>
@@ -534,13 +530,7 @@ export function RebalanceAlert({
                 type="button"
                 onClick={() => setShowAdvice((value) => !value)}
                 aria-pressed={showAdvice}
-                className={`inline-flex min-h-10 items-center justify-center gap-1.5 border px-3 py-2 text-sm font-semibold transition-colors ${
-                  showAdvice
-                    ? "border-brand bg-brand text-white"
-                    : hasAdvice
-                    ? "border-caution/30 bg-caution-soft text-caution"
-                    : "border-hairline bg-surface text-ink hover:bg-canvas-soft dark:border-zinc-700"
-                }`}
+                className={cn("chip", hasAdvice && !showAdvice && "text-caution")}
               >
                 진단
                 {hasAdvice && (
@@ -589,7 +579,7 @@ export function RebalanceAlert({
               <button
                 type="button"
                 onClick={() => setShowAddHolding(false)}
-                className="min-h-11 border border-line-strong bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-mute transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:hover:border-zinc-600 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                className="btn btn-secondary btn-compact"
               >
                 닫기
               </button>
@@ -611,7 +601,7 @@ export function RebalanceAlert({
               <button
                 type="button"
                 onClick={() => setManualHiddenHoldingIds([])}
-                className="self-start border border-line-strong bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-mute transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:hover:border-zinc-600 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                className="btn btn-secondary btn-compact self-start"
               >
                 전체 숨김 해제
               </button>
@@ -645,7 +635,7 @@ export function RebalanceAlert({
       <div className="flex flex-col gap-3 border-y border-hairline py-3 lg:flex-row lg:items-end">
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-ink-mute">
           보유종목 검색
-          <span className="flex h-10 items-center gap-2 border border-hairline bg-surface px-3 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand dark:border-zinc-700">
+          <span className="field flex items-center gap-2 focus-within:border-brand-ink focus-within:shadow-[0_0_0_1px_var(--brand-ink)]">
             <svg aria-hidden="true" className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-4.35-4.35M10.5 18a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15Z" />
             </svg>
@@ -654,7 +644,7 @@ export function RebalanceAlert({
               value={holdingSearch}
               onChange={(e) => setHoldingSearch(e.target.value)}
               placeholder="예: 나스닥, TIGER, 360750, 배당"
-              className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-zinc-500"
+              className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-mute"
             />
           </span>
         </label>
@@ -767,7 +757,7 @@ export function RebalanceAlert({
               }}
             >
               <div className="mb-2 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <span className="w-14 shrink-0 text-sm font-semibold text-zinc-700 dark:text-zinc-300">{c.name}</span>
+                <span className="w-14 shrink-0 text-sm font-semibold text-ink">{c.name}</span>
                 <div className="flex-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-mute">
                   <CategoryTargetEditor
                     key={`${c.name}-${c.target}`}
@@ -777,7 +767,7 @@ export function RebalanceAlert({
                     isSaving={savingCategoryTarget === c.name}
                   />
                   <span className="text-ink-mute">·</span>
-                  <span>현재 보유 <b className="text-zinc-700 dark:text-zinc-300 tabular-nums">{c.current.toFixed(1)}%</b></span>
+                  <span>현재 보유 <b className="text-ink tabular-nums">{c.current.toFixed(1)}%</b></span>
                 </div>
                 <span
                   className={`text-xs font-semibold tabular-nums ${
@@ -792,12 +782,12 @@ export function RebalanceAlert({
                 </span>
               </div>
               <div className="grid gap-1.5">
-                <div className="h-2 bg-zinc-200 dark:bg-zinc-800">
-                  <div className="bar-w h-full bg-zinc-400 dark:bg-zinc-500" style={{"--bar-w": `${Math.max(0, Math.min(100, c.target))}%` } as CSSProperties} />
+                <div className="h-2 bg-hairline">
+                  <div className="bar-w h-full bg-line-strong" style={{"--bar-w": `${Math.max(0, Math.min(100, c.target))}%` } as CSSProperties} />
                 </div>
-                <div className="h-2 bg-indigo-100 dark:bg-indigo-950">
+                <div className="h-2 bg-brand-tint">
                   <div
-                    className={`bar-w h-full ${isAlert && isOver ? "bg-caution" : isAlert ? "bg-zinc-500" : "bg-indigo-500 dark:bg-indigo-400"}`}
+                    className={`bar-w h-full ${isAlert && isOver ? "bg-caution" : isAlert ? "bg-ink-mute" : "bg-brand-ink"}`}
                     style={{ "--bar-w": `${Math.max(0, Math.min(100, c.current))}%` } as CSSProperties}
                   />
                 </div>
@@ -809,7 +799,7 @@ export function RebalanceAlert({
                   setExpandedCategory(isExpanded ? null : c.name);
                   if (isExpanded) setExpandedHiddenCategory(null);
                 }}
-                className="mt-3 text-xs font-bold text-brand-ink transition-colors hover:text-indigo-800 dark:hover:text-indigo-200"
+                className="mt-3 text-xs font-bold text-brand-ink transition-colors hover:underline"
               >
                 {isExpanded
                   ? "종목 비중 닫기"
@@ -835,7 +825,7 @@ export function RebalanceAlert({
                         onClick={() =>
                           setExpandedHiddenCategory(isHiddenExpanded ? null : c.name)
                         }
-                        className="text-xs font-semibold text-zinc-600 transition-colors hover:text-indigo-600 dark:text-zinc-300 dark:hover:text-indigo-300"
+                        className="text-xs font-semibold text-ink-mute transition-colors hover:text-brand-ink"
                       >
                         {isHiddenExpanded ? "숨김 종목 닫기" : `숨김 종목 ${hiddenCategoryHoldings.length}개 관리`}
                       </button>
@@ -942,7 +932,7 @@ export function RebalanceAlert({
               {holdingAlerts.map((h) => (
                 <div
                   key={h.id}
-                  className="text-sm text-zinc-600 dark:text-zinc-400"
+                  className="text-sm text-ink-mute"
                 >
                   {h.name}: 설정 {h.target_pct.toFixed(1)}% → 현재 보유 {h.actual_pct.toFixed(1)}%{" "}
                   <span
@@ -977,10 +967,10 @@ function HoldingMiniChart({ holding }: { holding: HoldingWithPnL }) {
     <div className="panel p-3">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="inline-flex border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200">
+          <p className="inline-flex border border-hairline bg-brand-tint px-2 py-0.5 text-xs font-semibold tabular-nums text-brand-ink">
             {code}
           </p>
-          <p className="mt-1 truncate text-sm font-semibold text-zinc-950 dark:text-white">{holding.name}</p>
+          <p className="mt-1 truncate text-sm font-semibold text-ink">{holding.name}</p>
         </div>
         <div className="shrink-0 text-right">
           <p className="text-sm font-semibold tabular-nums text-ink">{formatKRWFull(holding.current_value)}</p>
@@ -994,8 +984,8 @@ function HoldingMiniChart({ holding }: { holding: HoldingWithPnL }) {
             <span>설정</span>
             <span className="tabular-nums">{holding.target_pct.toFixed(1)}%</span>
           </div>
-          <div className="h-2 bg-zinc-200 dark:bg-zinc-800">
-            <div className="bar-w h-full bg-zinc-500" style={{"--bar-w": `${targetWidth}%` } as CSSProperties} />
+          <div className="h-2 bg-hairline">
+            <div className="bar-w h-full bg-ink-mute" style={{"--bar-w": `${targetWidth}%` } as CSSProperties} />
           </div>
         </div>
         <div>
@@ -1003,14 +993,14 @@ function HoldingMiniChart({ holding }: { holding: HoldingWithPnL }) {
             <span>현재</span>
             <span className="tabular-nums">{holding.actual_pct.toFixed(1)}%</span>
           </div>
-          <div className="h-2 bg-indigo-100 dark:bg-indigo-950">
-            <div className={`bar-w h-full ${hasDiff && isOver ? "bg-caution" : "bg-indigo-500 dark:bg-indigo-400"}`} style={{"--bar-w": `${currentWidth}%` } as CSSProperties} />
+          <div className="h-2 bg-brand-tint">
+            <div className={`bar-w h-full ${hasDiff && isOver ? "bg-caution" : "bg-brand-ink"}`} style={{"--bar-w": `${currentWidth}%` } as CSSProperties} />
           </div>
         </div>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-1 text-center text-xs font-bold tabular-nums sm:grid-cols-4">
-        <span className="border border-hairline bg-canvas-soft px-1.5 py-1 text-zinc-600 dark:text-zinc-300">
+        <span className="border border-hairline bg-canvas-soft px-1.5 py-1 text-ink-mute">
           평균단가 {formatKRWFull(Math.round(holding.avg_price || 0))}
         </span>
         <span className={`border px-1.5 py-1 ${!hasPnL ? "border-hairline bg-canvas-soft text-ink-mute" : `border-hairline bg-surface ${pnlTextClass(holding.profit_loss_pct)}`}`}>
@@ -1109,12 +1099,12 @@ export function HoldingCandlePanel({ holding, className = "" }: { holding: Holdi
       : `외부 시세 기준 ${periodLabel} 차트입니다. 평단선은 내 보유 평균단가입니다.`;
 
   return (
-    <aside className={`overflow-hidden border border-zinc-200 bg-white shadow-card dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
+    <aside className={`panel overflow-hidden ${className}`}>
       <div className="border-b border-hairline bg-canvas-soft px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-ink-mute">{periodLabel} 캔들</p>
-            <p className="mt-1 truncate text-sm font-semibold text-zinc-950 dark:text-white">
+            <p className="mt-1 truncate text-sm font-semibold text-ink">
               {code || "미등록"} · {holding.name}
             </p>
           </div>
@@ -1152,7 +1142,7 @@ export function HoldingCandlePanel({ holding, className = "" }: { holding: Holdi
           viewBox="0 0 320 228"
           role="img"
           aria-label={`${holding.name} ${periodLabel} 상세 캔들 그래프`}
-          className="h-56 w-full text-zinc-200 dark:text-zinc-800"
+          className="h-56 w-full text-hairline"
         >
           <defs>
             <linearGradient id={`candle-bg-${holding.id}`} x1="0" x2="0" y1="0" y2="1">
@@ -1197,16 +1187,16 @@ export function HoldingCandlePanel({ holding, className = "" }: { holding: Holdi
         </svg>
 
         <div className="mt-2 grid grid-cols-2 gap-1.5 text-xs font-bold tabular-nums">
-          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-zinc-600 dark:text-zinc-300">
+          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-ink-mute">
             시가 {fmtPrice(lastCandle.open)}
           </span>
-          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-zinc-600 dark:text-zinc-300">
+          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-ink-mute">
             종가 {fmtPrice(lastCandle.close)}
           </span>
-          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-zinc-600 dark:text-zinc-300">
+          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-ink-mute">
             고가 {fmtPrice(high)}
           </span>
-          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-zinc-600 dark:text-zinc-300">
+          <span className="border border-hairline bg-canvas-soft px-2 py-1.5 text-ink-mute">
             저가 {fmtPrice(low)}
           </span>
         </div>
@@ -1294,7 +1284,7 @@ function CategoryTargetEditor({
         }}
         disabled={!onCategoryTargetPctChange || isSaving}
         aria-label={`${category} 테마 목표 비중`}
-        className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-xs font-bold tabular-nums text-zinc-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
+        className="field w-24 text-right tabular-nums"
       />
       <span>%</span>
       <button
@@ -1302,7 +1292,7 @@ function CategoryTargetEditor({
         onMouseDown={(e) => e.preventDefault()}
         onClick={save}
         disabled={!onCategoryTargetPctChange || !hasChange || isSaving}
-        className="h-8 border border-indigo-100 bg-indigo-50 px-2 text-xs font-bold text-brand-ink transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+        className="btn btn-secondary btn-compact"
       >
         {isSaving ? "저장중" : "저장"}
       </button>
@@ -1364,7 +1354,7 @@ function JustAddedNotice({
         <button
           type="button"
           onClick={onGo}
-          className="min-h-9 border border-brand bg-surface px-3 font-semibold text-brand-ink transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+          className="btn btn-secondary btn-compact"
         >
           {hidden ? "숨김 목록에서 보기" : "목록에서 보기"}
         </button>
@@ -1427,7 +1417,7 @@ function HiddenHoldingManager({
   }
 
   return (
-    <div data-holding-id={holding.id} className="space-y-2 border border-hairline bg-white p-2 dark:bg-zinc-950/60">
+    <div data-holding-id={holding.id} className="space-y-2 border-y border-hairline py-2">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
         <span className="font-bold text-ink-mute">
           숨김 사유: {hiddenReasons}
@@ -1437,7 +1427,7 @@ function HiddenHoldingManager({
             <button
               type="button"
               onClick={() => onManualHiddenChange?.(holding.id, false)}
-              className="border border-line-strong bg-zinc-50 px-2.5 py-1.5 font-semibold text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-white hover:text-zinc-900 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              className="btn btn-secondary btn-compact"
             >
               숨김 해제
             </button>
@@ -1446,7 +1436,7 @@ function HiddenHoldingManager({
             type="button"
             onClick={deleteHolding}
             disabled={!onDeleteHolding || holding.shares > 0 || isDeleting}
-            className="border border-danger-line bg-danger-soft px-2.5 py-1.5 font-semibold text-danger transition-colors hover:bg-danger-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+            className="btn btn-danger-outline btn-compact"
           >
             {isDeleting ? "삭제 중" : holding.shares > 0 ? "보유중 삭제불가" : "목록에서 삭제"}
           </button>
@@ -1616,12 +1606,12 @@ function AddHoldingForm({
               setSelectedEtf(null);
             }}
             placeholder="예: 삼성전자, TIGER 미국S&P500, 005930"
-            className="h-10 w-full border border-line-strong bg-surface px-3 text-sm font-semibold focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
+            className="field"
           />
         </Field>
 
         {searchQuery && !selectedEtf && (
-          <div className="max-h-56 overflow-y-auto border border-hairline bg-white dark:bg-zinc-950">
+          <div className="max-h-56 overflow-y-auto border border-hairline bg-surface">
             {isSearching ? (
               <p className="p-3 text-xs font-semibold text-ink-mute">검색 중...</p>
             ) : searchError ? (
@@ -1638,7 +1628,7 @@ function AddHoldingForm({
                     setSearchQuery(`${etf.code} ${etf.name}`);
                     setSearchResults([]);
                   }}
-                  className="flex w-full items-start justify-between gap-3 border-b border-hairline px-3 py-2 text-left transition-colors hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
+                  className="flex w-full items-start justify-between gap-3 border-b border-hairline px-3 py-2 text-left transition-colors hover:bg-brand-tint"
                 >
                   <span className="min-w-0">
                     <span className="block text-xs font-semibold tabular-nums text-brand-ink">{etf.code}</span>
@@ -1647,7 +1637,7 @@ function AddHoldingForm({
                       <KindBadge kind={etf.kind} /> {etf.category || "기타"}
                     </span>
                   </span>
-                  <span className="shrink-0 text-right text-xs font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">
+                  <span className="shrink-0 text-right text-xs font-semibold tabular-nums text-ink">
                     {etf.quoteCode ? `해외 · ${etf.market}` : formatSearchPrice(etf.price)}
                   </span>
                 </button>
@@ -1671,7 +1661,7 @@ function AddHoldingForm({
         )}
 
         {selectedEtf && !selectedEtf.quoteCode && (
-          <div className="grid gap-2 border border-hairline bg-white p-3 text-xs dark:bg-zinc-950 sm:grid-cols-3">
+          <div className="grid gap-2 border-t border-hairline pt-3 text-xs sm:grid-cols-3">
             <div>
               <p className="font-bold text-ink-mute">종목코드</p>
               <p className="mt-1 font-semibold tabular-nums text-ink">{selectedEtf.code}</p>
@@ -1710,7 +1700,7 @@ function AddHoldingForm({
             placeholder="0"
             aria-invalid={sharesError ? true : undefined}
             aria-describedby={sharesError ? "add-holding-shares-error" : undefined}
-            className="h-9 w-full border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
+            className="field text-right tabular-nums"
           />
         </Field>
         <Field label="평균단가" after={<IntegerFieldError id="add-holding-avg-price-error" error={avgPriceError} />}>
@@ -1725,7 +1715,7 @@ function AddHoldingForm({
             placeholder="0"
             aria-invalid={avgPriceError ? true : undefined}
             aria-describedby={avgPriceError ? "add-holding-avg-price-error" : undefined}
-            className="h-9 w-full border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
+            className="field text-right tabular-nums"
           />
         </Field>
         <Field label="목표 비중 (%)">
@@ -1741,19 +1731,19 @@ function AddHoldingForm({
             }}
             onChange={(e) => setTargetPct(e.target.value)}
             placeholder="0"
-            className="h-9 w-full border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-zinc-100"
+            className="field text-right tabular-nums"
           />
         </Field>
       </div>
 
-      <div className="mt-2 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
+      <div className="mt-2 text-xs font-semibold text-ink-mute">
         초기 보유원가: <span className="font-semibold tabular-nums text-ink">{parsedShares.toLocaleString()}주 × {formatKRWFull(parsedAvgPrice)} = {formatKRWFull(totalCost)}</span>
       </div>
       <button
         type="button"
         onClick={submit}
         disabled={isAdding}
-        className="mt-3 h-11 w-full border border-indigo-600 bg-indigo-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-70"
+        className="btn btn-primary mt-3 w-full"
       >
         {isAdding ? "추가 중" : "종목 추가"}
       </button>
@@ -1784,7 +1774,7 @@ async function fetchCurrentPrice(code: string): Promise<number | null> {
 
 function KindBadge({ kind }: { kind: AddHoldingSearchItem["kind"] }) {
   return (
-    <span className="inline-block border border-zinc-300 px-1 text-xs font-bold leading-4 text-zinc-600 dark:border-zinc-600 dark:text-zinc-300">
+    <span className="inline-block border border-line-strong px-1 text-xs font-bold leading-4 text-ink-mute">
       {kind === "etf" ? "ETF" : kind === "stock" ? "주식" : "구분 모름"}
     </span>
   );

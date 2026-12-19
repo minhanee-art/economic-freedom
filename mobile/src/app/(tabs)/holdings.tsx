@@ -226,8 +226,9 @@ const styles = StyleSheet.create({
   row: { gap: spacing.xs, paddingVertical: spacing.md },
   // 이름·설명은 줄어들고(minWidth 0), 금액은 한 줄을 지킨다(flexShrink 0). 줄바꿈(wrap)으로 금액이 밀리지 않게 한다.
   line: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", columnGap: spacing.md },
-  name: { flexShrink: 1, minWidth: 0, fontWeight: "600" },
-  meta: { flexShrink: 1, minWidth: 0 },
-  amount: { flexShrink: 0, textAlign: "right" },
+  // 금액은 평소 한 줄(내용 폭), 글꼴 200%·억 단위 같은 극단에서는 최대 65% 상자 안에서 오른쪽 정렬로 줄바꿈한다. 이름·설명은 최소 35% 를 지킨다.
+  name: { flexShrink: 1, minWidth: "35%", fontWeight: "600" },
+  meta: { flexShrink: 1, minWidth: "35%" },
+  amount: { flexShrink: 0, maxWidth: "65%", textAlign: "right" },
   tabular: { fontVariant: ["tabular-nums"] },
 });

@@ -71,14 +71,14 @@ export function CurrencyModeToggle({ show }: { show: boolean }) {
       aria-checked={mode === value}
       onClick={() => setMode(value)}
       className={`min-h-9 px-3 text-xs font-semibold transition-colors ${
-        mode === value ? "bg-ink text-white dark:bg-zinc-100 dark:text-zinc-900" : "bg-surface text-ink-mute hover:bg-canvas-soft"
+        mode === value ? "bg-ink text-surface" : "bg-surface text-ink-mute hover:bg-canvas-soft"
       }`}
     >
       {label}
     </button>
   );
   return (
-    <div role="radiogroup" aria-label="금액 표시 통화" className="inline-flex border border-hairline dark:border-zinc-700" data-testid="currency-mode">
+    <div role="radiogroup" aria-label="금액 표시 통화" className="inline-flex border border-hairline" data-testid="currency-mode">
       {option("base", "원화로 보기")}
       {option("original", "원본 통화로 보기")}
     </div>

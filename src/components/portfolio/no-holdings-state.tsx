@@ -32,7 +32,7 @@ export function NoHoldingsState({
       <h2 id="no-holdings-title" className="text-lg font-bold tracking-tight text-ink">
         {title}
       </h2>
-      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{description}</p>
+      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink">{description}</p>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Link
           href={ADD_HOLDING_HREF}
@@ -49,4 +49,4 @@ export function NoHoldingsState({
 
 /** 빈 상태 옆에 두는 보조 동작 — 테두리 버튼 모양 */
 export const noHoldingsSecondaryClass =
-  "inline-flex h-11 items-center justify-center border border-line-strong bg-surface px-4 text-xs font-bold text-zinc-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-zinc-200 dark:hover:border-indigo-500/40 dark:hover:text-indigo-300";
+  "inline-flex h-11 items-center justify-center border border-line-strong bg-surface px-4 text-xs font-bold text-ink transition-colors hover:border-brand-ink hover:text-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink";

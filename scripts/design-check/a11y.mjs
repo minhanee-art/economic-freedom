@@ -8,8 +8,8 @@ const b = await chromium.launch();
 async function firstChildPath(browser) {
   const ctx = await browser.newContext({ storageState: "state.json" });
   const page = await ctx.newPage();
-  await page.goto("http://127.0.0.1:3461/dashboard/children", { waitUntil: "domcontentloaded" });
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.goto("http://127.0.0.1:3461/dashboard/children", { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});
   const links = page.locator('a[href^="/dashboard/children/"]');
   await links.first().waitFor({ timeout: 5000 }).catch(() => {});
   const href = (await links.count()) > 0 ? await links.first().getAttribute("href") : null;
@@ -25,17 +25,18 @@ const DASH_PAGES = ["", "/pnl", "/dividend", "/retirement", "/settings", "/buy",
 const PUBLIC_PAGES = ["/", "/login", "/signup", "/privacy", "/guide/telegram", "/account-deletion"];
 
 for (const scheme of ["light", "dark"]) {
-  const ctx = await b.newContext({ storageState: "state.json", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  // colorScheme 을 줘야 theme.tsx 의 시스템 설정 적용이 .dark 를 떼지 않고, 공개 화면도 같은 테마로 잰다
+  const ctx = await b.newContext({ storageState: "state.json", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: scheme });
   const dashPage = await ctx.newPage();
-  const pubCtx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const pubCtx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: scheme });
   const pubPage = await pubCtx.newPage();
   const items = [
     ...DASH_PAGES.map((p) => ({ page: dashPage, url: `http://127.0.0.1:3461/dashboard${p}`, label: p || "/" })),
     ...PUBLIC_PAGES.map((p) => ({ page: pubPage, url: `http://127.0.0.1:3461${p}`, label: `공개 ${p}` })),
   ];
   for (const { page, url, label } of items) {
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 120000 });
+    await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});
     if (scheme === "dark") await page.evaluate(() => document.documentElement.classList.add("dark"));
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {

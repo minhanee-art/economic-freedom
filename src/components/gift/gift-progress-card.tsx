@@ -31,9 +31,9 @@ export function GiftProgressCard({ birthDate, gifts, embedded = false }: Props) 
           {over ? "한도 초과" : `잔여 ${formatKRW(remaining)}`}
         </span>
       </div>
-      <div className="h-2 bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+      <div className="h-2 bg-hairline overflow-hidden">
         <div
-          className={`bar-w h-full transition-colors ${over ? "bg-caution" : "bg-indigo-500 dark:bg-indigo-400"}`}
+          className={`bar-w h-full transition-colors ${over ? "bg-caution" : "bg-brand-ink"}`}
           style={{ "--bar-w": `${pct}%` } as CSSProperties}
         />
       </div>

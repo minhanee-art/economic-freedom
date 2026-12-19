@@ -225,7 +225,7 @@ export function ForeignTradeForm({
               // 날짜가 바뀌면 불러온 환율은 다른 날 고시라 지운다(직접 입력값은 둔다)
               setFx((prev) => fxAfterContextChange(prev, { currency, date: e.target.value }, false));
             }}
-            className="h-11 w-full border border-hairline bg-surface px-3 text-sm tabular-nums text-ink dark:border-zinc-700"
+            className="h-11 w-full border border-hairline bg-surface px-3 text-sm tabular-nums text-ink"
           />
         </div>
         <DecimalField
@@ -271,7 +271,7 @@ export function ForeignTradeForm({
           type="button"
           onClick={submit}
           disabled={saving}
-          className="h-9 border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+          className="h-9 border border-brand-ink/30 bg-brand-tint px-3 text-xs font-bold text-brand-ink hover:border-brand-ink disabled:opacity-60"
         >
           {saving ? "저장 중" : `${label} 기록 저장`}
         </button>
@@ -279,7 +279,7 @@ export function ForeignTradeForm({
           type="button"
           onClick={onCancel}
           disabled={saving}
-          className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink-mute dark:border-zinc-700"
+          className="h-9 border border-hairline bg-surface px-3 text-xs font-bold text-ink-mute"
         >
           취소
         </button>

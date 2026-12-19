@@ -131,7 +131,7 @@ export function ForeignPurchaseForm({
               setRows([emptyRow()]);
               setFx(EMPTY_FX);
             }}
-            className="h-11 w-full border border-hairline bg-surface px-3 text-sm text-ink dark:border-zinc-700"
+            className="h-11 w-full border border-hairline bg-surface px-3 text-sm text-ink"
           >
             {currencyCodes.map((c) => (
               <option key={c} value={c}>{c}</option>
@@ -145,7 +145,7 @@ export function ForeignPurchaseForm({
               setDate(e.target.value);
               setFx((prev) => fxAfterContextChange(prev, { currency, date: e.target.value }, false));
             }}
-            className="h-11 w-full border border-hairline bg-surface px-3 text-sm tabular-nums text-ink dark:border-zinc-700" />
+            className="h-11 w-full border border-hairline bg-surface px-3 text-sm tabular-nums text-ink" />
         </div>
       </div>
       <FxRateField idPrefix="fp" currency={currency} date={date} value={fx} onChange={setFx} />
@@ -156,7 +156,7 @@ export function ForeignPurchaseForm({
             <div className="min-w-0 flex-1">
               <label htmlFor={`fp-holding-${r.key}`} className="mb-1 block text-xs font-semibold text-ink-mute">종목 {index + 1}</label>
               <select id={`fp-holding-${r.key}`} value={r.holdingId} onChange={(e) => update(r.key, { holdingId: e.target.value })}
-                className="h-11 w-full border border-hairline bg-surface px-3 text-sm text-ink dark:border-zinc-700">
+                className="h-11 w-full border border-hairline bg-surface px-3 text-sm text-ink">
                 <option value="">종목 선택</option>
                 {options.map((h) => (
                   <option key={h.id} value={h.id}>{h.name} ({h.code})</option>
@@ -165,7 +165,7 @@ export function ForeignPurchaseForm({
             </div>
             {rows.length > 1 && (
               <button type="button" onClick={() => setRows((prev) => prev.filter((x) => x.key !== r.key))}
-                className="h-11 shrink-0 border border-hairline px-3 text-xs font-semibold text-ink-mute dark:border-zinc-700">
+                className="h-11 shrink-0 border border-hairline px-3 text-xs font-semibold text-ink-mute">
                 빼기
               </button>
             )}
@@ -179,7 +179,7 @@ export function ForeignPurchaseForm({
         </div>
       ))}
       <button type="button" onClick={() => setRows((prev) => [...prev, emptyRow()])}
-        className="h-10 w-full border border-dashed border-hairline text-xs font-semibold text-ink-mute dark:border-zinc-700">
+        className="h-10 w-full border border-dashed border-hairline text-xs font-semibold text-ink-mute">
         같은 통화 종목 더하기
       </button>
       <p className="text-xs text-ink-mute">환율·결제액·수수료를 모르면 비워 두세요. 비운 값은 &quot;알 수 없음&quot;으로 남고 지어내 채우지 않습니다.</p>

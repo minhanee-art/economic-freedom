@@ -216,14 +216,15 @@ input,
   opacity: 1;
 }
 
-/* 움직임 줄이기: 전환·애니메이션·부드러운 스크롤을 끈다(차트는 컴포넌트에서 isAnimationActive 로 함께 끔) */
+/* 움직임 줄이기: 장식 애니메이션·전환·부드러운 스크롤을 끈다(차트는 컴포넌트에서 isAnimationActive 로 함께 끔).
+   진행 표시(animate-spin 스피너, animate-pulse 스켈레톤)는 상태를 알리므로 예외로 두고 계속 움직인다. */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-  *,
-  *::before,
-  *::after {
+  *:not(.animate-spin, .animate-pulse),
+  *:not(.animate-spin, .animate-pulse)::before,
+  *:not(.animate-spin, .animate-pulse)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

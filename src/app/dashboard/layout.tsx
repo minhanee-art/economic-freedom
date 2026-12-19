@@ -240,7 +240,7 @@ export default function DashboardLayout({
           className={cn(
             "inline-flex h-11 min-w-11 items-center justify-center whitespace-nowrap border border-transparent px-3 text-sm font-semibold transition-colors",
             focusRing,
-            active ? "border-white/15 bg-white/10 text-white" : "text-zinc-200 hover:bg-white/10 hover:text-white"
+            active ? "border-white/15 bg-white/10 text-white" : "text-white/90 hover:bg-white/10 hover:text-white"
           )}
         >
           {group.label}
@@ -269,7 +269,7 @@ export default function DashboardLayout({
             focusRing,
             isGroupActive || isOpen
               ? "border-white/15 bg-white/10 text-white"
-              : "text-zinc-200 hover:bg-white/10 hover:text-white"
+              : "text-white/90 hover:bg-white/10 hover:text-white"
           )}
         >
           {group.label}
@@ -298,7 +298,7 @@ export default function DashboardLayout({
                     className={cn(
                       "flex min-h-11 items-center gap-3 px-3 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
                       active
-                        ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200"
+                        ? "bg-brand-tint text-ink"
                         : "hover:bg-canvas-soft"
                     )}
                   >
@@ -326,7 +326,7 @@ export default function DashboardLayout({
         본문 바로가기
       </a>
       {isNavigating && (
-        <div aria-hidden="true" className="fixed inset-x-0 top-0 z-60 h-1 bg-indigo-500" />
+        <div aria-hidden="true" className="fixed inset-x-0 top-0 z-60 h-1 bg-brand" />
       )}
       <header className="sticky top-0 z-40 bg-dark-header text-white shadow-sm">
         <div className="relative mx-auto flex h-16 max-w-280 items-center gap-2 px-3 sm:gap-3 sm:px-6">
@@ -356,7 +356,7 @@ export default function DashboardLayout({
                     onChange={(event) => switchAccount(event.target.value)}
                     disabled={isAccountSaving}
                     className={cn(
-                      "h-11 min-w-0 flex-1 truncate border border-white/10 bg-white/10 px-1.5 text-base font-semibold text-white disabled:opacity-60 sm:px-2 [&_option]:bg-zinc-900",
+                      "h-11 min-w-0 flex-1 truncate border border-white/10 bg-white/10 px-1.5 text-base font-semibold text-white disabled:opacity-60 sm:px-2 [&_option]:bg-brand-dark",
                       focusRing
                     )}
                     aria-label="관리 계좌 선택"
@@ -404,7 +404,7 @@ export default function DashboardLayout({
                         onChange={(event) => setNewAccountName(event.target.value)}
                         placeholder="예: 아빠, 아내 IRP, 첫째"
                         maxLength={40}
-                        className="h-11 w-full border border-hairline bg-surface px-3 text-base text-ink placeholder:text-ink-mute focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-zinc-700"
+                        className="h-11 w-full border border-hairline bg-surface px-3 text-base text-ink placeholder:text-ink-mute focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                       />
                     </div>
                     <div>
@@ -415,7 +415,7 @@ export default function DashboardLayout({
                         id={`${formId}-owner`}
                         value={newAccountOwner}
                         onChange={(event) => setNewAccountOwner(event.target.value as PortfolioAccount["owner_type"])}
-                        className="h-11 w-full border border-hairline bg-surface px-2 text-base text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-zinc-700"
+                        className="h-11 w-full border border-hairline bg-surface px-2 text-base text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                       >
                         {OWNER_OPTIONS.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
@@ -451,7 +451,7 @@ export default function DashboardLayout({
             {isAuthenticated && (displayName ?? email) && (
               <span
                 data-testid="header-account-name"
-                className="hidden max-w-32 truncate text-sm text-zinc-200 lg:block xl:max-w-48"
+                className="hidden max-w-32 truncate text-sm text-white/90 lg:block xl:max-w-48"
                 title={displayName ?? email ?? undefined}
               >
                 {displayName ?? email}
@@ -461,7 +461,7 @@ export default function DashboardLayout({
               type="button"
               onClick={handleAuthButton}
               className={cn(
-                "hidden h-11 shrink-0 whitespace-nowrap border border-white/10 px-3 text-sm font-semibold text-zinc-200 transition-colors hover:bg-white/10 hover:text-white sm:inline-flex sm:items-center",
+                "hidden h-11 shrink-0 whitespace-nowrap border border-white/10 px-3 text-sm font-semibold text-white/90 transition-colors hover:bg-white/10 hover:text-white sm:inline-flex sm:items-center",
                 focusRing
               )}
             >
@@ -522,7 +522,7 @@ export default function DashboardLayout({
                 <button
                   type="button"
                   onClick={handleAuthButton}
-                  className="h-11 shrink-0 border border-hairline px-4 text-sm font-semibold text-ink hover:bg-canvas-soft dark:border-zinc-700 sm:hidden"
+                  className="h-11 shrink-0 border border-hairline px-4 text-sm font-semibold text-ink hover:bg-canvas-soft sm:hidden"
                 >
                   {isAuthenticated ? "로그아웃" : "로그인"}
                 </button>
@@ -546,7 +546,7 @@ export default function DashboardLayout({
                             onClick={() => handleRouteIntent(item.href)}
                             className={cn(
                               "flex min-h-11 items-center gap-3 px-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand",
-                              active ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200" : "hover:bg-canvas-soft"
+                              active ? "bg-brand-tint text-ink" : "hover:bg-canvas-soft"
                             )}
                           >
                             <span className="shrink-0 text-brand-ink">{item.icon}</span>

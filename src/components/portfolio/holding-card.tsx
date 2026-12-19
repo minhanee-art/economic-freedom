@@ -289,7 +289,7 @@ export function HoldingCard({
                 className={cn(
                   "inline-flex items-center border px-2.5 py-1 text-sm font-semibold tabular-nums shadow-card",
                   displayCode
-                    ? "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+                    ? "border-brand-ink bg-brand-tint text-brand-ink"
                     : "border-danger-line bg-danger-soft text-danger"
                 )}
               >
@@ -301,7 +301,7 @@ export function HoldingCard({
                 </span>
               )}
             </div>
-            <p className="mt-2 break-keep text-base font-semibold leading-6 text-zinc-950 dark:text-white">
+            <p className="mt-2 break-keep text-base font-semibold leading-6 text-ink">
               {displayName}
             </p>
             <p className="mt-1 text-xs font-semibold leading-4 text-ink-mute">
@@ -313,7 +313,7 @@ export function HoldingCard({
                 value={h.category}
                 onChange={(e) => saveCategory(e.target.value)}
                 disabled={!onHoldingDetailsChange || isSavingCategory}
-                className="h-8 border border-line-strong bg-surface px-2 text-xs font-semibold text-zinc-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
+                className="field w-auto text-sm"
                 aria-label={`${h.name} 테마 변경`}
               >
                 {CATEGORIES.map((category) => (
@@ -351,10 +351,10 @@ export function HoldingCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-ink-mute">평균단가</p>
-            <p className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-3 border-t border-hairline pt-3 sm:grid-cols-4">
+          <div>
+            <p className="stat-label">평균단가</p>
+            <p className="stat-value">
               {fv
                 ? fv.avg_price_original === null
                   ? "-"
@@ -362,9 +362,9 @@ export function HoldingCard({
                 : avgPrice > 0 ? formatKRWFull(avgPrice) : "-"}
             </p>
           </div>
-          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-ink-mute">수익률</p>
-            <p className={`mt-0.5 text-xs font-semibold tabular-nums ${
+          <div>
+            <p className="stat-label">수익률</p>
+            <p className={`stat-value ${
               !hasPnL
                 ? "text-ink-mute"
                 : pnlTextClass(h.profit_loss_pct)
@@ -372,9 +372,9 @@ export function HoldingCard({
               {profitLossPctLabel}
             </p>
           </div>
-          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-ink-mute">평가손익</p>
-            <p className={`mt-0.5 text-xs font-semibold tabular-nums ${
+          <div>
+            <p className="stat-label">평가손익</p>
+            <p className={`stat-value ${
               !hasPnL
                 ? "text-ink-mute"
                 : pnlTextClass(h.profit_loss)
@@ -382,9 +382,9 @@ export function HoldingCard({
               {fxMissing ? "환율 없음" : hasPnL ? formatPnlKRW(h.profit_loss) : "-"}
             </p>
           </div>
-          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
-            <p className="text-xs font-bold text-ink-mute">현재가</p>
-            <p className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
+          <div>
+            <p className="stat-label">현재가</p>
+            <p className="stat-value">
               {fv
                 ? showOriginal || fxMissing
                   ? formatUnitPrice(fv.current_price_original, fv.currency_code, currencies)
@@ -394,8 +394,8 @@ export function HoldingCard({
           </div>
         </div>
         {fv && hasPnL && !fxMissing && (
-          <div className="border border-hairline bg-zinc-50 px-2 py-1.5 dark:bg-zinc-950/50">
-            <p className="mb-0.5 text-xs font-bold text-ink-mute">손익 나누어 보기 (원)</p>
+          <div className="border-t border-hairline pt-3">
+            <p className="stat-label mb-0.5">손익 나누어 보기 (원)</p>
             <PnlSplit parts={{ price: fv.price_pnl_krw, fx: fv.fx_pnl_krw, feeOther: fv.fee_other_krw }} />
             {showOriginal && (
               <p className="mt-0.5 text-xs text-ink-mute tabular-nums">
@@ -406,7 +406,7 @@ export function HoldingCard({
         )}
 
         {/* 목표 비중 vs 현재 보유 비중 */}
-        <div className="border border-hairline bg-zinc-50 p-3 dark:bg-zinc-950/50">
+        <div className="border-t border-hairline pt-3">
           <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-xs font-semibold text-ink-mute">내 목표 비중</span>
             <div className="flex items-center gap-2">
@@ -439,7 +439,7 @@ export function HoldingCard({
                 }}
                 disabled={!onTargetPctChange || isSavingTargetPct}
                 aria-label={`${h.name} 목표 비중`}
-                className="h-8 w-20 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums text-ink focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60"
+                className="field w-24 text-right tabular-nums"
               />
               <span className="text-xs font-semibold text-ink-mute">%</span>
               <button
@@ -447,22 +447,22 @@ export function HoldingCard({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={saveTargetPct}
                 disabled={!onTargetPctChange || !hasTargetChange || isSavingTargetPct}
-                className="h-8 border border-indigo-100 bg-indigo-50 px-2.5 text-xs font-bold text-brand-ink transition-colors hover:bg-indigo-100 disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:border-indigo-500/20 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                className="btn btn-secondary btn-compact"
               >
                 {isSavingTargetPct ? "저장중" : "저장"}
               </button>
             </div>
           </div>
-          <div className="h-2 overflow-hidden bg-zinc-200 dark:bg-zinc-800">
-            <div className="bar-w h-full bg-zinc-400 dark:bg-zinc-500" style={{"--bar-w": `${targetPct}%` } as CSSProperties} />
+          <div className="h-2 overflow-hidden bg-hairline">
+            <div className="bar-w h-full bg-line-strong" style={{"--bar-w": `${targetPct}%` } as CSSProperties} />
           </div>
 
           <div className="mb-2 mt-3 flex items-center justify-between gap-3 text-xs font-semibold">
             <span className="text-brand-ink">현재 보유 비중</span>
             <span className="tabular-nums text-brand-ink">{h.actual_pct.toFixed(1)}%</span>
           </div>
-          <div className="h-2 overflow-hidden bg-indigo-100 dark:bg-indigo-950">
-            <div className="bar-w h-full bg-indigo-500 dark:bg-indigo-400" style={{"--bar-w": `${actualPct}%` } as CSSProperties} />
+          <div className="h-2 overflow-hidden bg-brand-tint">
+            <div className="bar-w h-full bg-brand-ink" style={{"--bar-w": `${actualPct}%` } as CSSProperties} />
           </div>
         </div>
 
@@ -471,7 +471,7 @@ export function HoldingCard({
           <Badge label={`설정 ${h.target_pct.toFixed(1)}%`} variant="default" />
           <Badge
             label={`현재 보유 ${h.actual_pct.toFixed(1)}%`}
-            variant="indigo"
+            variant="brand"
           />
           {hasPnL && (
             <Badge
@@ -501,7 +501,7 @@ export function HoldingCard({
                   setForeignTradeAction(foreignTradeAction === "buy" ? null : "buy");
                 }}
                 disabled={foreignTradeSaving}
-                className="h-9 border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+                className="btn btn-secondary btn-compact"
               >
                 매수 기록
               </button>
@@ -513,7 +513,7 @@ export function HoldingCard({
                   setForeignTradeAction(foreignTradeAction === "sell" ? null : "sell");
                 }}
                 disabled={!fvHasShares || foreignTradeSaving}
-                className="h-9 border border-line-strong bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+                className="btn btn-secondary btn-compact"
               >
                 매도 기록
               </button>
@@ -558,7 +558,7 @@ export function HoldingCard({
             <button
               type="button"
               onClick={() => setTradeAction(tradeAction === "buy" ? null : "buy")}
-              className="h-9 border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-200"
+              className="btn btn-secondary btn-compact"
             >
               매수 기록
             </button>
@@ -566,7 +566,7 @@ export function HoldingCard({
               type="button"
               onClick={() => setTradeAction(tradeAction === "sell" ? null : "sell")}
               disabled={h.shares <= 0}
-              className="h-9 border border-line-strong bg-surface px-3 text-xs font-bold text-ink transition-colors hover:bg-canvas-soft disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 dark:disabled:border-zinc-700 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-400"
+              className="btn btn-secondary btn-compact"
             >
               매도 기록
             </button>
@@ -581,7 +581,7 @@ export function HoldingCard({
                   setDetailsStatus("");
                   setShowDetailsEditor((value) => !value);
                 }}
-                className="h-9 border border-line-strong bg-zinc-50 px-3 text-xs font-bold text-zinc-600 transition-colors hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                className="btn btn-secondary btn-compact"
               >
                 종목 정보 정정
               </button>
@@ -605,7 +605,7 @@ export function HoldingCard({
                     onChange={(e) => setCodeDraft(e.target.value)}
                     placeholder="예: 360750"
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
+                    className="field tabular-nums"
                   />
                 </label>
                 <label className="col-span-2 block lg:col-span-1">
@@ -616,7 +616,7 @@ export function HoldingCard({
                     onChange={(e) => setNameDraft(e.target.value)}
                     placeholder="예: TIGER 미국나스닥100"
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-sm font-bold focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
+                    className="field"
                   />
                 </label>
                 <label className="block">
@@ -632,7 +632,7 @@ export function HoldingCard({
                     }}
                     onChange={(e) => setSharesDraft(e.target.value)}
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
+                    className="field text-right tabular-nums"
                   />
                 </label>
                 <label className="block">
@@ -648,14 +648,14 @@ export function HoldingCard({
                     }}
                     onChange={(e) => setAvgPriceDraft(e.target.value)}
                     disabled={isSavingDetails}
-                    className="h-9 w-full border border-caution/30 bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-caution/30 focus:outline-none focus:ring-1 focus:ring-caution disabled:opacity-60 dark:text-zinc-100"
+                    className="field text-right tabular-nums"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={saveDetails}
                   disabled={isSavingDetails}
-                  className="col-span-2 h-9 border border-caution/30 bg-caution px-3 text-xs font-semibold text-white transition-colors hover:bg-caution disabled:opacity-60 lg:col-span-1"
+                  className="btn btn-primary col-span-2 lg:col-span-1"
                 >
                   {isSavingDetails ? "저장 중" : "정정 저장"}
                 </button>
@@ -667,8 +667,8 @@ export function HoldingCard({
           )}
 
           {tradeAction && (
-            <div className="mt-3 border border-hairline bg-zinc-50 p-3 dark:bg-zinc-950/50">
-              <p className="mb-2 text-xs font-bold text-zinc-600 dark:text-zinc-300">
+            <div className="mt-3 border-t border-hairline pt-3">
+              <p className="mb-2 text-xs font-bold text-ink-mute">
                 {tradeAction === "buy" ? "매수" : "매도"} 수량과 단가 입력
               </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-[80px_1fr_auto] sm:items-center">
@@ -682,7 +682,7 @@ export function HoldingCard({
                   onChange={(e) => setTradeQuantity(e.target.value)}
                   disabled={isTrading}
                   aria-label={`${h.name} 거래 수량`}
-                  className="h-9 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
+                  className="field text-right tabular-nums"
                 />
                 <input
                   type="number"
@@ -693,13 +693,13 @@ export function HoldingCard({
                   onChange={(e) => setTradePrice(e.target.value)}
                   disabled={isTrading}
                   aria-label={`${h.name} 거래 단가`}
-                  className="h-9 border border-line-strong bg-surface px-2 text-right text-sm font-bold tabular-nums focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-60 dark:text-zinc-100"
+                  className="field text-right tabular-nums"
                 />
                 <button
                   type="button"
                   onClick={executeTrade}
                   disabled={isTrading}
-                  className={`col-span-2 h-9 border px-3 text-xs font-bold text-white transition-colors disabled:opacity-60 sm:col-span-1 border-brand bg-brand hover:bg-brand-deep`}
+                  className="btn btn-primary col-span-2 sm:col-span-1"
                 >
                   {isTrading ? "저장 중" : `${tradeAction === "buy" ? "매수" : "매도"} 기록 저장`}
                 </button>
@@ -709,7 +709,7 @@ export function HoldingCard({
               </p>
 
               <div
-                className="mt-3 border border-hairline bg-canvas-soft p-3 text-xs text-ink"
+                className="mt-3 border-t border-hairline pt-3 text-xs text-ink"
               >
                 <p className="font-semibold">목표 비중 계산 (사용자 설정 기준)</p>
                 {!validTradePrice ? (
@@ -733,7 +733,7 @@ export function HoldingCard({
                       <button
                         type="button"
                         onClick={() => setTradeQuantity(String(targetBuyQuantity))}
-                        className="mt-2 border border-line-strong bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
+                        className="btn btn-secondary btn-compact mt-2"
                       >
                         계산 {targetBuyQuantity.toLocaleString()}주 적용
                       </button>
@@ -759,7 +759,7 @@ export function HoldingCard({
                     <button
                       type="button"
                       onClick={() => setTradeQuantity(String(targetSellQuantity))}
-                      className="mt-2 border border-line-strong bg-surface px-2.5 py-1.5 font-bold text-ink transition-colors hover:bg-canvas-soft"
+                      className="btn btn-secondary btn-compact mt-2"
                     >
                       계산 {targetSellQuantity.toLocaleString()}주 적용
                     </button>
@@ -787,14 +787,14 @@ function Badge({
   variant,
 }: {
   label: string;
-  variant: "default" | "indigo" | "gain" | "loss" | "amber";
+  variant: "default" | "brand" | "gain" | "loss" | "amber";
 }) {
   return (
     <span
       className={cn(
         "inline-flex items-center border px-2 py-0.5 text-xs font-medium tabular-nums",
-        variant === "default" && "border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400",
-        variant === "indigo" && "border-indigo-100 bg-indigo-50 text-brand-ink dark:border-indigo-500/20 dark:bg-indigo-900/30",
+        variant === "default" && "border-hairline bg-canvas-soft text-ink-mute",
+        variant === "brand" && "border-hairline bg-brand-tint text-brand-ink",
         variant === "gain" && "border-hairline bg-gain-soft text-gain",
         variant === "loss" && "border-hairline bg-loss-soft text-loss",
         variant === "amber" && "border-caution/30 bg-caution-soft text-caution"

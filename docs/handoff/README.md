@@ -33,7 +33,7 @@ Obsidian에는 프로젝트 링크와 확인 시각, 기준 commit/PR, 미병합
 
 ## 에이전트 연결 상태
 
-이 PR은 인수인계 문서만 추가한다. 보호된 AGENTS.md/CLAUDE.md 및 전역 지침 수정은 승인 시간 초과로 차단되었으므로 자동 start/end 로딩은 아직 연결되지 않았다. 지금은 세션 첫 요청에서 이 파일을 명시적으로 읽도록 지정한다. 사람이 병합하고 보호 파일 변경을 승인한 뒤 공통 AGENTS 진입점과 기존 CLAUDE의 import를 보강해야 한다. Hermes용 .hermes.md를 추가해 기존 AGENTS를 가리지 않는다. Antigravity plugin 설치 명령은 사용하지 않는다.
+이 저장소의 `AGENTS.md`(그리고 `@AGENTS.md`를 가져오지 않는 `CLAUDE.md`·`GEMINI.MD`)에 이 디렉터리를 먼저 읽으라는 짧은 블록을 넣었다. Codex·Antigravity·Claude Code는 이 파일을 시작 지침으로 읽는다. Hermes는 `.hermes.md`를 두면 `AGENTS.md`를 가리므로 추가하지 않았다. 자동 로드가 실제로 동작하는지는 새 세션에서 따로 확인해야 하며, 이 PR만으로 확인된 것은 아니다. Antigravity plugin 설치 명령은 사용하지 않는다.
 
 ## 기존 인수인계 자료
 

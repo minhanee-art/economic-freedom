@@ -54,3 +54,9 @@ This keeps `main` always deployable and the branch list clean, so the agent neve
 to be told "clean up" or "start a new branch" explicitly — it's the default behavior for
 every task in this repo.
 <!-- END:git-branch-workflow -->
+
+<!-- BEGIN:shared-handoff -->
+## 세션 인수인계
+
+작업을 시작하기 전에 `docs/handoff/README.md`를 읽고 그 절차를 따른다. 기존 노트와 현재 GitHub 상태를 대조해 이어받고, 끝나기 전에 같은 문서의 템플릿으로 세션 노트를 남긴다. PR 병합은 사람이 한다.
+<!-- END:shared-handoff -->

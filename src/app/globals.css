@@ -86,6 +86,7 @@
 }
 
 :root {
+  color-scheme: light;
   --background: #f6f9fc;
   --foreground: #0d253d;
   --ink: #0d253d;
@@ -120,6 +121,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: #0a0a0a;
   --foreground: #ededed;
   --ink: #f4f4f5;
